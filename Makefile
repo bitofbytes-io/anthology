@@ -28,7 +28,7 @@ UI_IMAGE_REPO ?= anthology-ui
 LOG_LEVEL ?= info
 PLATFORMS ?= linux/amd64,linux/arm64/v8
 
-.PHONY: help configure-image ensure-image-tag api-run api-test api-lint api-vuln api-build api-clean fmt tidy web-install web-start web-test web-lint web-lint-fix web-build auth-capture lint docker-build docker-build-api docker-build-ui docker-push docker-push-api docker-push-ui docker-publish docker-buildx docker-buildx-api docker-buildx-ui build run local clean
+.PHONY: help configure-image ensure-image-tag api-run api-test api-lint api-vuln api-build api-clean fmt tidy web-install web-start web-test web-lint web-lint-fix web-build auth-capture lint docker-build docker-build-api docker-build-ui docker-buildx docker-buildx-api docker-buildx-ui build local
 
 help: ## Show all available targets.
 	@echo "Anthology targets"
@@ -63,8 +63,6 @@ api-run: ## Run the Go API (requires local.mk configuration).
 	FRONTEND_URL=$(FRONTEND_URL) \
 	APP_ENV=$(APP_ENV) \
 	go run ./cmd/api
-
-run: api-run ## Alias for api-run to match common tooling expectations.
 
 api-test: ## Execute all Go unit tests.
 	GOOGLE_BOOKS_API_KEY=$(GOOGLE_BOOKS_API_KEY) go test ./...
@@ -139,19 +137,6 @@ docker-build-ui: configure-image ## Build the UI container image.
 
 docker-build: docker-build-api docker-build-ui ## Build both API and UI container images.
 
-docker-push-api: IMAGE_REPO=$(API_IMAGE_REPO)
-docker-push-api: ensure-image-tag ## Push the API container image.
-	docker push $(API_IMAGE)
-
-docker-push-ui: IMAGE_REPO=$(UI_IMAGE_REPO)
-docker-push-ui: ensure-image-tag ## Push the UI container image.
-	docker push $(UI_IMAGE)
-
-docker-push: docker-push-api docker-push-ui ## Push both API and UI container images.
-
-docker-publish: ## Build and push both images locally.
-	$(MAKE) docker-build docker-push
-
 # CI sets API_METADATA_FILE and UI_METADATA_FILE to read each pushed image digest from buildx's metadata.
 docker-buildx-api: IMAGE_REPO=$(API_IMAGE_REPO)
 docker-buildx-api: ensure-image-tag ## Build and push a multi-arch API image via buildx.
@@ -192,5 +177,3 @@ build: api-test web-test docker-build ## Run both test suites then build the con
 
 local: ## Run the API and Angular dev server concurrently.
 	$(MAKE) -j 2 api-run web-start
-
-clean: api-clean ## Clean build artifacts (alias for api-clean).
