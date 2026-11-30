@@ -7,8 +7,10 @@ function invalid() {
     exit 1
 }
 BEGIN {
+    # A string regex keeps backslash out of the set: BusyBox awk treats `\` in
+    # a bracket expression as a literal member, unlike gawk.
     url = ENVIRON["NG_APP_API_URL"]
-    if (length(url) > 2048 || url ~ /[^A-Za-z0-9._~:\/%+-]/) invalid()
+    if (length(url) > 2048 || url ~ "[^A-Za-z0-9._~:/%+-]") invalid()
     escaped = url
     gsub(/%[0-9A-Fa-f][0-9A-Fa-f]/, "", escaped)
     if (escaped ~ /%/) invalid()

@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Run the built nonroot UI image; fail if Docker or port 8080 is unavailable.
 
+This is the only UI check script: it covers the container's user, permissions
+and listeners, response headers, routes, assets and probes, the production
+HTML's lack of inline scripts and handlers, and runtime API URL handling.
+
 Build first: docker build -f Docker/Dockerfile.ui -t anthology-ui:local .
 Then run: python3 scripts/test-ui-container.py --image anthology-ui:local --verbose
 Only disposable containers from the supplied local image are created. Nothing
@@ -31,9 +35,13 @@ class Assets(HTMLParser):
     def __init__(self):
         super().__init__()
         self.paths = []
+        self.inline = []  # Inline scripts and event handlers the CSP would block.
 
     def handle_starttag(self, tag, attributes):
         attrs = dict(attributes)
+        self.inline += [f"{key} on <{tag}>" for key in attrs if key.startswith("on")]
+        if tag == "script" and not attrs.get("src"):
+            self.inline.append("inline <script>")
         if tag == "script" and attrs.get("src"):
             self.paths.append(attrs["src"])
         if tag == "link" and attrs.get("rel") == "stylesheet" and attrs.get("href"):
@@ -156,6 +164,7 @@ class UIContainerTests(unittest.TestCase):
                     self.assertEqual(body.decode(), f'window.NG_APP_API_URL = "{api_url}";\n')
         assets = Assets()
         assets.feed(self.request(port, "/")[2].decode())
+        self.assertEqual(assets.inline, [])
         self.assertIn("/assets/analytics.js", assets.paths)
         self.assertTrue(any(path.endswith(".css") for path in assets.paths))
         self.assertTrue(any("main-" in path and path.endswith(".js") for path in assets.paths))
@@ -171,25 +180,78 @@ class UIContainerTests(unittest.TestCase):
                 self.assertTrue(body)
 
     def test_container_entrypoint_runtime_url_defaults_relative_and_rejection(self):
-        for value, expected in [("", "connect-src 'self' http://localhost:8080;"),
-                                ("/api", "connect-src 'self';")]:
-            with self.subTest(api_url=value):
-                result = self.docker("run", "--rm", "--name", self.container_name(),
-                                     "--network", "none", "--env", "NG_APP_API_URL=" + value,
-                                     args.image, "sh", "-c",
-                                     "cat /etc/nginx/snippets/security-headers.conf "
-                                     "/usr/share/nginx/html/assets/runtime-config.js")
-                self.assertIn(expected, result.stdout)
-                if value:
-                    self.assertIn('window.NG_APP_API_URL = "/api";', result.stdout)
-        for value in ["//evil.example/api", "https://user:password@api.example/api",
-                      'https://api.example/";alert(1)', "https://api.example/\nX-Injected: yes"]:
-            with self.subTest(invalid_api_url=value):
-                result = self.docker("run", "--rm", "--name", self.container_name(),
-                                     "--network", "none", "--env", "NG_APP_API_URL=" + value,
-                                     args.image, "true", check=False)
+        name = self.container_name()
+        self.docker("run", "--detach", "--name", name, "--network", "none",
+                    "--entrypoint", "sleep", args.image, "300")
+        headers_file = "/etc/nginx/snippets/security-headers.conf"
+        config_file = "/usr/share/nginx/html/assets/runtime-config.js"
+        default_file = "/usr/share/nginx/html/assets/runtime-config.default.js"
+
+        def configure(value):
+            return self.docker("exec", "--env", "NG_APP_API_URL=" + value, name,
+                               "/entrypoint.sh", "true", check=False)
+
+        def read(path):
+            return self.docker("exec", name, "cat", path).stdout
+
+        def state():
+            return read(headers_file), read(config_file)
+
+        # An empty override keeps the baked defaults, which match environment.ts.
+        self.assertEqual(configure("").returncode, 0)
+        headers, config = state()
+        self.assertIn("connect-src 'self' http://localhost:8080;", headers)
+        self.assertEqual(config, read(default_file))
+        for directive in ["X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy",
+                          "Permissions-Policy", "Content-Security-Policy"]:
+            lines = [line for line in headers.splitlines()
+                     if line.startswith(f"add_header {directive} ")]
+            self.assertEqual(len(lines), 1)
+            self.assertTrue(lines[0].endswith(" always;"))
+        # A location-specific add_header would stop inheriting these headers.
+        self.assertNotIn("add_header ", read("/etc/nginx/conf.d/default.conf"))
+        for url, origin in [
+            ("/api", ""), ("/catalog/v2", ""),
+            ("https://api.example.com/api", " https://api.example.com"),
+            ("https://API.example.com:443/v2/catalog", " https://api.example.com"),
+            ("https://api.example.com:8443/path%20name", " https://api.example.com:8443"),
+            ("http://127.0.0.1:8080/api", " http://127.0.0.1:8080"),
+            ("http://localhost:80/api", " http://localhost"),
+        ]:
+            with self.subTest(url=url):
+                self.assertEqual(configure(url).returncode, 0)
+                headers, config = state()
+                self.assertIn(f"connect-src 'self'{origin};", headers)
+                self.assertEqual(config, f'window.NG_APP_API_URL = "{url}";\n')
+        before = state()
+        for url in [
+            '//evil.example/api', 'api', 'ftp://api.example/api', 'javascript:alert(1)',
+            'https://user:password@api.example/api', 'https://api.example/api?x=1',
+            'https://api.example/api#x', 'https://api.example/";alert(1);//',
+            "https://api.example/'; script-src *", 'https://api.example/$host',
+            'https://api.example/\\path', 'https://api.example/\nX-Injected: yes',
+            'https://api.example/\r\n', 'https://api.example/\t',
+            'https:///api', 'https://api.example:', 'https://api.example:65536/api',
+            'https://api.example:0/api', 'https://api.example:443:80/api',
+            'https://*.example/api', 'https://a..example/api', 'https://-api.example/api',
+            'https://api-.example/api', 'https://api.example/%zz',
+            'http://127.1/api', 'http://0177.0.0.1/api', 'http://256.0.0.1/api',
+            'http://2130706433/api', 'http://0x7f000001/api', 'http://[::1]:8080/api',
+        ]:
+            with self.subTest(invalid_api_url=url):
+                result = configure(url)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("Invalid NG_APP_API_URL", result.stderr)
+                self.assertNotIn(url, result.stderr)
+                self.assertEqual(before, state())
+        # A restart without an override restores the defaults in place; the
+        # directory is read-only, so the writable file must keep its inode.
+        inode = self.docker("exec", name, "stat", "-c", "%i", config_file).stdout
+        self.assertEqual(configure("").returncode, 0)
+        self.assertEqual(self.docker("exec", name, "stat", "-c", "%i", config_file).stdout, inode)
+        headers, config = state()
+        self.assertNotIn("api.example", headers)
+        self.assertEqual(config, read(default_file))
 
 
 if __name__ == "__main__":
