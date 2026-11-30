@@ -82,7 +82,9 @@ export function normalizeDateInput(value: string | Date | null | undefined): Dat
 
 /**
  * Builds the form value from the empty defaults, then the draft, then the item
- * (item values win). readAt / currentPage are cleared unless the status is Read / Reading.
+ * (item values win). A missing or invalid item readingStatus / readAt falls back to the
+ * draft (or empty default) value. Only then are readAt / currentPage cleared, unless the
+ * resulting status is Read / Reading.
  */
 export function toFormValue(item: Item | null, draft: Partial<ItemForm> | null): ItemForm {
     let next: ItemForm = { ...EMPTY_FORM };
