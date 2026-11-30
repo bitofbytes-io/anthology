@@ -176,6 +176,7 @@ func TestLoadMetricsAddr(t *testing.T) {
 		{name: "IPv6", value: "[::1]:9464", want: "[::1]:9464"},
 		{name: "IPv6 zone", value: "[fe80::1%lo0]:9464", want: "[fe80::1%lo0]:9464"},
 		{name: "no DNS lookup", value: "does-not-resolve.invalid:9464", want: "does-not-resolve.invalid:9464"},
+		{name: "host is left to net.Listen", value: "bad host:9464", want: "bad host:9464"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
