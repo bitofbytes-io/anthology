@@ -1,0 +1,145 @@
+import { BookStatus, Formats, Item, ItemForm } from '../../models';
+
+const EMPTY_FORM: ItemForm = {
+    title: '',
+    creator: '',
+    itemType: 'book',
+    releaseYear: null,
+    pageCount: null,
+    currentPage: null,
+    isbn13: '',
+    isbn10: '',
+    description: '',
+    coverImage: '',
+    format: Formats.Unknown,
+    genre: undefined,
+    rating: null,
+    retailPriceUsd: null,
+    googleVolumeId: '',
+    platform: '',
+    ageGroup: '',
+    playerCount: '',
+    readingStatus: BookStatus.None,
+    readAt: null,
+    notes: '',
+    seriesName: '',
+    volumeNumber: null,
+    totalVolumes: null,
+};
+
+// Draft fields copied as-is when present; the remaining fields need parsing.
+const DRAFT_PASSTHROUGH_FIELDS = [
+    'title',
+    'creator',
+    'itemType',
+    'notes',
+    'isbn13',
+    'isbn10',
+    'description',
+    'coverImage',
+    'format',
+    'genre',
+    'googleVolumeId',
+    'platform',
+    'ageGroup',
+    'playerCount',
+    'seriesName',
+] as const;
+
+export function parseInteger(value: unknown): number | null {
+    if (value === null || value === undefined || value === '') {
+        return null;
+    }
+    if (typeof value === 'number') {
+        return Number.isFinite(value) ? value : null;
+    }
+    const parsed = Number.parseInt(String(value), 10);
+    return Number.isNaN(parsed) ? null : parsed;
+}
+
+export function parseNumber(value: unknown): number | null {
+    if (value === null || value === undefined || value === '') {
+        return null;
+    }
+    if (typeof value === 'number') {
+        return Number.isFinite(value) ? value : null;
+    }
+    const parsed = Number.parseFloat(String(value));
+    return Number.isNaN(parsed) ? null : parsed;
+}
+
+export function normalizeStatus(value: unknown): BookStatus | null {
+    return Object.values(BookStatus).includes(value as BookStatus) ? (value as BookStatus) : null;
+}
+
+export function normalizeDateInput(value: string | Date | null | undefined): Date | null {
+    if (!value) {
+        return null;
+    }
+    const date = value instanceof Date ? value : new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/**
+ * Builds the form value from the empty defaults, then the draft, then the item
+ * (item values win). readAt / currentPage are cleared unless the status is Read / Reading.
+ */
+export function toFormValue(item: Item | null, draft: Partial<ItemForm> | null): ItemForm {
+    let next: ItemForm = { ...EMPTY_FORM };
+
+    if (draft) {
+        const present = DRAFT_PASSTHROUGH_FIELDS.filter((field) => draft[field] != null);
+        Object.assign(next, Object.fromEntries(present.map((field) => [field, draft[field]])));
+        next = {
+            ...next,
+            releaseYear: parseInteger(draft.releaseYear),
+            pageCount: parseInteger(draft.pageCount),
+            currentPage: parseInteger(draft.currentPage),
+            rating: parseInteger(draft.rating),
+            retailPriceUsd: parseNumber(draft.retailPriceUsd),
+            readingStatus: normalizeStatus(draft.readingStatus) ?? next.readingStatus,
+            readAt: normalizeDateInput(draft.readAt),
+            volumeNumber: parseInteger(draft.volumeNumber),
+            totalVolumes: parseInteger(draft.totalVolumes),
+        };
+    }
+
+    if (item) {
+        next = {
+            ...next,
+            title: item.title,
+            creator: item.creator,
+            itemType: item.itemType,
+            releaseYear: item.releaseYear ?? null,
+            pageCount: item.pageCount ?? null,
+            currentPage: item.currentPage ?? null,
+            isbn13: item.isbn13 ?? '',
+            isbn10: item.isbn10 ?? '',
+            description: item.description ?? '',
+            coverImage: item.coverImage ?? '',
+            format: item.format ?? Formats.Unknown,
+            genre: item.genre,
+            rating: item.rating ?? null,
+            retailPriceUsd: item.retailPriceUsd ?? null,
+            googleVolumeId: item.googleVolumeId ?? '',
+            platform: item.platform ?? '',
+            ageGroup: item.ageGroup ?? '',
+            playerCount: item.playerCount ?? '',
+            notes: item.notes,
+            readingStatus: normalizeStatus(item.readingStatus) ?? next.readingStatus,
+            readAt: normalizeDateInput(item.readAt) ?? next.readAt,
+            seriesName: item.seriesName ?? '',
+            volumeNumber: item.volumeNumber ?? null,
+            totalVolumes: item.totalVolumes ?? null,
+        };
+    }
+
+    if (next.readingStatus !== BookStatus.Read) {
+        next.readAt = null;
+    }
+    if (next.readingStatus !== BookStatus.Reading) {
+        next.currentPage = null;
+    }
+
+    return next;
+}
