@@ -50,7 +50,6 @@
     "@angular/cli": "^22.2.7",
     "@angular/compiler-cli": "^22.2.6",
     "angular-eslint": "^22.6.0",
-    "baseline-browser-mapping": "^2.10.29",
     "eslint": "^10.3.0",
     "happy-dom": "^21.0.0",
     "prettier": "^3.8.3",
@@ -59,26 +58,5 @@
     "typescript": "~6.0.0",
     "typescript-eslint": "^8.72.2",
     "vitest": "^5.0.0"
-  },
-  "overrides": {
-    "piscina": "5.3.2",
-    "@modelcontextprotocol/sdk": {
-      "ajv": "8.20.0"
-    },
-    "@parcel/watcher": {
-      "picomatch": "4.0.7"
-    },
-    "table": {
-      "ajv": "8.20.0"
-    },
-    "tinyglobby": {
-      "picomatch": "4.0.7"
-    },
-    "vite": {
-      "picomatch": "4.0.7"
-    },
-    "vitest": {
-      "picomatch": "4.0.7"
-    }
   }
 }
