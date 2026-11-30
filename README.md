@@ -104,7 +104,7 @@ Only `assets/runtime-config.js` and `/etc/nginx/snippets/security-headers.conf` 
 
 Deployments upgrading from an older port-80 image must first deploy the bridge release that serves both ports, then switch healthchecks and routing to 8080 before using this image. Roll back to that bridge with healthchecks and routing still on 8080.
 
-Validate a built image with `python3 scripts/test-ui-container.py --image anthology-ui:local`. CI builds the real UI image and checks its running PID 1 UID, file permissions, absence of a port-80 listener, and port-8080 headers, routes, assets, probes and runtime API URL validation.
+Validate a built image with `python3 scripts/test-ui-container.py --image anthology-ui:local`. CI builds the real UI image and checks its running PID 1 UID, file permissions, absence of a port-80 listener, port-8080 security headers, routes, assets, probes, the absence of inline scripts and event handlers in the production HTML, and runtime API URL handling and validation. This is the only UI check script.
 
 ### UI response security
 
@@ -112,7 +112,7 @@ The UI nginx server sends security headers on HTML, assets, redirects, errors an
 
 `NG_APP_API_URL` configures both the browser API base URL and the CSP `connect-src` origin at container startup. Use a root-relative path such as `/api` (with your reverse proxy routing it to the API), or an absolute HTTP(S) URL with a DNS/IPv4 host, optional port and path, such as `https://api.example.com:8443/api`. The CSP allows only that origin plus the UI origin, not all HTTPS destinations. Credentials, query strings, fragments, protocol-relative URLs, IPv6 literals and unsafe characters fail startup before configuration is replaced. IPv6 literals are excluded because they are not portable CSP host sources; use a DNS name for an IPv6 service. Without an override, the existing defaults remain: HTTP pages use `http://localhost:8080/api`, HTTPS pages use same-origin `/api`.
 
-All header directives live in `Docker/ui/security-headers.conf.template`. If a location adds any `add_header` of its own, include `/etc/nginx/snippets/security-headers.conf` inside that location too, because nginx otherwise stops inheriting the server headers. Validate startup URL handling with `python3 scripts/test-ui-security.py`; add `--nginx /path/to/nginx` to check nginx syntax and real 200/301/404, asset and probe responses. After a production build, `--web-root web/dist/web/browser` also rejects generated inline scripts and event handlers; pull-request CI runs this check.
+All header directives live in `Docker/ui/security-headers.conf.template`. If a location adds any `add_header` of its own, include `/etc/nginx/snippets/security-headers.conf` inside that location too, because nginx otherwise stops inheriting the server headers. `scripts/test-ui-container.py` (see above) validates these headers and the startup URL handling against the built image.
 
 ### Metrics
 
