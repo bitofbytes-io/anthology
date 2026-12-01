@@ -200,6 +200,7 @@ class UIContainerTests(unittest.TestCase):
         # An empty override keeps the baked defaults, which match environment.ts.
         self.assertEqual(configure("").returncode, 0)
         headers, config = state()
+        default_headers = headers
         self.assertIn("connect-src 'self' http://localhost:8080;", headers)
         self.assertEqual(config, read(default_file))
         for directive in ["X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy",
@@ -250,7 +251,7 @@ class UIContainerTests(unittest.TestCase):
         self.assertEqual(configure("").returncode, 0)
         self.assertEqual(self.docker("exec", name, "stat", "-c", "%i", config_file).stdout, inode)
         headers, config = state()
-        self.assertNotIn("api.example", headers)
+        self.assertEqual(headers, default_headers)
         self.assertEqual(config, read(default_file))
 
 
