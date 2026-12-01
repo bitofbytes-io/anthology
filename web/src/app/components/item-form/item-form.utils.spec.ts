@@ -72,6 +72,25 @@ describe('toFormValue', () => {
         expect(value.platform).toBe('');
     });
 
+    it('keeps the draft readingStatus and readAt when the item lacks valid values for both', () => {
+        const readAt = '2024-05-01T00:00:00.000Z';
+        const draft = { readingStatus: BookStatus.Read, readAt };
+
+        const missing = toFormValue(
+            { ...item, readingStatus: undefined, readAt: undefined },
+            draft,
+        );
+        expect(missing.readingStatus).toBe(BookStatus.Read);
+        expect(missing.readAt).toEqual(new Date(readAt));
+
+        const invalid = toFormValue(
+            { ...item, readingStatus: 'bogus' as BookStatus, readAt: 'not-a-date' },
+            draft,
+        );
+        expect(invalid.readingStatus).toBe(BookStatus.Read);
+        expect(invalid.readAt).toEqual(new Date(readAt));
+    });
+
     it('clears readAt and currentPage unless the status is Read / Reading', () => {
         const readAt = '2024-05-01T00:00:00.000Z';
 
