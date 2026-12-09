@@ -161,7 +161,7 @@ type googleImageLinks struct {
 }
 
 func (s *Service) lookupBook(ctx context.Context, query string) ([]Metadata, error) {
-	if isbn := normalizeISBN(query); isbn != "" {
+	if isbn := NormalizeISBN(query); isbn != "" {
 		metadata, err := s.lookupBookByISBN(ctx, isbn)
 		if err == nil {
 			return []Metadata{metadata}, nil
@@ -456,7 +456,7 @@ func parsePublishYear(raw string) *int {
 func isInvalidBarcodeQuery(query string) bool {
 	charCount := 0
 	for _, r := range query {
-		if unicode.IsDigit(r) || r == 'X' || r == 'x' {
+		if ISBNMatchKey(string(r)) != "" {
 			charCount++
 		} else if !unicode.IsSpace(r) && r != '-' {
 			// Contains other characters - likely a title search
@@ -471,41 +471,4 @@ func isInvalidBarcodeQuery(query string) bool {
 	}
 
 	return false
-}
-
-func normalizeISBN(value string) string {
-	cleaned := make([]rune, 0, len(value))
-	for _, r := range value {
-		if unicode.IsDigit(r) {
-			cleaned = append(cleaned, r)
-			continue
-		}
-		if r == 'X' || r == 'x' {
-			cleaned = append(cleaned, 'X')
-			continue
-		}
-	}
-
-	switch len(cleaned) {
-	case 10:
-		for i := 0; i < 9; i++ {
-			if !unicode.IsDigit(cleaned[i]) {
-				return ""
-			}
-		}
-		last := cleaned[9]
-		if !unicode.IsDigit(last) && last != 'X' {
-			return ""
-		}
-	case 13:
-		for _, r := range cleaned {
-			if !unicode.IsDigit(r) {
-				return ""
-			}
-		}
-	default:
-		return ""
-	}
-
-	return string(cleaned)
 }

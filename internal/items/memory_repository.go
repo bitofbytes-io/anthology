@@ -8,6 +8,8 @@ import (
 	"sync"
 
 	"github.com/google/uuid"
+
+	"anthology/internal/catalog"
 )
 
 // InMemoryRepository stores items in an in-process map, ideal for local development or tests.
@@ -258,7 +260,7 @@ func (r *InMemoryRepository) ListByIDs(_ context.Context, ids []uuid.UUID, owner
 
 // FindByISBN returns the owner's most recently created book matching isbn, in
 // either its ISBN-10 or ISBN-13 form, against either ISBN field (see
-// isbnLookupKeys and isbnMatchKey).
+// isbnLookupKeys and catalog.ISBNMatchKey).
 func (r *InMemoryRepository) FindByISBN(_ context.Context, isbn string, ownerID uuid.UUID) (Item, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -276,7 +278,7 @@ func (r *InMemoryRepository) FindByISBN(_ context.Context, isbn string, ownerID 
 		if item.ItemType != ItemTypeBook {
 			continue
 		}
-		if !slices.Contains(keys, isbnMatchKey(item.ISBN13)) && !slices.Contains(keys, isbnMatchKey(item.ISBN10)) {
+		if !slices.Contains(keys, catalog.ISBNMatchKey(item.ISBN13)) && !slices.Contains(keys, catalog.ISBNMatchKey(item.ISBN10)) {
 			continue
 		}
 		if !found || compareItemsByCreatedDesc(item, match) < 0 {
