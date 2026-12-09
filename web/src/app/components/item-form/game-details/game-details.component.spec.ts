@@ -1,6 +1,5 @@
 import { TestBed } from '@angular/core/testing';
 import { FormBuilder, FormGroup } from '@angular/forms';
-import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 
 import { GameDetailsComponent } from './game-details.component';
 
@@ -17,7 +16,7 @@ describe(GameDetailsComponent.name, () => {
         });
 
         await TestBed.configureTestingModule({
-            imports: [GameDetailsComponent, NoopAnimationsModule],
+            imports: [GameDetailsComponent],
         }).compileComponents();
     });
 

@@ -1,6 +1,5 @@
 import { TestBed } from '@angular/core/testing';
 import { FormBuilder, FormGroup } from '@angular/forms';
-import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 
 import { CoverSectionComponent } from './cover-section.component';
 
@@ -14,7 +13,7 @@ describe(CoverSectionComponent.name, () => {
         });
 
         await TestBed.configureTestingModule({
-            imports: [CoverSectionComponent, NoopAnimationsModule],
+            imports: [CoverSectionComponent],
         }).compileComponents();
     });
 

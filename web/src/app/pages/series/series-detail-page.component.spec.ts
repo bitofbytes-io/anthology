@@ -1,14 +1,13 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { provideHttpClient, withXhr } from '@angular/common/http';
-import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 
 import { SeriesDetailPageComponent } from './series-detail-page.component';
 
 describe(SeriesDetailPageComponent.name, () => {
     beforeEach(async () => {
         await TestBed.configureTestingModule({
-            imports: [SeriesDetailPageComponent, NoopAnimationsModule],
+            imports: [SeriesDetailPageComponent],
             providers: [provideRouter([]), provideHttpClient(withXhr())],
         }).compileComponents();
     });

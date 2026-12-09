@@ -1,5 +1,4 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 
 import { CsvImportReviewComponent, RowChoice, RowToggle } from './import-review.component';
@@ -23,7 +22,7 @@ describe('CsvImportReviewComponent', () => {
     beforeEach(async () => {
         await TestBed.configureTestingModule({
             imports: [CsvImportReviewComponent],
-            providers: [provideNoopAnimations(), provideRouter([])],
+            providers: [provideRouter([])],
         }).compileComponents();
 
         fixture = TestBed.createComponent(CsvImportReviewComponent);

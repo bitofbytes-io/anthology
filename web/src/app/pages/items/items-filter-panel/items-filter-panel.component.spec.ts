@@ -1,5 +1,4 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { signal } from '@angular/core';
 import { ItemsFilterPanelComponent, ViewMode } from './items-filter-panel.component';
 import { BookStatusFilters, ItemTypes, ShelfStatusFilters } from '../../../models';
@@ -10,7 +9,7 @@ describe('ItemsFilterPanelComponent', () => {
 
     beforeEach(async () => {
         await TestBed.configureTestingModule({
-            imports: [ItemsFilterPanelComponent, NoopAnimationsModule],
+            imports: [ItemsFilterPanelComponent],
         }).compileComponents();
 
         fixture = TestBed.createComponent(ItemsFilterPanelComponent);

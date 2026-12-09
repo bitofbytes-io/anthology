@@ -1,6 +1,5 @@
 import { TestBed } from '@angular/core/testing';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
-import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { of } from 'rxjs';
 
 import { BookDetailsComponent } from './book-details.component';
@@ -36,7 +35,7 @@ describe(BookDetailsComponent.name, () => {
         });
 
         await TestBed.configureTestingModule({
-            imports: [BookDetailsComponent, NoopAnimationsModule],
+            imports: [BookDetailsComponent],
             providers: [{ provide: SeriesService, useValue: mockSeriesService }],
         }).compileComponents();
     });

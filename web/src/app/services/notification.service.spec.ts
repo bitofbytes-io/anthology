@@ -1,6 +1,5 @@
 import { TestBed } from '@angular/core/testing';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
-import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 
 import { NotificationService } from './notification.service';
 
@@ -15,7 +14,7 @@ describe('NotificationService', () => {
         snackBarSpy.open.mockReturnValue({} as any);
 
         TestBed.configureTestingModule({
-            imports: [MatSnackBarModule, NoopAnimationsModule],
+            imports: [MatSnackBarModule],
             providers: [NotificationService, { provide: MatSnackBar, useValue: snackBarSpy }],
         });
 

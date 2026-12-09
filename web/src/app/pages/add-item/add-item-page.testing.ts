@@ -1,5 +1,4 @@
 import { TestBed } from '@angular/core/testing';
-import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import {
     ActivatedRoute,
     ParamMap,
@@ -88,7 +87,6 @@ export async function setupAddItemPageTest(): Promise<AddItemPageHarness> {
     await TestBed.configureTestingModule({
         imports: [AddItemPageComponent],
         providers: [
-            provideNoopAnimations(),
             { provide: ItemService, useValue: itemServiceSpy },
             { provide: ItemLookupService, useValue: itemLookupServiceSpy },
             { provide: SeriesService, useValue: mockSeriesService },
