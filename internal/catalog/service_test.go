@@ -276,6 +276,26 @@ func TestGoogleBooksAPIKeyNeverAppearsInURLOrErrors(t *testing.T) {
 	}
 }
 
+func TestLookupBookTreatsUnicodeDigitBarcodesAsInvalid(t *testing.T) {
+	t.Parallel()
+	calls := 0
+	client := newTestClient(t, func(r *http.Request) (*http.Response, error) {
+		calls++
+		return jsonResponse(t, http.StatusOK, googleBooksResponse{}), nil
+	})
+	svc := NewService(client, WithGoogleBooksBaseURL("http://example.test"), WithGoogleBooksAPIKey("test-key"))
+
+	// 12 Arabic-Indic digits: barcode-shaped but not a valid ISBN length, and
+	// not ASCII, so it must neither be normalised nor sent as a keyword search.
+	_, err := svc.Lookup(context.Background(), "٠١٢٣٤٥٦٧٨٩٠٥", CategoryBook)
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected ErrNotFound, got %v", err)
+	}
+	if calls != 0 {
+		t.Fatalf("expected no provider calls, got %d", calls)
+	}
+}
+
 func TestLookupRejectsShortQueries(t *testing.T) {
 	svc := NewService(nil, WithGoogleBooksAPIKey("test"))
 	if _, err := svc.Lookup(context.Background(), "no", CategoryBook); !errors.Is(err, ErrInvalidQuery) {
