@@ -454,16 +454,27 @@ func parsePublishYear(raw string) *int {
 // (digits with optional X for ISBN-10 check digit) but is not a valid
 // ISBN length (10 or 13). This catches UPCs (12 digits) and other formats.
 // Digits are matched with unicode.IsDigit, unlike the ASCII-only ISBN match
-// key, so non-ASCII digit strings are rejected rather than keyword-searched.
+// key, so barcode-shaped strings containing non-ASCII digits are rejected at
+// any length rather than keyword-searched.
 func isInvalidBarcodeQuery(query string) bool {
 	charCount := 0
+	hasNonASCIIDigit := false
 	for _, r := range query {
 		if unicode.IsDigit(r) || r == 'X' || r == 'x' {
 			charCount++
+			if r > unicode.MaxASCII {
+				hasNonASCIIDigit = true
+			}
 		} else if !unicode.IsSpace(r) && r != '-' {
 			// Contains other characters - likely a title search
 			return false
 		}
+	}
+
+	// NormalizeISBN only accepts ASCII digits, so a non-ASCII digit can never
+	// form a valid ISBN whatever the length.
+	if hasNonASCIIDigit {
+		return true
 	}
 
 	// If it looks like a barcode (digits/X only), check length
