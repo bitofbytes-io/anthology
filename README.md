@@ -142,7 +142,7 @@ make web-test
 make lint
 ```
 
-CI also runs `go test -race ./...`, so every Go package is checked with the race detector. Run it locally the same way before pushing concurrency-sensitive changes.
+`make api-test` runs `go test -race ./...`, the same single run CI uses, so every Go package is checked with the race detector. The race detector needs cgo (a C compiler) locally.
 
 Go checks use golangci-lint v2.11.4, pinned in `.golangci-lint-version`. `make api-lint`, CI and the pre-commit hook share the same version and `.golangci.yml` configuration, including gofmt/goimports checks, security checks, SQL/HTTP resource handling and wrapped-error checks. See [local lint setup](docs/LOCAL_DEVELOPMENT.md#formatting-and-lint) for installation and formatting commands.
 

@@ -64,8 +64,8 @@ api-run: ## Run the Go API (requires local.mk configuration).
 	APP_ENV=$(APP_ENV) \
 	go run ./cmd/api
 
-api-test: ## Execute all Go unit tests.
-	GOOGLE_BOOKS_API_KEY=$(GOOGLE_BOOKS_API_KEY) go test ./...
+api-test: ## Execute all Go unit tests under the race detector.
+	GOOGLE_BOOKS_API_KEY=$(GOOGLE_BOOKS_API_KEY) go test -race ./...
 
 api-lint: ## Check Go formatting and lint with the CI-pinned golangci-lint version.
 	@command -v golangci-lint >/dev/null 2>&1 || { echo "Install golangci-lint v$(GOLANGCI_LINT_VERSION); see docs/LOCAL_DEVELOPMENT.md." >&2; exit 1; }

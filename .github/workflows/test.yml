@@ -27,10 +27,10 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
+      # `make api-test` runs `go test -race ./...`, so every Go package runs once under the
+      # race detector; there are no exclusions. If a package ever proves too slow, exclude it
+      # explicitly in the Makefile with a reason.
       - run: make api-test api-build
-      # Every Go package runs under the race detector; there are no exclusions.
-      # If a package ever proves too slow, exclude it explicitly here with a reason.
-      - run: go test -race ./...
       - name: Verify private files are excluded from Docker contexts
         run: python3 scripts/test-docker-context.py --verbose
       - name: Build API container
