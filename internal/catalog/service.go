@@ -161,6 +161,14 @@ type googleImageLinks struct {
 }
 
 func (s *Service) lookupBook(ctx context.Context, query string) ([]Metadata, error) {
+	// If the query looks like a barcode (digits/X only) but isn't a valid ISBN
+	// shape (10 or 13 ASCII characters), return not found instead of doing a
+	// keyword search. This runs before NormalizeISBN, which drops non-ASCII
+	// digits and could otherwise turn a longer barcode into a different ISBN.
+	if isInvalidBarcodeQuery(query) {
+		return nil, ErrNotFound
+	}
+
 	if isbn := NormalizeISBN(query); isbn != "" {
 		metadata, err := s.lookupBookByISBN(ctx, isbn)
 		if err == nil {
@@ -169,12 +177,6 @@ func (s *Service) lookupBook(ctx context.Context, query string) ([]Metadata, err
 		if !errors.Is(err, ErrNotFound) {
 			return nil, err
 		}
-	}
-
-	// If the query looks like a barcode (digits/X only) but isn't a valid ISBN
-	// length (10 or 13), return not found instead of doing a keyword search.
-	if isInvalidBarcodeQuery(query) {
-		return nil, ErrNotFound
 	}
 
 	return s.lookupBookByQuery(ctx, query)

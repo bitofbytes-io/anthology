@@ -288,6 +288,7 @@ func TestLookupBookTreatsUnicodeDigitBarcodesAsInvalid(t *testing.T) {
 		{"13 Arabic-Indic digits", "٩٧٨٠١٢٣٤٥٦٧٨٩"},
 		{"12 Arabic-Indic digits", "٠١٢٣٤٥٦٧٨٩٠٥"},
 		{"10 mixed ASCII and Arabic-Indic digits", "01234٥٦٧٨٩"},
+		{"14 digits ending in an Arabic-Indic digit", "9780306406157١"},
 		{"13 digits with separators", "٩٧٨-٠-١٢-٣٤٥٦٧٨-٩"},
 	}
 	for _, tt := range tests {
