@@ -1,6 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { of, throwError } from 'rxjs';
 
 import { ItemLookupService } from '../../../services/item-lookup.service';
@@ -14,10 +13,7 @@ describe(SearchPanelComponent.name, () => {
 
         await TestBed.configureTestingModule({
             imports: [SearchPanelComponent],
-            providers: [
-                provideNoopAnimations(),
-                { provide: ItemLookupService, useValue: itemLookupServiceSpy },
-            ],
+            providers: [{ provide: ItemLookupService, useValue: itemLookupServiceSpy }],
         }).compileComponents();
     });
 

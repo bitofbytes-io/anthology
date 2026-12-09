@@ -1,6 +1,5 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 
 import { ItemsSeriesViewComponent } from './items-series-view.component';
 import { SeriesSummary } from '../../../models';
@@ -8,7 +7,7 @@ import { SeriesSummary } from '../../../models';
 describe(ItemsSeriesViewComponent.name, () => {
     beforeEach(async () => {
         await TestBed.configureTestingModule({
-            imports: [ItemsSeriesViewComponent, NoopAnimationsModule],
+            imports: [ItemsSeriesViewComponent],
         }).compileComponents();
     });
 

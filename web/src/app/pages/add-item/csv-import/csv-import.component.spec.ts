@@ -1,6 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import { Subject, of, throwError } from 'rxjs';
 
@@ -62,7 +61,6 @@ describe('CsvImportComponent', () => {
         await TestBed.configureTestingModule({
             imports: [CsvImportComponent],
             providers: [
-                provideNoopAnimations(),
                 provideRouter([]),
                 { provide: ItemService, useValue: itemService },
                 { provide: NotificationService, useValue: notification },

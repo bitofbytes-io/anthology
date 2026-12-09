@@ -1,5 +1,4 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter, withDisabledInitialNavigation } from '@angular/router';
 import { of, throwError } from 'rxjs';
 
@@ -61,7 +60,6 @@ describe(ItemsPageComponent.name, () => {
         await TestBed.configureTestingModule({
             imports: [ItemsPageComponent],
             providers: [
-                provideNoopAnimations(),
                 { provide: ItemService, useValue: itemServiceSpy },
                 { provide: NotificationService, useValue: notificationSpy },
                 { provide: SeriesService, useValue: seriesServiceStub },
