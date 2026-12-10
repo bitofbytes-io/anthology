@@ -169,6 +169,13 @@ func (s *Service) lookupBook(ctx context.Context, query string) ([]Metadata, err
 		return nil, ErrNotFound
 	}
 
+	// A title that mixes letters with non-ASCII digits is not an ISBN scan, and
+	// NormalizeISBN would strip it down to whatever ASCII digits remain, so send
+	// the original query straight to keyword search.
+	if hasLetterAndNonASCIIDigit(query) {
+		return s.lookupBookByQuery(ctx, query)
+	}
+
 	if isbn := NormalizeISBN(query); isbn != "" {
 		metadata, err := s.lookupBookByISBN(ctx, isbn)
 		if err == nil {
@@ -450,6 +457,22 @@ func parsePublishYear(raw string) *int {
 		return nil
 	}
 	return &year
+}
+
+// hasLetterAndNonASCIIDigit reports whether the query contains both a letter
+// and a non-ASCII digit.
+func hasLetterAndNonASCIIDigit(query string) bool {
+	hasLetter := false
+	hasNonASCIIDigit := false
+	for _, r := range query {
+		switch {
+		case r > unicode.MaxASCII && unicode.IsDigit(r):
+			hasNonASCIIDigit = true
+		case unicode.IsLetter(r):
+			hasLetter = true
+		}
+	}
+	return hasLetter && hasNonASCIIDigit
 }
 
 // isInvalidBarcodeQuery returns true if the query looks like a barcode
