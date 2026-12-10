@@ -290,6 +290,11 @@ func TestLookupBookTreatsUnicodeDigitBarcodesAsInvalid(t *testing.T) {
 		{"10 mixed ASCII and Arabic-Indic digits", "01234٥٦٧٨٩"},
 		{"14 digits ending in an Arabic-Indic digit", "9780306406157١"},
 		{"13 digits with separators", "٩٧٨-٠-١٢-٣٤٥٦٧٨-٩"},
+		// An unrecognised separator must not let NormalizeISBN strip the
+		// non-ASCII digit and look up a different ISBN.
+		{"14 digits with an en dash ending in an Arabic-Indic digit", "978–0306406157١"},
+		{"14 digits with an em dash ending in an Arabic-Indic digit", "978—0306406157١"},
+		{"14 digits with a slash ending in an Arabic-Indic digit", "978/0306406157١"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

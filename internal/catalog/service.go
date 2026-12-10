@@ -461,22 +461,34 @@ func parsePublishYear(raw string) *int {
 func isInvalidBarcodeQuery(query string) bool {
 	charCount := 0
 	hasNonASCIIDigit := false
+	hasOtherLetter := false
+	hasOtherChar := false
 	for _, r := range query {
-		if unicode.IsDigit(r) || r == 'X' || r == 'x' {
+		switch {
+		case unicode.IsDigit(r) || r == 'X' || r == 'x':
 			charCount++
 			if r > unicode.MaxASCII {
 				hasNonASCIIDigit = true
 			}
-		} else if !unicode.IsSpace(r) && r != '-' {
-			// Contains other characters - likely a title search
-			return false
+		case unicode.IsLetter(r):
+			hasOtherLetter = true
+		case !unicode.IsSpace(r) && r != '-':
+			hasOtherChar = true
 		}
 	}
 
-	// NormalizeISBN only accepts ASCII digits, so a non-ASCII digit can never
-	// form a valid ISBN whatever the length.
-	if hasNonASCIIDigit {
+	// NormalizeISBN only accepts ASCII digits and drops everything else, so a
+	// non-ASCII digit can never form a valid ISBN whatever the length. Without
+	// letters the query is barcode-shaped whatever separators it uses (an en
+	// dash, say), and must not reach NormalizeISBN, which would strip the
+	// non-ASCII digit and look up a different ISBN.
+	if hasNonASCIIDigit && !hasOtherLetter {
 		return true
+	}
+
+	// Letters or other characters - likely a title search
+	if hasOtherLetter || hasOtherChar {
+		return false
 	}
 
 	// If it looks like a barcode (digits/X only), check length
