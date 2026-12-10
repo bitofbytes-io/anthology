@@ -317,6 +317,38 @@ func TestLookupBookTreatsUnicodeDigitBarcodesAsInvalid(t *testing.T) {
 	}
 }
 
+func TestLookupBookKeywordSearchesLettersWithUnicodeDigits(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		query string
+	}{
+		// Without the guard NormalizeISBN would strip the letters and the
+		// Arabic-Indic digit, leaving a valid ISBN-13 to look up instead.
+		{"title with ISBN-13 and an Arabic-Indic digit", "Dune 9780306406157 ١"},
+		{"title with ISBN-10 and an Arabic-Indic digit", "Dune 0306406152 ١"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var seen []string
+			client := newTestClient(t, func(r *http.Request) (*http.Response, error) {
+				seen = append(seen, r.URL.Query().Get("q"))
+				return jsonResponse(t, http.StatusOK, googleBooksResponse{}), nil
+			})
+			svc := NewService(client, WithGoogleBooksBaseURL("http://example.test"), WithGoogleBooksAPIKey("test-key"))
+
+			_, err := svc.Lookup(context.Background(), tt.query, CategoryBook)
+			if !errors.Is(err, ErrNotFound) {
+				t.Fatalf("expected ErrNotFound, got %v", err)
+			}
+			if len(seen) != 1 || seen[0] != tt.query {
+				t.Fatalf("expected one keyword search for %q, got %q", tt.query, seen)
+			}
+		})
+	}
+}
+
 func TestLookupRejectsShortQueries(t *testing.T) {
 	svc := NewService(nil, WithGoogleBooksAPIKey("test"))
 	if _, err := svc.Lookup(context.Background(), "no", CategoryBook); !errors.Is(err, ErrInvalidQuery) {
