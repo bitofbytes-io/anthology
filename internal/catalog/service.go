@@ -161,7 +161,15 @@ type googleImageLinks struct {
 }
 
 func (s *Service) lookupBook(ctx context.Context, query string) ([]Metadata, error) {
-	if isbn := normalizeISBN(query); isbn != "" {
+	// If the query looks like a barcode (digits/X only) but isn't a valid ISBN
+	// shape (10 or 13 ASCII characters), return not found instead of doing a
+	// keyword search. This runs before NormalizeISBN, which drops non-ASCII
+	// digits and could otherwise turn a longer barcode into a different ISBN.
+	if isInvalidBarcodeQuery(query) {
+		return nil, ErrNotFound
+	}
+
+	if isbn := NormalizeISBN(query); isbn != "" {
 		metadata, err := s.lookupBookByISBN(ctx, isbn)
 		if err == nil {
 			return []Metadata{metadata}, nil
@@ -169,12 +177,6 @@ func (s *Service) lookupBook(ctx context.Context, query string) ([]Metadata, err
 		if !errors.Is(err, ErrNotFound) {
 			return nil, err
 		}
-	}
-
-	// If the query looks like a barcode (digits/X only) but isn't a valid ISBN
-	// length (10 or 13), return not found instead of doing a keyword search.
-	if isInvalidBarcodeQuery(query) {
-		return nil, ErrNotFound
 	}
 
 	return s.lookupBookByQuery(ctx, query)
@@ -453,15 +455,40 @@ func parsePublishYear(raw string) *int {
 // isInvalidBarcodeQuery returns true if the query looks like a barcode
 // (digits with optional X for ISBN-10 check digit) but is not a valid
 // ISBN length (10 or 13). This catches UPCs (12 digits) and other formats.
+// Digits are matched with unicode.IsDigit, unlike the ASCII-only ISBN match
+// key, so barcode-shaped strings containing non-ASCII digits are rejected at
+// any length rather than keyword-searched.
 func isInvalidBarcodeQuery(query string) bool {
 	charCount := 0
+	hasNonASCIIDigit := false
+	hasOtherLetter := false
+	hasOtherChar := false
 	for _, r := range query {
-		if unicode.IsDigit(r) || r == 'X' || r == 'x' {
+		switch {
+		case unicode.IsDigit(r) || r == 'X' || r == 'x':
 			charCount++
-		} else if !unicode.IsSpace(r) && r != '-' {
-			// Contains other characters - likely a title search
-			return false
+			if r > unicode.MaxASCII {
+				hasNonASCIIDigit = true
+			}
+		case unicode.IsLetter(r):
+			hasOtherLetter = true
+		case !unicode.IsSpace(r) && r != '-':
+			hasOtherChar = true
 		}
+	}
+
+	// NormalizeISBN only accepts ASCII digits and drops everything else, so a
+	// non-ASCII digit can never form a valid ISBN whatever the length. Without
+	// letters the query is barcode-shaped whatever separators it uses (an en
+	// dash, say), and must not reach NormalizeISBN, which would strip the
+	// non-ASCII digit and look up a different ISBN.
+	if hasNonASCIIDigit && !hasOtherLetter {
+		return true
+	}
+
+	// Letters or other characters - likely a title search
+	if hasOtherLetter || hasOtherChar {
+		return false
 	}
 
 	// If it looks like a barcode (digits/X only), check length
@@ -471,41 +498,4 @@ func isInvalidBarcodeQuery(query string) bool {
 	}
 
 	return false
-}
-
-func normalizeISBN(value string) string {
-	cleaned := make([]rune, 0, len(value))
-	for _, r := range value {
-		if unicode.IsDigit(r) {
-			cleaned = append(cleaned, r)
-			continue
-		}
-		if r == 'X' || r == 'x' {
-			cleaned = append(cleaned, 'X')
-			continue
-		}
-	}
-
-	switch len(cleaned) {
-	case 10:
-		for i := 0; i < 9; i++ {
-			if !unicode.IsDigit(cleaned[i]) {
-				return ""
-			}
-		}
-		last := cleaned[9]
-		if !unicode.IsDigit(last) && last != 'X' {
-			return ""
-		}
-	case 13:
-		for _, r := range cleaned {
-			if !unicode.IsDigit(r) {
-				return ""
-			}
-		}
-	default:
-		return ""
-	}
-
-	return string(cleaned)
 }

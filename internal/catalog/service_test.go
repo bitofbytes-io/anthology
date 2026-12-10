@@ -276,6 +276,47 @@ func TestGoogleBooksAPIKeyNeverAppearsInURLOrErrors(t *testing.T) {
 	}
 }
 
+func TestLookupBookTreatsUnicodeDigitBarcodesAsInvalid(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		query string
+	}{
+		// Barcode-shaped but not ASCII, so each must neither be normalised nor
+		// sent as a keyword search, including at valid ISBN lengths.
+		{"10 Arabic-Indic digits", "٠١٢٣٤٥٦٧٨٩"},
+		{"13 Arabic-Indic digits", "٩٧٨٠١٢٣٤٥٦٧٨٩"},
+		{"12 Arabic-Indic digits", "٠١٢٣٤٥٦٧٨٩٠٥"},
+		{"10 mixed ASCII and Arabic-Indic digits", "01234٥٦٧٨٩"},
+		{"14 digits ending in an Arabic-Indic digit", "9780306406157١"},
+		{"13 digits with separators", "٩٧٨-٠-١٢-٣٤٥٦٧٨-٩"},
+		// An unrecognised separator must not let NormalizeISBN strip the
+		// non-ASCII digit and look up a different ISBN.
+		{"14 digits with an en dash ending in an Arabic-Indic digit", "978–0306406157١"},
+		{"14 digits with an em dash ending in an Arabic-Indic digit", "978—0306406157١"},
+		{"14 digits with a slash ending in an Arabic-Indic digit", "978/0306406157١"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			calls := 0
+			client := newTestClient(t, func(r *http.Request) (*http.Response, error) {
+				calls++
+				return jsonResponse(t, http.StatusOK, googleBooksResponse{}), nil
+			})
+			svc := NewService(client, WithGoogleBooksBaseURL("http://example.test"), WithGoogleBooksAPIKey("test-key"))
+
+			_, err := svc.Lookup(context.Background(), tt.query, CategoryBook)
+			if !errors.Is(err, ErrNotFound) {
+				t.Fatalf("expected ErrNotFound, got %v", err)
+			}
+			if calls != 0 {
+				t.Fatalf("expected no provider calls, got %d", calls)
+			}
+		})
+	}
+}
+
 func TestLookupRejectsShortQueries(t *testing.T) {
 	svc := NewService(nil, WithGoogleBooksAPIKey("test"))
 	if _, err := svc.Lookup(context.Background(), "no", CategoryBook); !errors.Is(err, ErrInvalidQuery) {

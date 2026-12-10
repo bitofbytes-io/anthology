@@ -234,7 +234,7 @@ func (r *PostgresRepository) ListByIDs(ctx context.Context, ids []uuid.UUID, own
 
 // FindByISBN returns the owner's most recently created book matching isbn, in
 // either its ISBN-10 or ISBN-13 form, against either ISBN column (see
-// isbnLookupKeys and isbnMatchKey).
+// isbnLookupKeys and catalog.ISBNMatchKey).
 //
 // The per-row regexp_replace is not index-backed, but the owner_id predicate
 // uses idx_items_owner_id, so the scan is bounded by one personal library.

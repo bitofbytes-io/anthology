@@ -2,6 +2,8 @@ package items
 
 import (
 	"strings"
+
+	"anthology/internal/catalog"
 )
 
 // NormalizeTitle prepares a title for duplicate comparison by lowercasing and trimming whitespace.
@@ -24,40 +26,10 @@ func NormalizeIdentifier(value string) string {
 	return builder.String()
 }
 
-// isbnMatchKey keeps the digits and any X check digit of an ISBN, uppercased,
-// so ISBN-10s ending in X compare correctly. The Postgres repository mirrors
-// this by stripping [^0-9Xx] with regexp_replace and applying upper().
-func isbnMatchKey(value string) string {
-	var builder strings.Builder
-	for _, r := range value {
-		switch {
-		case r >= '0' && r <= '9':
-			builder.WriteRune(r)
-		case r == 'x' || r == 'X':
-			builder.WriteByte('X')
-		}
-	}
-	return builder.String()
-}
-
-// normalizeISBN returns the match key for a scanned ISBN, or "" unless it has
-// the shape of an ISBN-13 (13 digits) or ISBN-10 (9 digits plus a digit or X).
-func normalizeISBN(value string) string {
-	key := isbnMatchKey(value)
-	switch {
-	case len(key) == 13 && !strings.Contains(key, "X"):
-		return key
-	case len(key) == 10 && !strings.Contains(key[:9], "X"):
-		return key
-	default:
-		return ""
-	}
-}
-
 // IsISBN reports whether value has the shape of an ISBN-10 or ISBN-13 once
 // separators are removed.
 func IsISBN(value string) bool {
-	return normalizeISBN(value) != ""
+	return catalog.NormalizeISBN(value) != ""
 }
 
 // isbnLookupKeys returns the match keys a scanned ISBN may be stored under: its
@@ -68,7 +40,7 @@ func IsISBN(value string) bool {
 // the check digit and could match a different, valid ISBN. It returns nil when
 // value is not an ISBN.
 func isbnLookupKeys(value string) []string {
-	key := normalizeISBN(value)
+	key := catalog.NormalizeISBN(value)
 	switch len(key) {
 	case 10:
 		if isbn13 := isbn10To13(key); isbn13To10(isbn13) == key {
