@@ -324,7 +324,8 @@ func TestLookupBookKeywordSearchesLettersWithUnicodeDigits(t *testing.T) {
 		query string
 	}{
 		// Without the guard NormalizeISBN would strip the letters and the
-		// Arabic-Indic digit, leaving a valid ISBN-13 to look up instead.
+		// Arabic-Indic digit, leaving a valid ISBN-13 or ISBN-10 to look up
+		// instead of the keyword search.
 		{"title with ISBN-13 and an Arabic-Indic digit", "Dune 9780306406157 ١"},
 		{"title with ISBN-10 and an Arabic-Indic digit", "Dune 0306406152 ١"},
 	}
