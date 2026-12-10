@@ -24,7 +24,6 @@ WORKDIR /app
 RUN apk add --no-cache ca-certificates
 
 COPY --from=builder /out/anthology ./anthology
-COPY --from=builder /src/migrations ./migrations
 
 RUN addgroup -S anthology \
     && adduser -S -G anthology anthology \
