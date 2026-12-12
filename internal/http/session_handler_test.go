@@ -52,7 +52,7 @@ func TestSessionHandlerStatusWithValidSession(t *testing.T) {
 	handler := NewSessionHandler(authService, "development", logger)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/session", nil)
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "token"})
+	addRequestCookie(req, sessionCookieName, "token")
 	rec := httptest.NewRecorder()
 
 	handler.Status(rec, req)
@@ -89,7 +89,7 @@ func TestSessionHandlerStatusWithInvalidSession(t *testing.T) {
 	handler := NewSessionHandler(authService, "development", logger)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/session", nil)
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "token"})
+	addRequestCookie(req, sessionCookieName, "token")
 	rec := httptest.NewRecorder()
 
 	handler.Status(rec, req)
@@ -121,7 +121,7 @@ func TestSessionHandlerLogoutDeletesSession(t *testing.T) {
 	handler := NewSessionHandler(authService, "development", logger)
 
 	req := httptest.NewRequest(http.MethodDelete, "/api/session", nil)
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "token"})
+	addRequestCookie(req, sessionCookieName, "token")
 	rec := httptest.NewRecorder()
 
 	handler.Logout(rec, req)

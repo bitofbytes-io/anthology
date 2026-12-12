@@ -272,7 +272,7 @@ func TestImportReviewRoundTripThroughRouter(t *testing.T) {
 	)
 	send := func(req *http.Request) *httptest.ResponseRecorder {
 		req.Header.Set("Origin", origin)
-		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "token"})
+		addRequestCookie(req, sessionCookieName, "token")
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)
 		return rec

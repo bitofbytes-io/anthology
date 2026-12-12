@@ -130,7 +130,7 @@ func TestOAuthCallbackRejectsStateMismatch(t *testing.T) {
 	// Encode state with wrong value
 	encodedState := encodeOAuthState("other", "")
 	req := httptest.NewRequest(http.MethodGet, "/api/auth/google/callback?state="+url.QueryEscape(encodedState), nil)
-	req.AddCookie(&http.Cookie{Name: oauthStateCookieName, Value: "expected"})
+	addRequestCookie(req, oauthStateCookieName, "expected")
 	rec := httptest.NewRecorder()
 
 	handler.CallbackGoogle(rec, req)
@@ -149,7 +149,7 @@ func TestOAuthCallbackPropagatesProviderError(t *testing.T) {
 
 	encodedState := encodeOAuthState("abc", "")
 	req := httptest.NewRequest(http.MethodGet, "/api/auth/google/callback?state="+url.QueryEscape(encodedState)+"&error=access_denied&error_description=Denied", nil)
-	req.AddCookie(&http.Cookie{Name: oauthStateCookieName, Value: "abc"})
+	addRequestCookie(req, oauthStateCookieName, "abc")
 	rec := httptest.NewRecorder()
 
 	handler.CallbackGoogle(rec, req)
@@ -169,7 +169,7 @@ func TestOAuthCallbackRequiresCode(t *testing.T) {
 
 	encodedState := encodeOAuthState("abc", "")
 	req := httptest.NewRequest(http.MethodGet, "/api/auth/google/callback?state="+url.QueryEscape(encodedState), nil)
-	req.AddCookie(&http.Cookie{Name: oauthStateCookieName, Value: "abc"})
+	addRequestCookie(req, oauthStateCookieName, "abc")
 	rec := httptest.NewRecorder()
 
 	handler.CallbackGoogle(rec, req)
@@ -188,7 +188,7 @@ func TestOAuthCallbackHandlesExchangeError(t *testing.T) {
 
 	encodedState := encodeOAuthState("abc", "")
 	req := httptest.NewRequest(http.MethodGet, "/api/auth/google/callback?state="+url.QueryEscape(encodedState)+"&code=123", nil)
-	req.AddCookie(&http.Cookie{Name: oauthStateCookieName, Value: "abc"})
+	addRequestCookie(req, oauthStateCookieName, "abc")
 	rec := httptest.NewRecorder()
 
 	handler.CallbackGoogle(rec, req)
@@ -210,7 +210,7 @@ func TestOAuthCallbackRequiresVerifiedEmail(t *testing.T) {
 
 	encodedState := encodeOAuthState("abc", "")
 	req := httptest.NewRequest(http.MethodGet, "/api/auth/google/callback?state="+url.QueryEscape(encodedState)+"&code=123", nil)
-	req.AddCookie(&http.Cookie{Name: oauthStateCookieName, Value: "abc"})
+	addRequestCookie(req, oauthStateCookieName, "abc")
 	rec := httptest.NewRecorder()
 
 	handler.CallbackGoogle(rec, req)
@@ -232,7 +232,7 @@ func TestOAuthCallbackRejectsUnauthorizedEmail(t *testing.T) {
 
 	encodedState := encodeOAuthState("abc", "")
 	req := httptest.NewRequest(http.MethodGet, "/api/auth/google/callback?state="+url.QueryEscape(encodedState)+"&code=123", nil)
-	req.AddCookie(&http.Cookie{Name: oauthStateCookieName, Value: "abc"})
+	addRequestCookie(req, oauthStateCookieName, "abc")
 	rec := httptest.NewRecorder()
 
 	handler.CallbackGoogle(rec, req)
@@ -260,7 +260,7 @@ func TestOAuthCallbackHandlesUserCreationError(t *testing.T) {
 
 	encodedState := encodeOAuthState("abc", "")
 	req := httptest.NewRequest(http.MethodGet, "/api/auth/google/callback?state="+url.QueryEscape(encodedState)+"&code=123", nil)
-	req.AddCookie(&http.Cookie{Name: oauthStateCookieName, Value: "abc"})
+	addRequestCookie(req, oauthStateCookieName, "abc")
 	rec := httptest.NewRecorder()
 
 	handler.CallbackGoogle(rec, req)
@@ -291,7 +291,7 @@ func TestOAuthCallbackHandlesSessionCreationError(t *testing.T) {
 
 	encodedState := encodeOAuthState("abc", "")
 	req := httptest.NewRequest(http.MethodGet, "/api/auth/google/callback?state="+url.QueryEscape(encodedState)+"&code=123", nil)
-	req.AddCookie(&http.Cookie{Name: oauthStateCookieName, Value: "abc"})
+	addRequestCookie(req, oauthStateCookieName, "abc")
 	rec := httptest.NewRecorder()
 
 	handler.CallbackGoogle(rec, req)
@@ -320,7 +320,7 @@ func TestOAuthCallbackSuccessRedirectsToFrontend(t *testing.T) {
 	state := "state123"
 	encodedState := encodeOAuthState(state, "/items")
 	req := httptest.NewRequest(http.MethodGet, "/api/auth/google/callback?state="+url.QueryEscape(encodedState)+"&code=123", nil)
-	req.AddCookie(&http.Cookie{Name: oauthStateCookieName, Value: state})
+	addRequestCookie(req, oauthStateCookieName, state)
 	rec := httptest.NewRecorder()
 
 	handler.CallbackGoogle(rec, req)
@@ -365,7 +365,7 @@ func TestOAuthCallbackSanitizesRedirectTo(t *testing.T) {
 	// The evil redirect URL should be rejected by isValidRedirectPath
 	encodedState := encodeOAuthState(state, "https://evil.test")
 	req := httptest.NewRequest(http.MethodGet, "/api/auth/google/callback?state="+url.QueryEscape(encodedState)+"&code=123", nil)
-	req.AddCookie(&http.Cookie{Name: oauthStateCookieName, Value: state})
+	addRequestCookie(req, oauthStateCookieName, state)
 	rec := httptest.NewRecorder()
 
 	handler.CallbackGoogle(rec, req)
@@ -454,7 +454,7 @@ func TestOAuthCallbackMalformedStateMetrics(t *testing.T) {
 			handler := NewOAuthHandler(&fakeGoogleAuthenticator{}, nil, "http://frontend.test", "development", slog.New(slog.NewTextHandler(io.Discard, nil)))
 			handler.metrics = metrics.New()
 			req := httptest.NewRequest(http.MethodGet, "/api/auth/google/callback?state="+url.QueryEscape(state)+"&code=private-code", nil)
-			req.AddCookie(&http.Cookie{Name: oauthStateCookieName, Value: "expected"})
+			addRequestCookie(req, oauthStateCookieName, "expected")
 			rec := httptest.NewRecorder()
 			handler.CallbackGoogle(rec, req)
 			assertOAuthFailureMetric(t, handler.metrics, "state")

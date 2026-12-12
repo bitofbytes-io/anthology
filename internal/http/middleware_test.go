@@ -53,7 +53,7 @@ func TestAuthMiddlewareInjectsUser(t *testing.T) {
 	}))
 
 	req := httptest.NewRequest(http.MethodGet, "/api/items", nil)
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "token"})
+	addRequestCookie(req, sessionCookieName, "token")
 	rec := httptest.NewRecorder()
 
 	next.ServeHTTP(rec, req)
@@ -76,7 +76,7 @@ func TestAuthMiddlewareRejectsInvalidSession(t *testing.T) {
 	}))
 
 	req := httptest.NewRequest(http.MethodGet, "/api/items", nil)
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "token"})
+	addRequestCookie(req, sessionCookieName, "token")
 	rec := httptest.NewRecorder()
 
 	next.ServeHTTP(rec, req)

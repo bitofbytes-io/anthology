@@ -151,7 +151,7 @@ func (h *ItemHandler) openCSVUpload(w http.ResponseWriter, r *http.Request) (mul
 	h.extendCSVImportWriteDeadline(w)
 
 	r.Body = http.MaxBytesReader(w, r.Body, maxCSVUploadBytes)
-	if err := r.ParseMultipartForm(maxCSVUploadBytes); err != nil {
+	if err := r.ParseMultipartForm(maxCSVUploadBytes); err != nil { //nolint:gosec // G120: the body is already capped by MaxBytesReader above
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
 			h.metrics.Upload(metrics.UploadTooLarge)

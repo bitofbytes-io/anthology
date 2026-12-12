@@ -84,7 +84,7 @@ func (h *SessionHandler) Logout(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Clear the cookie
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: Secure is disabled only when APP_ENV=development, for plain-HTTP local use
 		Name:     sessionCookieName,
 		Value:    "",
 		Path:     "/",
