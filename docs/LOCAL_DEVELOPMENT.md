@@ -5,13 +5,17 @@ This guide walks through setting up Anthology for local development with full OA
 ## Prerequisites
 
 - PostgreSQL database running locally
-- Go 1.26+
+- Go 1.27.5+
 - Node.js 24+ (for Angular frontend)
 - Google Cloud account
 
 ## Formatting and lint
 
-Install the [golangci-lint v2.11.4 release](https://github.com/golangci/golangci-lint/releases/tag/v2.11.4) for your platform and put `golangci-lint` on `PATH`. The required version is recorded in `.golangci-lint-version`; `make api-lint` rejects other versions, and CI installs that same pin.
+Install golangci-lint v2.15.0 from source with the Go toolchain this repository uses, and put `golangci-lint` on `PATH` (`$(go env GOPATH)/bin`). A prebuilt release binary built with an older Go refuses a newer `go` directive in `go.mod`, so do not use one. The required version is recorded in `.golangci-lint-version`; `make api-lint` rejects other versions, and CI installs that same pin the same way.
+
+```bash
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+```
 
 ```bash
 # Check the API without installing frontend dependencies.

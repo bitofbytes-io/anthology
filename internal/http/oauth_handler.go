@@ -100,7 +100,7 @@ func (h *OAuthHandler) InitiateGoogle(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Store state in cookie for CSRF protection
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: Secure is disabled only when APP_ENV=development, for plain-HTTP local use
 		Name:     oauthStateCookieName,
 		Value:    state,
 		Path:     "/api/auth",
@@ -168,7 +168,7 @@ func (h *OAuthHandler) CallbackGoogle(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Clear state cookie
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: expiry cookie; Secure is disabled only when APP_ENV=development, for plain-HTTP local use
 		Name:     oauthStateCookieName,
 		Value:    "",
 		Path:     "/api/auth",
@@ -230,7 +230,7 @@ func (h *OAuthHandler) CallbackGoogle(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Set session cookie
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: Secure is disabled only when APP_ENV=development, for plain-HTTP local use
 		Name:     sessionCookieName,
 		Value:    token,
 		Path:     "/",

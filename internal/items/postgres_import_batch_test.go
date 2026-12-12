@@ -87,8 +87,8 @@ func TestPostgresOwnerLockWaitersLeaveTheirPoolFree(t *testing.T) {
 	select {
 	case <-batchSaw:
 		t.Fatal("the waiting batch did not wait for the held lock")
-	case <-createDone:
-		t.Fatal("the waiting create did not wait for the held lock")
+	case err := <-createDone:
+		t.Fatalf("the waiting create did not wait for the held lock (returned: %v)", err)
 	case <-time.After(200 * time.Millisecond):
 	}
 

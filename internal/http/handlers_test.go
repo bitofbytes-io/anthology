@@ -220,6 +220,13 @@ func newMultipartCSVRequest(t *testing.T, csv string) *http.Request {
 	return req
 }
 
+// addRequestCookie attaches a request cookie. Only Name and Value are ever sent
+// in a request Cookie header, so the Secure/HttpOnly/SameSite attributes that
+// gosec G124 expects are meaningless here.
+func addRequestCookie(req *http.Request, name, value string) {
+	req.AddCookie(&http.Cookie{Name: name, Value: value}) //nolint:gosec // G124 attributes do not apply to request cookies
+}
+
 // reqWithUser adds test user context to a request
 func reqWithUser(req *http.Request) *http.Request {
 	user := &auth.User{
