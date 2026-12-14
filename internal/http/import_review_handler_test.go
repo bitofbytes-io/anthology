@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -18,6 +20,7 @@ import (
 	"anthology/internal/config"
 	"anthology/internal/importer"
 	"anthology/internal/items"
+	"anthology/internal/metrics"
 )
 
 func newReviewHandler(t *testing.T, lookups importer.CatalogLookup) (*ItemHandler, *items.Service) {
@@ -100,6 +103,8 @@ func TestItemHandlerPreviewCSVImportReportsNonFinitePricesPerRow(t *testing.T) {
 	}
 }
 
+const validPreviewCSV = "title,creator,itemType,releaseYear,pageCount,isbn13,isbn10,description,coverImage,notes\nTitle,,book,,,,,,,Notes"
+
 func TestItemHandlerPreviewCSVImportValidatesFiles(t *testing.T) {
 	handler, _ := newReviewHandler(t, nil)
 	rec := httptest.NewRecorder()
@@ -108,8 +113,7 @@ func TestItemHandlerPreviewCSVImportValidatesFiles(t *testing.T) {
 		t.Fatalf("expected status 400, got %d", rec.Code)
 	}
 
-	const row = "title,creator,itemType,releaseYear,pageCount,isbn13,isbn10,description,coverImage,notes\nTitle,,book,,,,,,,Notes"
-	csv := row + strings.Repeat(" ", int(maxCSVUploadBytes)-len(row))
+	csv := validPreviewCSV + strings.Repeat(" ", int(maxCSVUploadBytes)-len(validPreviewCSV))
 	rec = httptest.NewRecorder()
 	handler.PreviewCSVImport(rec, reqWithUser(newMultipartCSVRequest(t, csv)))
 	if rec.Code != http.StatusOK {
@@ -120,6 +124,49 @@ func TestItemHandlerPreviewCSVImportValidatesFiles(t *testing.T) {
 	handler.PreviewCSVImport(rec, reqWithUser(newMultipartCSVRequest(t, csv+" ")))
 	if rec.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("expected status 413, got %d", rec.Code)
+	}
+}
+
+func TestItemHandlerPreviewCSVImportRejectsOversizedMultipartRequest(t *testing.T) {
+	handler, _ := newReviewHandler(t, nil)
+	handler.metrics = metrics.New()
+
+	// Exceed the request limit without exceeding the CSV file limit.
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	file, err := writer.CreateFormFile("file", "import.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(file, validPreviewCSV); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.WriteField("padding", strings.Repeat("x", int(maxCSVRequestBytes))); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, csvImportPreviewPath, &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	rec := httptest.NewRecorder()
+
+	handler.PreviewCSVImport(rec, reqWithUser(req))
+
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("expected status 413, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var response map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode error response: %v", err)
+	}
+	want := fmt.Sprintf("CSV upload is too large (max %d bytes)", maxCSVUploadBytes)
+	if response["error"] != want {
+		t.Errorf("error = %q, want %q", response["error"], want)
+	}
+	const wantMetric = `anthology_uploads_total{result="too_large"} 1`
+	if !strings.Contains(scrapeMetrics(t, handler.metrics), wantMetric+"\n") {
+		t.Errorf("metrics output missing %q", wantMetric)
 	}
 }
 
