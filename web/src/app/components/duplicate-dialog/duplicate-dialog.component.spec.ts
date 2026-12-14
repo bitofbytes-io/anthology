@@ -1,11 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 
-import {
-    DuplicateDialogComponent,
-    DuplicateDialogData,
-    DuplicateDialogResult,
-} from './duplicate-dialog.component';
+import { DuplicateDialogComponent, DuplicateDialogData } from './duplicate-dialog.component';
 
 describe('DuplicateDialogComponent', () => {
     let component: DuplicateDialogComponent;
@@ -24,7 +20,6 @@ describe('DuplicateDialogComponent', () => {
                 updatedAt: '2024-01-15T10:30:00Z',
             },
         ],
-        totalCount: 1,
     };
 
     beforeEach(async () => {
@@ -68,37 +63,5 @@ describe('DuplicateDialogComponent', () => {
         const formatted = component.formatDate('2024-01-15T10:30:00Z');
         expect(formatted).toBeTruthy();
         expect(formatted).toContain('2024');
-    });
-
-    it('should not show more duplicates message when totalCount equals duplicates length', () => {
-        expect(component.hasMoreDuplicates).toBe(false);
-    });
-
-    describe('with more duplicates', () => {
-        beforeEach(async () => {
-            const dataWithMore: DuplicateDialogData = {
-                ...mockDialogData,
-                totalCount: 7,
-            };
-
-            await TestBed.resetTestingModule()
-                .configureTestingModule({
-                    imports: [DuplicateDialogComponent],
-                    providers: [
-                        { provide: MatDialogRef, useValue: dialogRefSpy },
-                        { provide: MAT_DIALOG_DATA, useValue: dataWithMore },
-                    ],
-                })
-                .compileComponents();
-
-            fixture = TestBed.createComponent(DuplicateDialogComponent);
-            component = fixture.componentInstance;
-            fixture.detectChanges();
-        });
-
-        it('should show more duplicates message when totalCount exceeds duplicates length', () => {
-            expect(component.hasMoreDuplicates).toBe(true);
-            expect(component.additionalCount).toBe(6);
-        });
     });
 });

@@ -19,7 +19,6 @@ describe('BarcodeScannerService', () => {
                     provide: ScanFeedbackService,
                     useValue: {
                         playScanSuccess: () => undefined,
-                        playScanFailure: () => undefined,
                     },
                 },
             ],
@@ -85,7 +84,7 @@ describe('BarcodeScannerService', () => {
         await service.startScanner(video, () => undefined);
 
         expect(service.scannerActive()).toBe(true);
-        expect(service.scannerSupported()).toBe(true);
+        expect(service.scannerReady()).toBe(true);
         expect(service.scannerStatus()).toBeNull();
         expect(service.scannerHint()).toContain('Align an ISBN barcode');
     });

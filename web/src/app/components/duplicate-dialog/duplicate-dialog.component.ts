@@ -10,7 +10,6 @@ import { DuplicateMatch } from '../../models';
 
 export interface DuplicateDialogData {
     duplicates: DuplicateMatch[];
-    totalCount: number;
 }
 
 export type DuplicateDialogResult = 'add' | 'cancel';
@@ -29,14 +28,6 @@ export class DuplicateDialogComponent {
     );
     private readonly router = inject(Router);
     readonly data = inject<DuplicateDialogData>(MAT_DIALOG_DATA);
-
-    get hasMoreDuplicates(): boolean {
-        return this.data.totalCount > this.data.duplicates.length;
-    }
-
-    get additionalCount(): number {
-        return this.data.totalCount - this.data.duplicates.length;
-    }
 
     handleAddAnyway(): void {
         this.dialogRef.close('add');

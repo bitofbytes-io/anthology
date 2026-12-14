@@ -44,7 +44,6 @@ export class BarcodeScannerPanelComponent implements OnChanges {
     /** Emits the error message when the scanner stops on its own after this panel started it. */
     @Output() scannerFailed = new EventEmitter<string>();
 
-    readonly scannerSupported = computed(() => this.barcodeScanner.scannerSupported());
     readonly scannerActive = computed(() => this.barcodeScanner.scannerActive());
     readonly scannerReady = computed(() => this.barcodeScanner.scannerReady());
     readonly scannerStatus = computed(() => this.barcodeScanner.scannerStatus());

@@ -29,7 +29,7 @@ export interface BarcodeScanResult {
     rawValue: string;
 }
 
-export type ScannerMode = 'native' | 'zxing';
+type ScannerMode = 'native' | 'zxing';
 
 const READ_FAILURE_MESSAGE =
     'Unable to read the barcode. Try adjusting lighting or typing the code.';
@@ -49,7 +49,6 @@ export class BarcodeScannerService {
     private barcodeDetector: BarcodeDetector | null = null;
     private scanStream: MediaStream | null = null;
     private scanFrameId: number | null = null;
-    private scannerMode: ScannerMode | null = null;
     private videoElement: HTMLVideoElement | null = null;
     private onScanCallback: ((result: BarcodeScanResult) => void) | null = null;
 
@@ -60,7 +59,6 @@ export class BarcodeScannerService {
     readonly scannerActive = signal(false);
     readonly scannerStatus = this.feedback.status;
     readonly scannerError = this.feedback.error;
-    readonly scannerSupported = signal<boolean | null>(null);
     readonly scannerHint = this.feedback.hint;
     readonly scannerProcessing = this.feedback.processing;
     readonly scannerFlash = this.feedback.flash;
@@ -75,16 +73,14 @@ export class BarcodeScannerService {
         }
 
         if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-            this.scannerSupported.set(false);
             this.scannerError.set('Camera access is not available in this browser.');
             return;
         }
 
         this.videoElement = videoElement;
         this.onScanCallback = onScan;
-        this.scannerProcessing.set(false);
         this.scannerReady.set(false);
-        this.feedback.clearMessages();
+        this.feedback.reset();
         this.scannerStatus.set('Checking camera support...');
         this.scannerActive.set(true);
 
@@ -127,7 +123,6 @@ export class BarcodeScannerService {
                 return;
             }
 
-            this.scannerMode = scannerMode;
             this.scannerReady.set(true);
             this.scannerHint.set('Align an ISBN barcode within the frame.');
             this.scannerStatus.set(null);
@@ -145,16 +140,13 @@ export class BarcodeScannerService {
         }
     }
 
-    stopScanner(
-        options: { preserveError?: boolean; preserveHint?: boolean; preserveStatus?: boolean } = {},
-    ): void {
+    stopScanner(options: { preserveError?: boolean } = {}): void {
         this.scannerActive.set(false);
         this.scannerReady.set(false);
         this.feedback.reset(options);
         this.clearScannerAnimation();
         this.zxing.stop();
         this.stopScannerStream();
-        this.scannerMode = null;
         this.onScanCallback = null;
 
         if (this.videoElement) {
@@ -164,20 +156,8 @@ export class BarcodeScannerService {
         }
     }
 
-    reportScanSuccess(title: string, clearAfterMs = 2500): void {
-        this.feedback.reportSuccess(title, clearAfterMs);
-    }
-
-    reportScanFailure(message: string, clearAfterMs = 4000): void {
-        this.feedback.reportFailure(message, clearAfterMs);
-    }
-
     reportScanComplete(): void {
         this.feedback.reportComplete();
-    }
-
-    clearScanMessage(): void {
-        this.feedback.clearMessages();
     }
 
     private scheduleNextScan(): void {
@@ -262,7 +242,6 @@ export class BarcodeScannerService {
 
     private async resolveBarcodeScanner(): Promise<ScannerMode | null> {
         if (typeof window === 'undefined') {
-            this.scannerSupported.set(false);
             this.scannerError.set('Barcode scanning is not supported in this browser.');
             this.scannerStatus.set(null);
             return null;
@@ -277,7 +256,6 @@ export class BarcodeScannerService {
 
                 if (availableFormats.length) {
                     this.barcodeDetector = new BarcodeDetector({ formats: availableFormats });
-                    this.scannerSupported.set(true);
                     return 'native';
                 }
             } catch (error) {
@@ -290,11 +268,9 @@ export class BarcodeScannerService {
 
         try {
             this.zxing.prepare();
-            this.scannerSupported.set(true);
             return 'zxing';
         } catch (error) {
             console.error('Barcode scanner unavailable', error);
-            this.scannerSupported.set(false);
             this.scannerError.set('Barcode scanning is not available on this device.');
             this.scannerStatus.set(null);
             return null;

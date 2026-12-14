@@ -123,7 +123,7 @@ Tabs:
 ## Data models (UI)
 
 * `Item` / `ItemForm` mirror API fields (`itemType`, `releaseYear`, `pageCount`, `isbn13/10`, `coverImage`, `readingStatus`, `readAt`, `notes`, `shelfPlacement` summary).
-* `CsvImportPreview`, `CsvCommitRow`, `CsvCommitResult` (`models/import.ts`) mirror `internal/importer`'s preview and commit types; `CsvImportSummary` mirrors the single-request import summary.
+* `CsvImportPreview`, `CsvCommitRow`, `CsvCommitResult` (`models/import.ts`) mirror `internal/importer`'s preview and commit types.
 
 ## UI ↔ API flows
 

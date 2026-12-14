@@ -1,6 +1,6 @@
 import { inject, Injectable } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { BehaviorSubject, Observable, of, throwError } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 import { catchError, map, tap } from 'rxjs/operators';
 
 import { environment } from '../config/environment';
@@ -23,31 +23,34 @@ export class AuthService {
     private readonly sessionUrl = `${environment.apiUrl}/session`;
     private readonly authUrl = `${environment.apiUrl}/auth`;
 
-    private readonly sessionState = new BehaviorSubject<SessionStatus | null>(null);
-    private readonly currentUser = new BehaviorSubject<User | null>(null);
-
-    sessionChanges(): Observable<SessionStatus | null> {
-        return this.sessionState.asObservable();
-    }
-
-    userChanges(): Observable<User | null> {
-        return this.currentUser.asObservable();
-    }
+    private session: SessionStatus | null = null;
 
     isAuthenticated(): boolean {
-        return this.sessionState.value?.authenticated === true;
+        return this.session?.authenticated === true;
     }
 
     getUser(): User | null {
-        return this.currentUser.value;
+        return this.session?.user ?? null;
     }
 
     ensureSession(): Observable<boolean> {
-        const current = this.sessionState.value;
-        if (current !== null) {
-            return of(current.authenticated);
+        if (this.session) {
+            return of(this.session.authenticated);
         }
-        return this.checkSession().pipe(map((status) => status.authenticated));
+
+        return this.http.get<SessionStatus>(this.sessionUrl, { withCredentials: true }).pipe(
+            tap((status) => {
+                this.session = status;
+            }),
+            map((status) => status.authenticated),
+            catchError((error: HttpErrorResponse) => {
+                this.markUnauthenticated();
+                if (error.status === 401 || error.status === 0) {
+                    return of(false);
+                }
+                return throwError(() => error);
+            }),
+        );
     }
 
     loginWithGoogle(redirectTo?: string): void {
@@ -61,13 +64,9 @@ export class AuthService {
 
     logout(): Observable<void> {
         return this.http.delete<void>(this.sessionUrl, { withCredentials: true }).pipe(
-            tap(() => {
-                this.sessionState.next({ authenticated: false });
-                this.currentUser.next(null);
-            }),
+            tap(() => this.markUnauthenticated()),
             catchError((error: HttpErrorResponse) => {
-                this.sessionState.next({ authenticated: false });
-                this.currentUser.next(null);
+                this.markUnauthenticated();
                 if (error.status === 401) {
                     return of(void 0);
                 }
@@ -77,26 +76,7 @@ export class AuthService {
     }
 
     markUnauthenticated(): void {
-        this.sessionState.next({ authenticated: false });
-        this.currentUser.next(null);
-    }
-
-    private checkSession(): Observable<SessionStatus> {
-        return this.http.get<SessionStatus>(this.sessionUrl, { withCredentials: true }).pipe(
-            tap((status) => {
-                this.sessionState.next(status);
-                this.currentUser.next(status.user ?? null);
-            }),
-            catchError((error: HttpErrorResponse) => {
-                const status: SessionStatus = { authenticated: false };
-                this.sessionState.next(status);
-                this.currentUser.next(null);
-                if (error.status === 401 || error.status === 0) {
-                    return of(status);
-                }
-                return throwError(() => error);
-            }),
-        );
+        this.session = { authenticated: false };
     }
 
     private redirectTo(url: string): void {

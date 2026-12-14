@@ -13,12 +13,7 @@ import {
     ShelfStatusFilter,
     ShelfStatusFilters,
 } from '../models';
-import {
-    CsvCommitResult,
-    CsvCommitRow,
-    CsvImportPreview,
-    CsvImportSummary,
-} from '../models/import';
+import { CsvCommitResult, CsvCommitRow, CsvImportPreview } from '../models/import';
 
 @Injectable({ providedIn: 'root' })
 export class ItemService {
@@ -80,12 +75,6 @@ export class ItemService {
 
     resync(id: string): Observable<Item> {
         return this.http.post<Item>(`${this.baseUrl}/${id}/resync`, {});
-    }
-
-    importCsv(file: File): Observable<CsvImportSummary> {
-        const formData = new FormData();
-        formData.append('file', file);
-        return this.http.post<CsvImportSummary>(`${this.baseUrl}/import`, formData);
     }
 
     /** Reviews a CSV without saving anything. */
