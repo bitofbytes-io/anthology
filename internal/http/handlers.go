@@ -63,29 +63,14 @@ func (h *ItemHandler) List(w http.ResponseWriter, r *http.Request) {
 }
 
 func parseListOptions(values url.Values) (items.ListOptions, error) {
-	opts := items.ListOptions{}
 	const maxListLimit = 50
 	const maxSearchQueryLength = 500
 
-	if rawType := strings.TrimSpace(values.Get("type")); rawType != "" {
-		typeValue := items.ItemType(rawType)
-		switch typeValue {
-		case items.ItemTypeBook, items.ItemTypeGame, items.ItemTypeMovie, items.ItemTypeMusic:
-			opts.ItemType = &typeValue
-		default:
-			return items.ListOptions{}, fmt.Errorf("invalid type filter")
-		}
+	filters, err := parseItemFilters(values)
+	if err != nil {
+		return items.ListOptions{}, err
 	}
-
-	if rawStatus := strings.TrimSpace(values.Get("status")); rawStatus != "" {
-		status := items.BookStatus(rawStatus)
-		switch status {
-		case items.BookStatusNone, items.BookStatusRead, items.BookStatusReading, items.BookStatusWantToRead:
-			opts.ReadingStatus = &status
-		default:
-			return items.ListOptions{}, fmt.Errorf("invalid status filter")
-		}
-	}
+	opts := items.ListOptions{ItemType: filters.ItemType, ReadingStatus: filters.ReadingStatus}
 
 	if rawShelfStatus := strings.TrimSpace(values.Get("shelf_status")); rawShelfStatus != "" {
 		shelfStatus := items.ShelfStatus(rawShelfStatus)
@@ -281,7 +266,7 @@ func (h *ItemHandler) Duplicates(w http.ResponseWriter, r *http.Request) {
 func (h *ItemHandler) Histogram(w http.ResponseWriter, r *http.Request) {
 	user := UserFromContext(r.Context())
 
-	opts, err := parseHistogramOptions(r.URL.Query())
+	opts, err := parseItemFilters(r.URL.Query())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -301,7 +286,7 @@ func (h *ItemHandler) Histogram(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func parseHistogramOptions(values url.Values) (items.HistogramOptions, error) {
+func parseItemFilters(values url.Values) (items.HistogramOptions, error) {
 	opts := items.HistogramOptions{}
 
 	if rawType := strings.TrimSpace(values.Get("type")); rawType != "" {

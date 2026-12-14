@@ -2,20 +2,45 @@ package items
 
 import (
 	"context"
-	"slices"
+	"iter"
 	"strings"
 
 	"github.com/google/uuid"
 )
 
+// groupSeries preserves first-seen series order and the repository's item order.
+func groupSeries(items iter.Seq[Item]) []SeriesSummary {
+	groups := make(map[string][]Item)
+	var names []string
+	for item := range items {
+		if item.ItemType != ItemTypeBook || item.SeriesName == "" {
+			continue
+		}
+		if _, ok := groups[item.SeriesName]; !ok {
+			names = append(names, item.SeriesName)
+		}
+		groups[item.SeriesName] = append(groups[item.SeriesName], item)
+	}
+	summaries := make([]SeriesSummary, 0, len(names))
+	for _, name := range names {
+		summaries = append(summaries, summarizeSeries(name, groups[name]))
+	}
+	return summaries
+}
+
+func summarizeSeries(name string, items []Item) SeriesSummary {
+	summary := SeriesSummary{SeriesName: name, OwnedCount: len(items), Items: items}
+	for _, item := range items {
+		if total := item.TotalVolumes; total != nil && (summary.TotalVolumes == nil || *total > *summary.TotalVolumes) {
+			summary.TotalVolumes = total
+		}
+	}
+	return summary
+}
+
 // ListSeries returns all series with aggregated statistics and missing volume detection.
 func (s *Service) ListSeries(ctx context.Context, opts SeriesListOptions, ownerID uuid.UUID) (SeriesListResponse, error) {
-	// Always include items for missing volume calculation.
-	repoOpts := SeriesRepoListOptions{
-		IncludeItems: true,
-	}
-
-	summaries, err := s.repo.ListSeries(ctx, repoOpts, ownerID)
+	summaries, err := s.repo.ListSeries(ctx, ownerID)
 	if err != nil {
 		return SeriesListResponse{}, err
 	}
@@ -146,46 +171,24 @@ func (s *Service) detectMissingVolumes(summary SeriesSummary) ([]int, *int) {
 		upperBound = max(upperBound, *summary.TotalVolumes)
 	}
 	count := upperBound - len(ownedSet)
-	owned := make([]int, 0, len(ownedSet))
-	for volume := range ownedSet {
-		owned = append(owned, volume)
-	}
-	slices.Sort(owned)
-	missing := make([]int, 0, min(count, maxSeriesVolumes))
-	appendGap := func(first, last int) {
-		length := min(last-first+1, maxSeriesVolumes-len(missing))
-		for offset := 0; offset < length; offset++ {
-			missing = append(missing, first+offset)
+	limit := min(count, maxSeriesVolumes)
+	missing := make([]int, 0, limit)
+	// Each step visits either a distinct owned volume or one of at most 200 gaps.
+	for volume := 1; len(missing) < limit; volume++ {
+		if _, owned := ownedSet[volume]; !owned {
+			missing = append(missing, volume)
 		}
 	}
-	next := 1
-	for _, volume := range owned {
-		appendGap(next, volume-1)
-		if len(missing) == maxSeriesVolumes || volume == upperBound {
-			return missing, &count
-		}
-		next = volume + 1
-	}
-	appendGap(next, upperBound)
 	return missing, &count
 }
 
 // determineSeriesStatus calculates the completion status of a series.
 func (s *Service) determineSeriesStatus(summary SeriesSummary) SeriesStatus {
-	if summary.TotalVolumes != nil {
-		// Total is known - we can determine complete vs incomplete
-		if summary.MissingCount != nil && *summary.MissingCount > 0 {
-			return SeriesStatusIncomplete
-		}
-		return SeriesStatusComplete
-	}
-
-	// Total is unknown
 	if summary.MissingCount != nil && *summary.MissingCount > 0 {
-		// We found gaps via heuristic - incomplete but inferred
 		return SeriesStatusIncomplete
 	}
-
-	// No gaps found and no total known - status is unknown
+	if summary.TotalVolumes != nil {
+		return SeriesStatusComplete
+	}
 	return SeriesStatusUnknown
 }

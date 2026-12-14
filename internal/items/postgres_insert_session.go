@@ -170,15 +170,11 @@ type postgresInsertSession struct {
 }
 
 func (s *postgresInsertSession) List(ctx context.Context) ([]Item, error) {
-	rows := []itemRow{}
+	var rows itemRows
 	if err := s.conn.SelectContext(ctx, &rows, baseSelect+" WHERE i.owner_id = $1", s.ownerID); err != nil {
 		return nil, fmt.Errorf("list items: %w", err)
 	}
-	items := make([]Item, 0, len(rows))
-	for _, row := range rows {
-		items = append(items, row.toItem())
-	}
-	return items, nil
+	return rows.toItems(), nil
 }
 
 func (s *postgresInsertSession) Insert(ctx context.Context, item Item) (Item, error) {

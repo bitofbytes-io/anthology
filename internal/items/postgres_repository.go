@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -101,6 +102,20 @@ func (row itemRow) toItem() Item {
 	return item
 }
 
+type itemRows []itemRow
+
+func (rows itemRows) all(yield func(Item) bool) {
+	for _, row := range rows {
+		if !yield(row.toItem()) {
+			return
+		}
+	}
+}
+
+func (rows itemRows) toItems() []Item {
+	return slices.AppendSeq(make([]Item, 0, len(rows)), rows.all)
+}
+
 // Create inserts a new row and returns the stored representation. It takes
 // the owner's insert lock for its transaction, so it waits while an insert
 // session (see BeginExclusiveInserts) holds the lock in any process; it does
@@ -129,41 +144,32 @@ func (r *PostgresRepository) Get(ctx context.Context, id uuid.UUID, ownerID uuid
 	return row.toItem(), nil
 }
 
-// List returns items ordered by creation timestamp descending, filtered by the provided options.
-func (r *PostgresRepository) List(ctx context.Context, opts ListOptions) ([]Item, error) {
-	query := baseSelect
-	clauses := []string{}
-	args := []any{}
-
-	// Always filter by owner_id first
-	clauses = append(clauses, fmt.Sprintf("i.owner_id = $%d", len(args)+1))
-	args = append(args, opts.OwnerID)
-
-	if opts.ItemType != nil {
-		clauses = append(clauses, fmt.Sprintf("i.item_type = $%d", len(args)+1))
-		args = append(args, *opts.ItemType)
+func itemFilterClauses(ownerID uuid.UUID, itemType *ItemType, status *BookStatus) ([]string, []any) {
+	clauses := []string{"i.owner_id = $1"}
+	args := []any{ownerID}
+	if itemType != nil {
+		clauses = append(clauses, "i.item_type = $2")
+		args = append(args, *itemType)
 	}
-
-	// When filtering by status with no type filter (All), only apply to books (BE-2)
-	if opts.ReadingStatus != nil {
-		if opts.ItemType == nil {
-			// All items with status filter:
-			// - "none" status: show all items (books with none + all non-books)
-			// - Other statuses: show only books with that status
-			if *opts.ReadingStatus == BookStatusNone {
-				clauses = append(clauses, fmt.Sprintf("(i.item_type != 'book' OR i.reading_status = $%d)", len(args)+1))
-				args = append(args, BookStatusNone)
+	if status != nil {
+		match := fmt.Sprintf("i.reading_status = $%d", len(args)+1)
+		// Across all types, non-books only match the "none" filter.
+		if itemType == nil {
+			if *status == BookStatusNone {
+				match = "(i.item_type != 'book' OR " + match + ")"
 			} else {
 				clauses = append(clauses, "i.item_type = 'book'")
-				clauses = append(clauses, fmt.Sprintf("i.reading_status = $%d", len(args)+1))
-				args = append(args, *opts.ReadingStatus)
 			}
-		} else {
-			clauses = append(clauses, fmt.Sprintf("i.reading_status = $%d", len(args)+1))
-			args = append(args, *opts.ReadingStatus)
 		}
+		clauses = append(clauses, match)
+		args = append(args, *status)
 	}
+	return clauses, args
+}
 
+// List returns items ordered by creation timestamp descending, filtered by the provided options.
+func (r *PostgresRepository) List(ctx context.Context, opts ListOptions) ([]Item, error) {
+	clauses, args := itemFilterClauses(opts.OwnerID, opts.ItemType, opts.ReadingStatus)
 	if opts.Initial != nil {
 		initial := strings.ToUpper(strings.TrimSpace(*opts.Initial))
 		if initial == "#" {
@@ -191,26 +197,18 @@ func (r *PostgresRepository) List(ctx context.Context, opts ListOptions) ([]Item
 		}
 	}
 
-	if len(clauses) > 0 {
-		query = query + " WHERE " + strings.Join(clauses, " AND ")
-	}
-
-	query = query + " ORDER BY i.created_at DESC, i.title ASC"
+	query := baseSelect + " WHERE " + strings.Join(clauses, " AND ") + " ORDER BY i.created_at DESC, i.title ASC"
 
 	if opts.Limit != nil && *opts.Limit > 0 {
 		query = fmt.Sprintf("%s LIMIT %d", query, *opts.Limit)
 	}
 
-	rows := []itemRow{}
+	var rows itemRows
 	if err := r.db.SelectContext(ctx, &rows, query, args...); err != nil {
 		return nil, fmt.Errorf("list items: %w", err)
 	}
 
-	items := make([]Item, 0, len(rows))
-	for _, row := range rows {
-		items = append(items, row.toItem())
-	}
-	return items, nil
+	return rows.toItems(), nil
 }
 
 // ListByIDs returns the owner's items with the given IDs.
@@ -219,17 +217,13 @@ func (r *PostgresRepository) ListByIDs(ctx context.Context, ids []uuid.UUID, own
 		return []Item{}, nil
 	}
 
-	rows := []itemRow{}
+	var rows itemRows
 	query := baseSelect + " WHERE i.id = ANY($1) AND i.owner_id = $2 ORDER BY i.created_at DESC, i.title ASC"
 	if err := r.db.SelectContext(ctx, &rows, query, pq.Array(ids), ownerID); err != nil {
 		return nil, fmt.Errorf("list items by id: %w", err)
 	}
 
-	items := make([]Item, 0, len(rows))
-	for _, row := range rows {
-		items = append(items, row.toItem())
-	}
-	return items, nil
+	return rows.toItems(), nil
 }
 
 // FindByISBN returns the owner's most recently created book matching isbn, in
@@ -350,47 +344,15 @@ func (r *PostgresRepository) Histogram(ctx context.Context, opts HistogramOption
 	query := `
 SELECT
     CASE
-        WHEN ` + titleInitialSQL("title") + ` BETWEEN 'A' AND 'Z'
-        THEN ` + titleInitialSQL("title") + `
+        WHEN ` + titleInitialSQL("i.title") + ` BETWEEN 'A' AND 'Z'
+        THEN ` + titleInitialSQL("i.title") + `
         ELSE '#'
     END AS letter,
     COUNT(*) AS count
-FROM items`
+FROM items i`
 
-	clauses := []string{}
-	args := []any{}
-
-	// Always filter by owner_id first
-	clauses = append(clauses, fmt.Sprintf("owner_id = $%d", len(args)+1))
-	args = append(args, opts.OwnerID)
-
-	if opts.ItemType != nil {
-		clauses = append(clauses, fmt.Sprintf("item_type = $%d", len(args)+1))
-		args = append(args, *opts.ItemType)
-	}
-
-	// When filtering by status with no type filter (All), only apply to books (BE-2)
-	if opts.ReadingStatus != nil {
-		if opts.ItemType == nil {
-			if *opts.ReadingStatus == BookStatusNone {
-				clauses = append(clauses, fmt.Sprintf("(item_type != 'book' OR reading_status = $%d)", len(args)+1))
-				args = append(args, BookStatusNone)
-			} else {
-				clauses = append(clauses, "item_type = 'book'")
-				clauses = append(clauses, fmt.Sprintf("reading_status = $%d", len(args)+1))
-				args = append(args, *opts.ReadingStatus)
-			}
-		} else {
-			clauses = append(clauses, fmt.Sprintf("reading_status = $%d", len(args)+1))
-			args = append(args, *opts.ReadingStatus)
-		}
-	}
-
-	if len(clauses) > 0 {
-		query = query + " WHERE " + strings.Join(clauses, " AND ")
-	}
-
-	query = query + " GROUP BY letter"
+	clauses, args := itemFilterClauses(opts.OwnerID, opts.ItemType, opts.ReadingStatus)
+	query += " WHERE " + strings.Join(clauses, " AND ") + " GROUP BY letter"
 
 	type letterCount struct {
 		Letter string `db:"letter"`
@@ -447,14 +409,13 @@ func (r *PostgresRepository) FindDuplicates(ctx context.Context, input Duplicate
 
 	query := baseSelect + " WHERE " + ownerClause + " AND (" + strings.Join(clauses, " OR ") + ") ORDER BY i.updated_at DESC LIMIT 5"
 
-	rows := []itemRow{}
+	var rows itemRows
 	if err := r.db.SelectContext(ctx, &rows, query, args...); err != nil {
 		return nil, fmt.Errorf("find duplicates: %w", err)
 	}
 
 	matches := make([]DuplicateMatch, 0, len(rows))
-	for _, row := range rows {
-		item := row.toItem()
+	for item := range rows.all {
 		matches = append(matches, itemToDuplicateMatch(item))
 	}
 
@@ -462,59 +423,22 @@ func (r *PostgresRepository) FindDuplicates(ctx context.Context, input Duplicate
 }
 
 // ListSeries returns all unique series with their items grouped.
-func (r *PostgresRepository) ListSeries(ctx context.Context, opts SeriesRepoListOptions, ownerID uuid.UUID) ([]SeriesSummary, error) {
+func (r *PostgresRepository) ListSeries(ctx context.Context, ownerID uuid.UUID) ([]SeriesSummary, error) {
 	query := baseSelect + ` WHERE i.owner_id = $1 AND i.series_name != '' AND i.item_type = 'book' ORDER BY i.series_name, i.volume_number NULLS LAST, i.title`
 
-	rows := []itemRow{}
+	var rows itemRows
 	if err := r.db.SelectContext(ctx, &rows, query, ownerID); err != nil {
 		return nil, fmt.Errorf("list series: %w", err)
 	}
 
-	// Group items by series name
-	seriesMap := make(map[string][]Item)
-	seriesOrder := []string{}
-
-	for _, row := range rows {
-		item := row.toItem()
-		if _, exists := seriesMap[item.SeriesName]; !exists {
-			seriesOrder = append(seriesOrder, item.SeriesName)
-		}
-		seriesMap[item.SeriesName] = append(seriesMap[item.SeriesName], item)
-	}
-
-	// Build summaries
-	summaries := make([]SeriesSummary, 0, len(seriesOrder))
-	for _, name := range seriesOrder {
-		items := seriesMap[name]
-		summary := SeriesSummary{
-			SeriesName: name,
-			OwnedCount: len(items),
-		}
-
-		if opts.IncludeItems {
-			summary.Items = items
-		}
-
-		// Find max total_volumes from items
-		for _, item := range items {
-			if item.TotalVolumes != nil {
-				if summary.TotalVolumes == nil || *item.TotalVolumes > *summary.TotalVolumes {
-					summary.TotalVolumes = item.TotalVolumes
-				}
-			}
-		}
-
-		summaries = append(summaries, summary)
-	}
-
-	return summaries, nil
+	return groupSeries(rows.all), nil
 }
 
 // GetSeriesByName returns detailed info about a single series.
 func (r *PostgresRepository) GetSeriesByName(ctx context.Context, name string, ownerID uuid.UUID) (SeriesSummary, error) {
 	query := baseSelect + ` WHERE i.owner_id = $1 AND i.series_name = $2 AND i.item_type = 'book' ORDER BY i.volume_number NULLS LAST, i.title`
 
-	rows := []itemRow{}
+	var rows itemRows
 	if err := r.db.SelectContext(ctx, &rows, query, ownerID, name); err != nil {
 		return SeriesSummary{}, fmt.Errorf("get series: %w", err)
 	}
@@ -523,27 +447,7 @@ func (r *PostgresRepository) GetSeriesByName(ctx context.Context, name string, o
 		return SeriesSummary{}, ErrNotFound
 	}
 
-	items := make([]Item, 0, len(rows))
-	for _, row := range rows {
-		items = append(items, row.toItem())
-	}
-
-	summary := SeriesSummary{
-		SeriesName: name,
-		OwnedCount: len(items),
-		Items:      items,
-	}
-
-	// Find max total_volumes from items
-	for _, item := range items {
-		if item.TotalVolumes != nil {
-			if summary.TotalVolumes == nil || *item.TotalVolumes > *summary.TotalVolumes {
-				summary.TotalVolumes = item.TotalVolumes
-			}
-		}
-	}
-
-	return summary, nil
+	return summarizeSeries(name, rows.toItems()), nil
 }
 
 // ListSeriesNamesByNameCI returns distinct series names matching case-insensitively.

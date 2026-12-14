@@ -143,6 +143,20 @@ func (r *InMemoryRepository) Get(_ context.Context, id uuid.UUID, ownerID uuid.U
 	return item, nil
 }
 
+func matchesItemFilters(item Item, itemType *ItemType, status *BookStatus) bool {
+	if itemType != nil && item.ItemType != *itemType {
+		return false
+	}
+	if status == nil {
+		return true
+	}
+	// Across all types, non-books only match the "none" filter.
+	if itemType == nil && item.ItemType != ItemTypeBook {
+		return *status == BookStatusNone
+	}
+	return item.ReadingStatus == *status
+}
+
 // List returns stored items matching the supplied options.
 func (r *InMemoryRepository) List(_ context.Context, opts ListOptions) ([]Item, error) {
 	r.mu.RLock()
@@ -155,34 +169,8 @@ func (r *InMemoryRepository) List(_ context.Context, opts ListOptions) ([]Item, 
 	}
 
 	for item := range r.ownedItems(opts.OwnerID) {
-		if opts.ItemType != nil && item.ItemType != *opts.ItemType {
+		if !matchesItemFilters(item, opts.ItemType, opts.ReadingStatus) {
 			continue
-		}
-
-		// When filtering by status with no type filter (All), only apply to books (BE-2)
-		if opts.ReadingStatus != nil {
-			if opts.ItemType == nil {
-				// All items with status filter:
-				// - "none" status: show all items (books with none + all non-books)
-				// - Other statuses: show only books with that status
-				if *opts.ReadingStatus == BookStatusNone {
-					// For "none" status, show books with none status + all non-books
-					if item.ItemType == ItemTypeBook && item.ReadingStatus != BookStatusNone {
-						continue
-					}
-				} else {
-					// For other statuses, only show books with that status
-					if item.ItemType != ItemTypeBook {
-						continue
-					}
-					if item.ReadingStatus != *opts.ReadingStatus {
-						continue
-					}
-				}
-			} else if item.ReadingStatus != *opts.ReadingStatus {
-				// Specific type selected: apply status filter normally
-				continue
-			}
 		}
 
 		if opts.Initial != nil {
@@ -385,28 +373,8 @@ func (r *InMemoryRepository) Histogram(_ context.Context, opts HistogramOptions)
 	histogram := make(LetterHistogram)
 
 	for item := range r.ownedItems(opts.OwnerID) {
-		if opts.ItemType != nil && item.ItemType != *opts.ItemType {
+		if !matchesItemFilters(item, opts.ItemType, opts.ReadingStatus) {
 			continue
-		}
-
-		// When filtering by status with no type filter (All), only apply to books (BE-2)
-		if opts.ReadingStatus != nil {
-			if opts.ItemType == nil {
-				if *opts.ReadingStatus == BookStatusNone {
-					if item.ItemType == ItemTypeBook && item.ReadingStatus != BookStatusNone {
-						continue
-					}
-				} else {
-					if item.ItemType != ItemTypeBook {
-						continue
-					}
-					if item.ReadingStatus != *opts.ReadingStatus {
-						continue
-					}
-				}
-			} else if item.ReadingStatus != *opts.ReadingStatus {
-				continue
-			}
 		}
 
 		letter := extractFirstLetter(item.Title)
@@ -518,33 +486,13 @@ func itemToDuplicateMatch(item Item) DuplicateMatch {
 }
 
 // ListSeries returns all unique series with their items grouped.
-func (r *InMemoryRepository) ListSeries(_ context.Context, opts SeriesRepoListOptions, ownerID uuid.UUID) ([]SeriesSummary, error) {
+func (r *InMemoryRepository) ListSeries(_ context.Context, ownerID uuid.UUID) ([]SeriesSummary, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	// Group items by series name
-	seriesMap := make(map[string][]Item)
-	seriesOrder := []string{}
-
-	for item := range r.ownedItems(ownerID) {
-		// Only include books with series
-		if item.ItemType != ItemTypeBook || item.SeriesName == "" {
-			continue
-		}
-
-		if _, exists := seriesMap[item.SeriesName]; !exists {
-			seriesOrder = append(seriesOrder, item.SeriesName)
-		}
-		seriesMap[item.SeriesName] = append(seriesMap[item.SeriesName], item)
-	}
-
-	// Build summaries
-	summaries := make([]SeriesSummary, 0, len(seriesOrder))
-	for _, name := range seriesOrder {
-		items := seriesMap[name]
-
-		// Sort items by volume number
-		slices.SortFunc(items, func(a, b Item) int {
+	summaries := groupSeries(r.ownedItems(ownerID))
+	for _, summary := range summaries {
+		slices.SortFunc(summary.Items, func(a, b Item) int {
 			if a.VolumeNumber == nil && b.VolumeNumber == nil {
 				return strings.Compare(a.Title, b.Title)
 			}
@@ -556,34 +504,13 @@ func (r *InMemoryRepository) ListSeries(_ context.Context, opts SeriesRepoListOp
 			}
 			return *a.VolumeNumber - *b.VolumeNumber
 		})
-
-		summary := SeriesSummary{
-			SeriesName: name,
-			OwnedCount: len(items),
-		}
-
-		if opts.IncludeItems {
-			summary.Items = items
-		}
-
-		// Find max total_volumes from items
-		for _, item := range items {
-			if item.TotalVolumes != nil {
-				if summary.TotalVolumes == nil || *item.TotalVolumes > *summary.TotalVolumes {
-					summary.TotalVolumes = item.TotalVolumes
-				}
-			}
-		}
-
-		summaries = append(summaries, summary)
 	}
-
 	return summaries, nil
 }
 
 // GetSeriesByName returns detailed info about a single series.
 func (r *InMemoryRepository) GetSeriesByName(ctx context.Context, name string, ownerID uuid.UUID) (SeriesSummary, error) {
-	summaries, err := r.ListSeries(ctx, SeriesRepoListOptions{IncludeItems: true}, ownerID)
+	summaries, err := r.ListSeries(ctx, ownerID)
 	if err != nil {
 		return SeriesSummary{}, err
 	}
