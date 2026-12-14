@@ -153,17 +153,28 @@ describe(ItemsPageComponent.name, () => {
         fixture.detectChanges();
     }
 
-    it('shows only the letters and counts of the shelf-filtered items', () => {
+    it('updates the alphabet rail buttons and counts when filtering by shelf status', () => {
+        function railButtons() {
+            return Array.from(page.querySelectorAll('app-alpha-rail button'), (button) => ({
+                letter: button.textContent.trim(),
+                label: button.getAttribute('aria-label'),
+            }));
+        }
+
+        expect(railButtons()).toEqual([
+            { letter: 'A', label: 'A, 1 items' },
+            { letter: 'B', label: 'B, 1 items' },
+        ]);
+
         list.mockReturnValue(
             of([book, { ...book, id: '2', title: 'arrival' }, { ...book, id: '3', title: '1984' }]),
         );
         selectFilter('shelf-status', 'On shelf');
         expect(list).toHaveBeenLastCalledWith({ shelfStatus: ShelfStatusFilters.On });
-        expect(
-            Array.from(page.querySelectorAll('.rail-letter'), (el) =>
-                el.getAttribute('aria-label'),
-            ),
-        ).toEqual(['A, 2 items', '#, 1 items']);
+        expect(railButtons()).toEqual([
+            { letter: 'A', label: 'A, 2 items' },
+            { letter: '#', label: '#, 1 items' },
+        ]);
     });
 
     it('clears and hides reading status when switching to games', () => {
