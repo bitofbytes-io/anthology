@@ -26,22 +26,12 @@ func (g libraryScanGuard) List(context.Context, items.ListOptions) ([]items.Item
 func TestShelfOperationsFetchOnlyNeededItems(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC()
-	repo := NewInMemoryRepository()
-
-	shelfID, rowID, colID, slotID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	shelf := Shelf{ID: shelfID, Name: "Shelf", PhotoURL: "https://example.com/shelf.jpg", OwnerID: testOwnerID, CreatedAt: now, UpdatedAt: now}
-	row := ShelfRow{ID: rowID, ShelfID: shelfID, YEndNorm: 1}
-	column := ShelfColumn{ID: colID, ShelfRowID: rowID, XEndNorm: 1}
-	slot := ShelfSlot{ID: slotID, ShelfID: shelfID, ShelfRowID: rowID, ShelfColumnID: colID, XEndNorm: 1, YEndNorm: 1}
-	if _, err := repo.CreateShelf(ctx, shelf, []ShelfRow{row}, []ShelfColumn{column}, []ShelfSlot{slot}); err != nil {
-		t.Fatalf("create shelf: %v", err)
-	}
-
 	placed := items.Item{ID: uuid.New(), OwnerID: testOwnerID, Title: "Placed", ItemType: items.ItemTypeBook, CreatedAt: now, UpdatedAt: now}
 	scanned := items.Item{ID: uuid.New(), OwnerID: testOwnerID, Title: "Scanned", ItemType: items.ItemTypeBook, ISBN13: "978-0-00-000000-1", CreatedAt: now, UpdatedAt: now}
 	offShelf := items.Item{ID: uuid.New(), OwnerID: testOwnerID, Title: "Elsewhere", ItemType: items.ItemTypeBook, CreatedAt: now, UpdatedAt: now}
 	itemsRepo := libraryScanGuard{InMemoryRepository: items.NewInMemoryRepository([]items.Item{placed, scanned, offShelf}), t: t}
-	svc := NewService(repo, itemsRepo, nil, items.NewService(itemsRepo))
+	svc, shelf := newShelfFixture(t, itemsRepo, nil)
+	shelfID, slotID := shelf.Shelf.ID, shelf.Slots[0].ID
 
 	assigned, err := svc.AssignItem(ctx, shelfID, slotID, placed.ID, testOwnerID)
 	if err != nil {

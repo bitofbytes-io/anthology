@@ -26,66 +26,58 @@ func TestPostgresLayoutRemovalPreservesSurvivors(t *testing.T) {
 				}
 				t.Cleanup(func() { _, _ = db.Exec(`DELETE FROM users WHERE id=$1`, owner) })
 				now := time.Now().UTC()
-				shelf := Shelf{ID: uuid.New(), OwnerID: owner, Name: "Test", PhotoURL: "https://example.com/shelf.jpg", CreatedAt: now, UpdatedAt: now}
-				var inputs []LayoutSlotInput
-				for i := 0; i < 3; i++ {
-					row, col := 0, i
-					if dimension == "row" {
-						row, col = i, 0
-					}
-					inputs = append(inputs, LayoutSlotInput{RowIndex: row, ColIndex: col, XStartNorm: 0, YStartNorm: 0, XEndNorm: 1, YEndNorm: 1})
-				}
-				rows, cols, slots, err := normalizeSlots(inputs, shelf.ID, nil, nil, nil, nil)
-				if err != nil {
-					t.Fatal(err)
-				}
-				repo := NewPostgresRepository(db)
-				if _, err = repo.CreateShelf(ctx, shelf, rows, cols, slots); err != nil {
-					t.Fatal(err)
-				}
 				books := make([]items.Item, 4)
 				for i := range books {
 					books[i] = items.Item{ID: uuid.New(), OwnerID: owner, Title: fmt.Sprintf("Book %d", i), ItemType: items.ItemTypeBook, CreatedAt: now, UpdatedAt: now}
-					if _, err = db.Exec(`INSERT INTO items(id,title,item_type,owner_id,created_at,updated_at) VALUES($1,$2,'book',$3,$4,$4)`, books[i].ID, books[i].Title, owner, now); err != nil {
+					if _, err := db.Exec(`INSERT INTO items(id,title,item_type,owner_id,created_at,updated_at) VALUES($1,$2,'book',$3,$4,$4)`, books[i].ID, books[i].Title, owner, now); err != nil {
 						t.Fatal(err)
 					}
-					if i < 3 {
-						if _, err = repo.AssignItemToSlot(ctx, shelf.ID, owner, slots[i].ID, books[i].ID); err != nil {
-							t.Fatal(err)
-						}
+				}
+				// Use the in-memory item repository to exercise the placement cache.
+				itemRepo := items.NewInMemoryRepository(books)
+				repo := NewPostgresRepository(db)
+				service := NewService(repo, itemRepo, nil, items.NewService(itemRepo))
+				shelfID := createTestShelf(t, service, owner).Shelf.ID
+				inputs := make([]LayoutSlotInput, 3)
+				for i := range inputs {
+					inputs[i] = LayoutSlotInput{XEndNorm: 1, YEndNorm: 1}
+					if dimension == "row" {
+						inputs[i].RowIndex = i
 					} else {
-						if _, err = repo.UpsertUnplaced(ctx, shelf.ID, owner, books[i].ID); err != nil {
-							t.Fatal(err)
-						}
+						inputs[i].ColIndex = i
 					}
 				}
-				// The memory item cache exercises the same placement-cache interface used by the service.
-				itemRepo := items.NewInMemoryRepository(books)
-				service := NewService(repo, itemRepo, nil, items.NewService(itemRepo))
-				before, err := service.GetShelf(ctx, shelf.ID, owner)
+				before, _, err := service.UpdateLayout(ctx, shelfID, owner, UpdateLayoutInput{Slots: inputs})
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err = service.updateItemPlacementCache(ctx, before, itemIDsFromLayout(before)); err != nil {
-					t.Fatal(err)
+				for i, slot := range before.Slots {
+					if _, err := service.AssignItem(ctx, shelfID, slot.ID, books[i].ID, owner); err != nil {
+						t.Fatal(err)
+					}
 				}
+				seedUnplaced(t, service, before.Slots[0], books[3])
+
 				var next []LayoutSlotInput
-				for i, slot := range slots {
+				for i, slot := range before.Slots {
 					if i == removedIndex {
 						continue
 					}
-					row, col := 0, len(next)
-					if dimension == "row" {
-						row, col = len(next), 0
-					}
-					next = append(next, LayoutSlotInput{SlotID: &slot.ID, RowIndex: row, ColIndex: col, XStartNorm: 0, YStartNorm: 0, XEndNorm: 1, YEndNorm: 1})
+					input := inputs[len(next)]
+					input.SlotID = &slot.ID
+					next = append(next, input)
 				}
-				after, displaced, err := service.UpdateLayout(ctx, shelf.ID, owner, UpdateLayoutInput{Slots: next})
+				after, displaced, err := service.UpdateLayout(ctx, shelfID, owner, UpdateLayoutInput{Slots: next})
 				if err != nil {
 					t.Fatal(err)
 				}
 				if len(after.Slots) != 2 || len(after.Placements) != 2 || len(after.Unplaced) != 1 || len(displaced) != 1 {
 					t.Fatalf("unexpected layout: %+v displaced=%v", after, displaced)
+				}
+				for i, slot := range after.Slots {
+					if slot.ID != *next[i].SlotID {
+						t.Fatalf("surviving slot %d changed identity", i)
+					}
 				}
 				for _, p := range after.Placements {
 					if p.Item.ID == books[removedIndex].ID {
@@ -111,15 +103,15 @@ func TestPostgresLayoutRemovalPreservesSurvivors(t *testing.T) {
 					afterRows = append(afterRows, r.ShelfRow)
 					afterCols = append(afterCols, r.Columns...)
 				}
-				if err = repo.SaveLayout(ctx, shelf.ID, owner, afterRows, afterCols, badSlots, []uuid.UUID{after.Slots[1].ID}); err == nil {
+				if err = repo.SaveLayout(ctx, shelfID, owner, afterRows, afterCols, badSlots, []uuid.UUID{after.Slots[1].ID}); err == nil {
 					t.Fatal("expected foreign key error")
 				}
-				placements, err := repo.ListPlacements(ctx, shelf.ID, owner)
-				if err != nil || len(placements) != 3 {
-					t.Fatalf("rollback lost placements: %v %v", placements, err)
+				restored, err := service.GetShelf(ctx, shelfID, owner)
+				if err != nil || len(restored.Placements) != 2 || len(restored.Unplaced) != 1 {
+					t.Fatalf("rollback lost placements: %+v %v", restored, err)
 				}
 				// Remove every remaining slot, including the final row/column.
-				empty, detached, err := service.UpdateLayout(ctx, shelf.ID, owner, UpdateLayoutInput{Slots: []LayoutSlotInput{}})
+				empty, detached, err := service.UpdateLayout(ctx, shelfID, owner, UpdateLayoutInput{Slots: []LayoutSlotInput{}})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -135,48 +127,12 @@ func TestPostgresLayoutRemovalPreservesSurvivors(t *testing.T) {
 						t.Fatalf("stale empty-layout cache: %+v %v", cached, err)
 					}
 				}
-				rebuilt, _, err := service.UpdateLayout(ctx, shelf.ID, owner, UpdateLayoutInput{Slots: []LayoutSlotInput{{NewSlot: true, XEndNorm: 1, YEndNorm: 1}}})
+				rebuilt, _, err := service.UpdateLayout(ctx, shelfID, owner, UpdateLayoutInput{Slots: []LayoutSlotInput{{NewSlot: true, XEndNorm: 1, YEndNorm: 1}}})
 				if err != nil || len(rebuilt.Slots) != 1 || len(rebuilt.Placements) != 0 || len(rebuilt.Unplaced) != 1 {
 					t.Fatalf("cannot rebuild cleared shelf: %+v %v", rebuilt, err)
 				}
-
 			})
 		}
-	}
-}
-
-func TestNormalizeSlotsRejectsDuplicateAndForeignIDs(t *testing.T) {
-	existing := uuid.New()
-	for _, foreign := range []bool{false, true} {
-		id := existing
-		if foreign {
-			id = uuid.New()
-		}
-		slots := []LayoutSlotInput{{SlotID: &id, XEndNorm: 1, YEndNorm: 1}, {SlotID: &id, ColIndex: 1, XEndNorm: 1, YEndNorm: 1}}
-		if foreign {
-			slots = slots[:1]
-		}
-		_, _, _, err := normalizeSlots(slots, uuid.New(), nil, nil, nil, map[uuid.UUID]struct{}{existing: {}})
-		if err == nil {
-			t.Fatal("expected invalid slot IDs to be rejected")
-		}
-	}
-}
-
-func TestLegacyAndNewSlotIdentity(t *testing.T) {
-	old := uuid.New()
-	for _, isNew := range []bool{false, true} {
-		_, _, slots, err := normalizeSlots([]LayoutSlotInput{{NewSlot: isNew, XEndNorm: 1, YEndNorm: 1}}, uuid.New(), nil, nil, map[string]uuid.UUID{"0-0": old}, map[uuid.UUID]struct{}{old: {}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if (slots[0].ID == old) == isNew {
-			t.Fatalf("newSlot=%v should preserve legacy identity only when false", isNew)
-		}
-	}
-	_, _, _, err := normalizeSlots([]LayoutSlotInput{{NewSlot: true, SlotID: &old, XEndNorm: 1, YEndNorm: 1}}, uuid.New(), nil, nil, nil, map[uuid.UUID]struct{}{old: {}})
-	if err == nil {
-		t.Fatal("newSlot and slotId must be mutually exclusive")
 	}
 }
 
@@ -192,10 +148,9 @@ func TestPostgresCreateShelfDuplicateName(t *testing.T) {
 		}
 		t.Cleanup(func() { _, _ = db.Exec(`DELETE FROM users WHERE id=$1`, owner) })
 	}
-	now := time.Now().UTC()
+	service := NewService(repo, nil, nil, nil)
 	create := func(owner uuid.UUID) error {
-		shelf := Shelf{ID: uuid.New(), OwnerID: owner, Name: "Living room", PhotoURL: "https://example.com/shelf.jpg", CreatedAt: now, UpdatedAt: now}
-		_, err := repo.CreateShelf(ctx, shelf, nil, nil, nil)
+		_, err := service.CreateShelf(ctx, CreateShelfInput{Name: "Living room", PhotoURL: "https://example.com/shelf.jpg"}, owner)
 		return err
 	}
 

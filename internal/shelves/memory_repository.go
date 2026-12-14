@@ -209,56 +209,6 @@ func (m *inMemoryRepository) RemoveItemFromSlot(ctx context.Context, shelfID uui
 	return nil
 }
 
-func (m *inMemoryRepository) ListPlacements(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID) ([]ItemPlacement, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	shelf, ok := m.shelves[shelfID]
-	if !ok {
-		return nil, ErrNotFound
-	}
-	// Check owner matches (return 404 to prevent enumeration attacks)
-	if shelf.OwnerID != ownerID {
-		return nil, ErrNotFound
-	}
-
-	var placements []ItemPlacement
-	for _, placement := range m.placements[shelfID] {
-		placements = append(placements, placement)
-	}
-	return placements, nil
-}
-
-func (m *inMemoryRepository) UpsertUnplaced(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID, itemID uuid.UUID) (ItemPlacement, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	shelf, ok := m.shelves[shelfID]
-	if !ok {
-		return ItemPlacement{}, ErrNotFound
-	}
-	// Check owner matches (return 404 to prevent enumeration attacks)
-	if shelf.OwnerID != ownerID {
-		return ItemPlacement{}, ErrNotFound
-	}
-
-	placement := ItemPlacement{
-		ID:          uuid.New(),
-		ItemID:      itemID,
-		ShelfID:     shelfID,
-		ShelfSlotID: nil,
-		CreatedAt:   time.Now().UTC(),
-	}
-	if existing, ok := m.placements[shelfID][itemID]; ok {
-		placement.ID = existing.ID
-	}
-	if m.placements[shelfID] == nil {
-		m.placements[shelfID] = make(map[uuid.UUID]ItemPlacement)
-	}
-	m.placements[shelfID][itemID] = placement
-	return placement, nil
-}
-
 func (m *inMemoryRepository) buildLayout(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID) (ShelfWithLayout, error) {
 	shelf := m.shelves[shelfID]
 	rows := slices.Clone(m.rows[shelfID])

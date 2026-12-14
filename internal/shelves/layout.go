@@ -22,24 +22,30 @@ func removedSlots(previous, next []ShelfSlot) []uuid.UUID {
 	return removed
 }
 
-func normalizeSlots(
-	slots []LayoutSlotInput,
-	shelfID uuid.UUID,
-	existingRowIDs map[int]uuid.UUID,
-	existingColumnIDs map[string]uuid.UUID,
-	existingSlotIDs map[string]uuid.UUID,
-	existingSlotIDSet map[uuid.UUID]struct{},
-) ([]ShelfRow, []ShelfColumn, []ShelfSlot, error) {
+func normalizeSlots(existing ShelfWithLayout, slots []LayoutSlotInput) ([]ShelfRow, []ShelfColumn, []ShelfSlot, error) {
 	if len(slots) == 0 {
 		return []ShelfRow{}, []ShelfColumn{}, []ShelfSlot{}, nil
 	}
 
-	key := func(rowIdx, colIdx int) string {
-		return fmt.Sprintf("%d-%d", rowIdx, colIdx)
+	type position struct{ row, col int }
+	shelfID := existing.Shelf.ID
+	rowIDs := make(map[int]uuid.UUID)
+	columnIDs := make(map[position]uuid.UUID)
+	slotIDs := make(map[position]uuid.UUID)
+	existingSlotIDSet := make(map[uuid.UUID]struct{})
+	for _, row := range existing.Rows {
+		rowIDs[row.RowIndex] = row.ID
+		for _, col := range row.Columns {
+			columnIDs[position{row.RowIndex, col.ColIndex}] = col.ID
+		}
+	}
+	for _, slot := range existing.Slots {
+		slotIDs[position{slot.RowIndex, slot.ColIndex}] = slot.ID
+		existingSlotIDSet[slot.ID] = struct{}{}
 	}
 
 	rowGroups := make(map[int][]LayoutSlotInput)
-	seenKeys := make(map[string]struct{})
+	seenKeys := make(map[position]struct{})
 	explicitIDs := make(map[uuid.UUID]struct{})
 	for _, slot := range slots {
 		if slot.SlotID != nil {
@@ -63,7 +69,7 @@ func normalizeSlots(
 		if slot.YStartNorm < 0 || slot.YEndNorm > 1 || slot.YEndNorm <= slot.YStartNorm {
 			return nil, nil, nil, fmt.Errorf("%w: slot %d/%d has invalid y boundaries", ErrValidation, slot.RowIndex, slot.ColIndex)
 		}
-		slotKey := key(slot.RowIndex, slot.ColIndex)
+		slotKey := position{slot.RowIndex, slot.ColIndex}
 		if _, exists := seenKeys[slotKey]; exists {
 			return nil, nil, nil, fmt.Errorf("%w: duplicate definition for row %d column %d", ErrValidation, slot.RowIndex, slot.ColIndex)
 		}
@@ -96,7 +102,7 @@ func normalizeSlots(
 			}
 		}
 
-		rowID, ok := existingRowIDs[rowIdx]
+		rowID, ok := rowIDs[rowIdx]
 		if !ok {
 			rowID = uuid.New()
 		}
@@ -109,8 +115,8 @@ func normalizeSlots(
 		})
 
 		for _, slot := range rowSlots {
-			colKey := key(rowIdx, slot.ColIndex)
-			colID, ok := existingColumnIDs[colKey]
+			colKey := position{rowIdx, slot.ColIndex}
+			colID, ok := columnIDs[colKey]
 			if !ok {
 				colID = uuid.New()
 			}
@@ -129,7 +135,7 @@ func normalizeSlots(
 					return nil, nil, nil, fmt.Errorf("%w: slotId %s does not belong to this shelf", ErrValidation, slot.SlotID.String())
 				}
 				slotID = *slot.SlotID
-			} else if existingID, ok := existingSlotIDs[colKey]; ok && !slot.NewSlot {
+			} else if existingID, ok := slotIDs[colKey]; ok && !slot.NewSlot {
 				// Legacy clients omit IDs for unchanged slots. Do not steal an ID
 				// explicitly retained elsewhere in a reordered layout.
 				if _, reserved := explicitIDs[existingID]; !reserved {

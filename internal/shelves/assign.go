@@ -18,25 +18,14 @@ func (s *Service) AssignItem(ctx context.Context, shelfID, slotID, itemID uuid.U
 		return ShelfWithLayout{}, err
 	}
 
+	return s.assignToSlot(ctx, shelfID, slotID, itemID, ownerID)
+}
+
+func (s *Service) assignToSlot(ctx context.Context, shelfID, slotID, itemID, ownerID uuid.UUID) (ShelfWithLayout, error) {
 	if _, err := s.repo.AssignItemToSlot(ctx, shelfID, ownerID, slotID, itemID); err != nil {
 		return ShelfWithLayout{}, err
 	}
-
-	updated, err := s.repo.GetShelf(ctx, shelfID, ownerID)
-	if err != nil {
-		return ShelfWithLayout{}, err
-	}
-
-	hydrated, err := s.attachItems(ctx, updated, ownerID)
-	if err != nil {
-		return ShelfWithLayout{}, err
-	}
-
-	if err := s.updateItemPlacementCache(ctx, hydrated, []uuid.UUID{itemID}); err != nil {
-		return ShelfWithLayout{}, err
-	}
-
-	return hydrated, nil
+	return s.refreshPlacement(ctx, shelfID, itemID, ownerID)
 }
 
 // RemoveItem removes an item from a slot, leaving it unplaced on the shelf.
@@ -45,16 +34,14 @@ func (s *Service) RemoveItem(ctx context.Context, shelfID, slotID, itemID uuid.U
 		return ShelfWithLayout{}, err
 	}
 
-	updated, err := s.repo.GetShelf(ctx, shelfID, ownerID)
+	return s.refreshPlacement(ctx, shelfID, itemID, ownerID)
+}
+
+func (s *Service) refreshPlacement(ctx context.Context, shelfID, itemID, ownerID uuid.UUID) (ShelfWithLayout, error) {
+	hydrated, err := s.GetShelf(ctx, shelfID, ownerID)
 	if err != nil {
 		return ShelfWithLayout{}, err
 	}
-
-	hydrated, err := s.attachItems(ctx, updated, ownerID)
-	if err != nil {
-		return ShelfWithLayout{}, err
-	}
-
 	if err := s.updateItemPlacementCache(ctx, hydrated, []uuid.UUID{itemID}); err != nil {
 		return ShelfWithLayout{}, err
 	}
@@ -158,23 +145,7 @@ func (s *Service) ScanAndAssign(ctx context.Context, shelfID, slotID uuid.UUID, 
 		itemID = newItem.ID
 	}
 
-	// Assign item to slot
-	if _, err := s.repo.AssignItemToSlot(ctx, shelfID, ownerID, slotID, itemID); err != nil {
-		return ScanAndAssignResult{}, err
-	}
-
-	// Get the updated shelf
-	updated, err := s.repo.GetShelf(ctx, shelfID, ownerID)
-	if err != nil {
-		return ScanAndAssignResult{}, err
-	}
-
-	hydrated, err := s.attachItems(ctx, updated, ownerID)
-	if err != nil {
-		return ScanAndAssignResult{}, err
-	}
-
-	if err := s.updateItemPlacementCache(ctx, hydrated, []uuid.UUID{itemID}); err != nil {
+	if _, err := s.assignToSlot(ctx, shelfID, slotID, itemID, ownerID); err != nil {
 		return ScanAndAssignResult{}, err
 	}
 
