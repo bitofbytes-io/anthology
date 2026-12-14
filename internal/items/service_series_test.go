@@ -3,27 +3,23 @@ package items
 import (
 	"context"
 	"errors"
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 )
 
 func TestServiceUpdateSeriesNameReturnsUnexpectedLookupError(t *testing.T) {
-	repo := &seriesUpdateRepo{
-		t: t,
-		summaries: map[string]SeriesSummary{
-			"Old Series": {SeriesName: "Old Series"},
-		},
-	}
 	lookupErr := errors.New("lookup failed")
-	repo.errByName = map[string]error{"New Series": lookupErr}
-
+	repo := &seriesUpdateRepo{
+		InMemoryRepository: NewInMemoryRepository([]Item{
+			{ID: uuid.New(), OwnerID: testOwnerID, ItemType: ItemTypeBook, SeriesName: "Old Series"},
+		}),
+		lookupErr: lookupErr,
+	}
 	svc := NewService(repo)
 
 	_, err := svc.UpdateSeriesName(context.Background(), "Old Series", "New Series", testOwnerID)
-	if err == nil || !errors.Is(err, lookupErr) {
+	if !errors.Is(err, lookupErr) {
 		t.Fatalf("expected lookup error to propagate, got %v", err)
 	}
 	if repo.updateCalled {
@@ -69,7 +65,7 @@ func TestServiceEnrichSeriesSummarySetsMissingCountWhenCompleteWithoutVolumeNumb
 	summary := SeriesSummary{
 		SeriesName:   "Saga",
 		OwnedCount:   3,
-		TotalVolumes: ptrInt(3),
+		TotalVolumes: new(3),
 		Items: []Item{
 			{ItemType: ItemTypeBook, SeriesName: "Saga"},
 			{ItemType: ItemTypeBook, SeriesName: "Saga"},
@@ -94,7 +90,7 @@ func TestServiceEnrichSeriesSummaryMarksIncompleteWhenTotalsExceedOwnedWithoutVo
 	summary := SeriesSummary{
 		SeriesName:   "Saga",
 		OwnedCount:   2,
-		TotalVolumes: ptrInt(4),
+		TotalVolumes: new(4),
 		Items: []Item{
 			{ItemType: ItemTypeBook, SeriesName: "Saga"},
 			{ItemType: ItemTypeBook, SeriesName: "Saga"},
@@ -112,103 +108,19 @@ func TestServiceEnrichSeriesSummaryMarksIncompleteWhenTotalsExceedOwnedWithoutVo
 }
 
 type seriesUpdateRepo struct {
-	t            *testing.T
+	*InMemoryRepository
+	lookupErr    error
 	updateCalled bool
-	summaries    map[string]SeriesSummary
-	errByName    map[string]error
 }
 
-func (r *seriesUpdateRepo) Create(context.Context, Item) (Item, error) {
-	r.t.Helper()
-	r.t.Fatalf("unexpected Create call")
-	return Item{}, nil
-}
-
-func (r *seriesUpdateRepo) Get(context.Context, uuid.UUID, uuid.UUID) (Item, error) {
-	r.t.Helper()
-	r.t.Fatalf("unexpected Get call")
-	return Item{}, nil
-}
-
-func (r *seriesUpdateRepo) List(context.Context, ListOptions) ([]Item, error) {
-	r.t.Helper()
-	r.t.Fatalf("unexpected List call")
-	return nil, nil
-}
-
-func (r *seriesUpdateRepo) ListByIDs(context.Context, []uuid.UUID, uuid.UUID) ([]Item, error) {
-	r.t.Helper()
-	r.t.Fatalf("unexpected ListByIDs call")
-	return nil, nil
-}
-
-func (r *seriesUpdateRepo) FindByISBN(context.Context, string, uuid.UUID) (Item, error) {
-	r.t.Helper()
-	r.t.Fatalf("unexpected FindByISBN call")
-	return Item{}, nil
-}
-
-func (r *seriesUpdateRepo) Update(context.Context, uuid.UUID, uuid.UUID, func(*Item) error) (Item, error) {
-	r.t.Helper()
-	r.t.Fatalf("unexpected Update call")
-	return Item{}, nil
-}
-
-func (r *seriesUpdateRepo) Delete(context.Context, uuid.UUID, uuid.UUID) error {
-	r.t.Helper()
-	r.t.Fatalf("unexpected Delete call")
-	return nil
-}
-
-func (r *seriesUpdateRepo) Histogram(context.Context, HistogramOptions) (LetterHistogram, error) {
-	r.t.Helper()
-	r.t.Fatalf("unexpected Histogram call")
-	return nil, nil
-}
-
-func (r *seriesUpdateRepo) FindDuplicates(context.Context, DuplicateCheckInput, uuid.UUID) ([]DuplicateMatch, error) {
-	r.t.Helper()
-	r.t.Fatalf("unexpected FindDuplicates call")
-	return nil, nil
-}
-
-func (r *seriesUpdateRepo) ListSeries(context.Context, SeriesRepoListOptions, uuid.UUID) ([]SeriesSummary, error) {
-	r.t.Helper()
-	r.t.Fatalf("unexpected ListSeries call")
-	return nil, nil
-}
-
-func (r *seriesUpdateRepo) GetSeriesByName(_ context.Context, name string, _ uuid.UUID) (SeriesSummary, error) {
-	if err, ok := r.errByName[name]; ok {
-		return SeriesSummary{}, err
+func (r *seriesUpdateRepo) ListSeriesNamesByNameCI(ctx context.Context, name string, ownerID uuid.UUID) ([]string, error) {
+	if name == "New Series" {
+		return nil, r.lookupErr
 	}
-	if summary, ok := r.summaries[name]; ok {
-		return summary, nil
-	}
-	return SeriesSummary{}, ErrNotFound
-}
-
-func (r *seriesUpdateRepo) ListSeriesNamesByNameCI(_ context.Context, name string, _ uuid.UUID) ([]string, error) {
-	if err, ok := r.errByName[name]; ok {
-		return nil, err
-	}
-	names := []string{}
-	for seriesName := range r.summaries {
-		if strings.EqualFold(seriesName, name) {
-			names = append(names, seriesName)
-		}
-	}
-	slices.Sort(names)
-	return names, nil
+	return r.InMemoryRepository.ListSeriesNamesByNameCI(ctx, name, ownerID)
 }
 
 func (r *seriesUpdateRepo) UpdateSeriesName(context.Context, string, string, uuid.UUID) (int64, error) {
 	r.updateCalled = true
 	return 1, nil
-}
-
-func (r *seriesUpdateRepo) ClearSeriesName(context.Context, string, uuid.UUID) (int64, error) {
-	r.t.Helper()
-	r.t.Fatalf("unexpected ClearSeriesName call")
-	return 0, nil
 }

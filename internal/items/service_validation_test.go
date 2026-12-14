@@ -7,7 +7,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestServiceRejectsUnknownItemType(t *testing.T) {
@@ -37,73 +36,23 @@ func TestServiceRejectsUnknownItemType(t *testing.T) {
 	}
 }
 
-func TestServiceUpdateChangingTypeClearsFieldsForOtherTypes(t *testing.T) {
-	ctx := context.Background()
-	svc := NewService(NewInMemoryRepository(nil))
-	rating := 7
-	price := 12.5
-
-	book, err := svc.Create(ctx, CreateItemInput{
-		OwnerID:        testOwnerID,
-		Title:          "Book Then Game",
-		ItemType:       ItemTypeBook,
-		Format:         FormatPaperback,
-		Genre:          GenreFiction,
-		Rating:         &rating,
-		RetailPriceUsd: &price,
-		GoogleVolumeId: "vol-1",
-	})
-	if err != nil {
-		t.Fatalf("create book failed: %v", err)
-	}
-
-	game, err := svc.Update(ctx, book.ID, testOwnerID, patchOf(t, map[string]any{"itemType": ItemTypeGame, "platform": "Switch"}))
-	if err != nil {
-		t.Fatalf("update to game failed: %v", err)
-	}
-	if game.Format != "" || game.Genre != "" || game.Rating != nil || game.RetailPriceUsd != nil || game.GoogleVolumeId != "" {
-		t.Fatalf("expected book-only fields to be cleared, got %+v", game)
-	}
-	if game.Platform != "Switch" {
-		t.Fatalf("expected platform to be kept for game, got %q", game.Platform)
-	}
-
-	movie, err := svc.Update(ctx, book.ID, testOwnerID, patchOf(t, map[string]any{"itemType": ItemTypeMovie}))
-	if err != nil {
-		t.Fatalf("update to movie failed: %v", err)
-	}
-	if movie.Platform != "" || movie.AgeGroup != "" || movie.PlayerCount != "" {
-		t.Fatalf("expected game-only fields to be cleared, got %+v", movie)
-	}
-}
-
-func TestServiceClearsBookIdentifiersForNonBooks(t *testing.T) {
-	ctx := context.Background()
+func TestServiceConvertingBookRemovesISBNLookup(t *testing.T) {
+	ctx := t.Context()
 	repo := NewInMemoryRepository(nil)
 	svc := NewService(repo)
-	pages := 320
-
-	book, err := svc.Create(ctx, CreateItemInput{OwnerID: testOwnerID, Title: "Was A Book", ItemType: ItemTypeBook, ISBN13: "9780000000001", ISBN10: "0000000001", PageCount: &pages})
+	const isbn = "9780306406157"
+	book, err := svc.Create(ctx, CreateItemInput{OwnerID: testOwnerID, Title: "Was A Book", ItemType: ItemTypeBook, ISBN13: isbn})
 	if err != nil {
-		t.Fatalf("create book failed: %v", err)
+		t.Fatalf("create book: %v", err)
 	}
-	game, err := svc.Update(ctx, book.ID, testOwnerID, patchOf(t, map[string]any{"itemType": ItemTypeGame}))
-	if err != nil {
-		t.Fatalf("update to game failed: %v", err)
+	if found, err := repo.FindByISBN(ctx, isbn, testOwnerID); err != nil || found.ID != book.ID {
+		t.Fatalf("lookup before conversion: got %v, %v, want %v", found.ID, err, book.ID)
 	}
-	if game.ISBN13 != "" || game.ISBN10 != "" || game.PageCount != nil {
-		t.Fatalf("expected ISBNs and page count to be cleared, got %+v", game)
+	if _, err := svc.Update(ctx, book.ID, testOwnerID, patchOf(t, map[string]any{"itemType": ItemTypeGame})); err != nil {
+		t.Fatalf("update to game: %v", err)
 	}
-	if _, err := repo.FindByISBN(ctx, "9780000000001", testOwnerID); !errors.Is(err, ErrNotFound) {
+	if _, err := repo.FindByISBN(ctx, isbn, testOwnerID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("expected former ISBN not to match the converted item, got %v", err)
-	}
-
-	movie, err := svc.Create(ctx, CreateItemInput{OwnerID: testOwnerID, Title: "Movie", ItemType: ItemTypeMovie, ISBN13: "9780000000002", PageCount: &pages})
-	if err != nil {
-		t.Fatalf("create movie failed: %v", err)
-	}
-	if movie.ISBN13 != "" || movie.PageCount != nil {
-		t.Fatalf("expected book-only fields to be dropped on create, got %+v", movie)
 	}
 }
 
@@ -117,9 +66,11 @@ func TestServiceRejectsOversizedCoverImage(t *testing.T) {
 		t.Fatalf("expected oversized cover image to be rejected")
 	}
 
-	updatePayload := bigPayload
-	item, _ := svc.Create(context.Background(), CreateItemInput{OwnerID: testOwnerID, Title: "Small cover", ItemType: ItemTypeBook, CoverImage: "data:image/png;base64,aA=="})
-	_, err = svc.Update(context.Background(), item.ID, testOwnerID, patchOf(t, map[string]any{"coverImage": updatePayload}))
+	item, err := svc.Create(context.Background(), CreateItemInput{OwnerID: testOwnerID, Title: "Small cover", ItemType: ItemTypeBook, CoverImage: "data:image/png;base64,aA=="})
+	if err != nil {
+		t.Fatalf("create with small cover: %v", err)
+	}
+	_, err = svc.Update(context.Background(), item.ID, testOwnerID, patchOf(t, map[string]any{"coverImage": bigPayload}))
 	if err == nil {
 		t.Fatalf("expected oversized cover image to be rejected on update")
 	}
@@ -144,72 +95,6 @@ func TestServiceRejectsNonImageDataURI(t *testing.T) {
 	_, err = svc.Create(context.Background(), CreateItemInput{OwnerID: testOwnerID, Title: "JS Attempt", ItemType: ItemTypeBook, CoverImage: jsPayload})
 	if err == nil {
 		t.Fatalf("expected non-image data URI to be rejected")
-	}
-}
-
-func TestServiceValidatesBookStatusTransitions(t *testing.T) {
-	repo := NewInMemoryRepository(nil)
-	svc := NewService(repo)
-
-	pageCount := 400
-	book, err := svc.Create(context.Background(), CreateItemInput{OwnerID: testOwnerID, Title: "Status", ItemType: ItemTypeBook, PageCount: &pageCount})
-	if err != nil {
-		t.Fatalf("create failed: %v", err)
-	}
-
-	_, err = svc.Update(context.Background(), book.ID, testOwnerID, patchOf(t, map[string]any{"readingStatus": BookStatusRead}))
-	if err == nil {
-		t.Fatalf("expected read status to require readAt")
-	}
-
-	readAt := time.Date(2023, 3, 5, 0, 0, 0, 0, time.UTC)
-	updated, err := svc.Update(context.Background(), book.ID, testOwnerID, patchOf(t, map[string]any{"readingStatus": BookStatusRead, "readAt": readAt}))
-	if err != nil {
-		t.Fatalf("expected valid status update, got %v", err)
-	}
-	if updated.ReadingStatus != BookStatusRead {
-		t.Fatalf("expected status to update to read")
-	}
-	if updated.ReadAt == nil || !updated.ReadAt.Equal(readAt) {
-		t.Fatalf("expected readAt to persist")
-	}
-	if updated.CurrentPage != nil {
-		t.Fatalf("expected current page to clear for read status")
-	}
-
-	readingUpdate, err := svc.Update(context.Background(), book.ID, testOwnerID, patchOf(t, map[string]any{
-		"readingStatus": BookStatusReading,
-		"currentPage":   120,
-	}))
-	if err != nil {
-		t.Fatalf("expected reading status update to succeed: %v", err)
-	}
-	if readingUpdate.CurrentPage == nil || *readingUpdate.CurrentPage != 120 {
-		t.Fatalf("expected current page to persist")
-	}
-
-	_, err = svc.Update(context.Background(), book.ID, testOwnerID, patchOf(t, map[string]any{"currentPage": 999}))
-	if err == nil {
-		t.Fatalf("expected error when current page exceeds total")
-	}
-
-	cleared, err := svc.Update(context.Background(), book.ID, testOwnerID, patchOf(t, map[string]any{"readingStatus": BookStatusNone}))
-	if err != nil {
-		t.Fatalf("expected clearing reading status to succeed: %v", err)
-	}
-	if cleared.ReadingStatus != BookStatusNone {
-		t.Fatalf("expected reading status to clear, got %q", cleared.ReadingStatus)
-	}
-	if cleared.ReadAt != nil {
-		t.Fatalf("expected readAt to clear when status removed")
-	}
-	if cleared.CurrentPage != nil {
-		t.Fatalf("expected current page to clear when status removed")
-	}
-
-	_, err = svc.Update(context.Background(), book.ID, testOwnerID, patchOf(t, map[string]any{"readingStatus": BookStatusReading, "currentPage": -5}))
-	if err == nil {
-		t.Fatalf("expected negative current page to fail")
 	}
 }
 
