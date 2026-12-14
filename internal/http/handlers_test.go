@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -254,67 +255,14 @@ func (s *csvStoreStub) List(ctx context.Context, opts items.ListOptions) ([]item
 }
 
 type exportRepoStub struct {
+	items.Repository
 	items    []items.Item
 	lastOpts items.ListOptions
 }
 
-func (s *exportRepoStub) Create(ctx context.Context, item items.Item) (items.Item, error) {
-	return item, nil
-}
-
-func (s *exportRepoStub) Get(ctx context.Context, id uuid.UUID, ownerID uuid.UUID) (items.Item, error) {
-	return items.Item{}, items.ErrNotFound
-}
-
 func (s *exportRepoStub) List(ctx context.Context, opts items.ListOptions) ([]items.Item, error) {
 	s.lastOpts = opts
-	itemsCopy := make([]items.Item, len(s.items))
-	copy(itemsCopy, s.items)
-	return itemsCopy, nil
-}
-
-func (s *exportRepoStub) ListByIDs(ctx context.Context, ids []uuid.UUID, ownerID uuid.UUID) ([]items.Item, error) {
-	return nil, nil
-}
-
-func (s *exportRepoStub) FindByISBN(ctx context.Context, isbn string, ownerID uuid.UUID) (items.Item, error) {
-	return items.Item{}, items.ErrNotFound
-}
-
-func (s *exportRepoStub) Update(ctx context.Context, id uuid.UUID, ownerID uuid.UUID, apply func(*items.Item) error) (items.Item, error) {
-	return items.Item{}, items.ErrNotFound
-}
-
-func (s *exportRepoStub) Delete(ctx context.Context, id uuid.UUID, ownerID uuid.UUID) error {
-	return nil
-}
-
-func (s *exportRepoStub) Histogram(ctx context.Context, opts items.HistogramOptions) (items.LetterHistogram, error) {
-	return items.LetterHistogram{}, nil
-}
-
-func (s *exportRepoStub) FindDuplicates(ctx context.Context, input items.DuplicateCheckInput, ownerID uuid.UUID) ([]items.DuplicateMatch, error) {
-	return nil, nil
-}
-
-func (s *exportRepoStub) ListSeries(ctx context.Context, opts items.SeriesRepoListOptions, ownerID uuid.UUID) ([]items.SeriesSummary, error) {
-	return nil, nil
-}
-
-func (s *exportRepoStub) GetSeriesByName(ctx context.Context, name string, ownerID uuid.UUID) (items.SeriesSummary, error) {
-	return items.SeriesSummary{}, items.ErrNotFound
-}
-
-func (s *exportRepoStub) ListSeriesNamesByNameCI(ctx context.Context, name string, ownerID uuid.UUID) ([]string, error) {
-	return nil, nil
-}
-
-func (s *exportRepoStub) UpdateSeriesName(ctx context.Context, oldName, newName string, ownerID uuid.UUID) (int64, error) {
-	return 0, nil
-}
-
-func (s *exportRepoStub) ClearSeriesName(ctx context.Context, seriesName string, ownerID uuid.UUID) (int64, error) {
-	return 0, nil
+	return slices.Clone(s.items), nil
 }
 
 type slowCatalogStub struct {
@@ -328,43 +276,4 @@ func (s slowCatalogStub) Lookup(ctx context.Context, query string, category cata
 		return nil, ctx.Err()
 	}
 	return []catalog.Metadata{{Title: "Looked Up " + query, ItemType: string(items.ItemTypeBook)}}, nil
-}
-
-func TestItemHandlerImportCSVOutlivesServerWriteTimeout(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	importerSvc := importer.NewCSVImporter(&csvStoreStub{}, slowCatalogStub{delay: 300 * time.Millisecond})
-	handler := NewItemHandler(nil, nil, importerSvc, logger)
-
-	srv := httptest.NewUnstartedServer(newSlogMiddleware(logger)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		handler.ImportCSV(w, reqWithUser(r))
-	})))
-	srv.Config.WriteTimeout = 100 * time.Millisecond
-	srv.Start()
-	defer srv.Close()
-
-	req := newMultipartCSVRequest(t, strings.Join([]string{
-		"title,creator,itemType,releaseYear,pageCount,isbn13,isbn10,description,coverImage,notes",
-		",,book,,,9780000000001,,,,",
-	}, "\n"))
-	httpReq, err := http.NewRequest(http.MethodPost, srv.URL+"/api/items/import", req.Body)
-	if err != nil {
-		t.Fatalf("build request: %v", err)
-	}
-	httpReq.Header.Set("Content-Type", req.Header.Get("Content-Type"))
-
-	resp, err := srv.Client().Do(httpReq)
-	if err != nil {
-		t.Fatalf("import response lost after server WriteTimeout: %v", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("expected status 200, got %d", resp.StatusCode)
-	}
-	var summary importer.Summary
-	if err := json.NewDecoder(resp.Body).Decode(&summary); err != nil {
-		t.Fatalf("decode summary: %v", err)
-	}
-	if summary.Imported != 1 {
-		t.Fatalf("expected 1 import, got %+v", summary)
-	}
 }

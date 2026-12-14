@@ -18,8 +18,6 @@ func TestCSVExportImportRoundTrip(t *testing.T) {
 	sourceOwner := uuid.MustParse("00000000-0000-0000-0000-00000000000a")
 	targetOwner := uuid.MustParse("00000000-0000-0000-0000-00000000000b")
 
-	intPtr := func(v int) *int { return &v }
-	floatPtr := func(v float64) *float64 { return &v }
 	at := func(day int) *time.Time {
 		v := time.Date(2024, time.March, day, 10, 30, 0, 0, time.UTC)
 		return &v
@@ -31,23 +29,23 @@ func TestCSVExportImportRoundTrip(t *testing.T) {
 			Title:          "=SUM(A1:A2)",
 			Creator:        "@author",
 			ItemType:       items.ItemTypeBook,
-			ReleaseYear:    intPtr(2001),
-			PageCount:      intPtr(320),
-			CurrentPage:    intPtr(42),
+			ReleaseYear:    new(2001),
+			PageCount:      new(320),
+			CurrentPage:    new(42),
 			ISBN13:         "9780000000001",
 			ISBN10:         "0000000001",
 			Description:    "Line one\nLine two, with comma and \"quotes\"",
 			CoverImage:     "https://example.com/cover.jpg",
 			Format:         items.FormatHardcover,
 			Genre:          items.GenreFiction,
-			Rating:         intPtr(8),
-			RetailPriceUsd: floatPtr(19.99),
+			Rating:         new(8),
+			RetailPriceUsd: new(19.99),
 			GoogleVolumeId: "vol-123",
 			ReadingStatus:  items.BookStatusReading,
 			Notes:          "-starts with a dash",
 			SeriesName:     "+Plus Series",
-			VolumeNumber:   intPtr(2),
-			TotalVolumes:   intPtr(5),
+			VolumeNumber:   new(2),
+			TotalVolumes:   new(5),
 			CreatedAt:      at(1),
 			UpdatedAt:      at(2),
 		},
@@ -59,7 +57,7 @@ func TestCSVExportImportRoundTrip(t *testing.T) {
 			ReadAt:        at(3),
 			Notes:         "'plain apostrophe",
 			SeriesName:    "Plain Series",
-			VolumeNumber:  intPtr(1),
+			VolumeNumber:  new(1),
 			CreatedAt:     at(3),
 			UpdatedAt:     at(4),
 		},
