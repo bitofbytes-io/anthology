@@ -114,6 +114,9 @@ func TestItemUpdateContract(t *testing.T) {
 		{name: "itemType game to book clears game fields", seed: "game", body: `{"itemType":"book"}`, want: map[string]any{
 			"itemType": "book", "platform": "", "ageGroup": "", "playerCount": "", "format": "UNKNOWN",
 		}},
+		{name: "itemType game to movie clears game fields", seed: "game", body: `{"itemType":"movie"}`, want: map[string]any{
+			"itemType": "movie", "platform": "", "ageGroup": "", "playerCount": "",
+		}},
 		{name: "itemType null", seed: "readingBook", body: `{"itemType":null}`, status: 400, errMsg: "itemType is required"},
 		{name: "itemType empty", seed: "readingBook", body: `{"itemType":""}`, status: 400, errMsg: "itemType is required"},
 		{name: "itemType unknown", seed: "readingBook", body: `{"itemType":"vinyl"}`, status: 400, errMsg: "itemType must be one of book, game, movie, or music"},
@@ -180,6 +183,8 @@ func TestItemUpdateContract(t *testing.T) {
 		{name: "playerCount null", seed: "game", body: `{"playerCount":null}`},
 		// readingStatus
 		{name: "readingStatus value", seed: "readingBook", body: `{"readingStatus":"want_to_read"}`, want: map[string]any{"readingStatus": "want_to_read", "currentPage": nil}},
+		{name: "readingStatus read to reading", seed: "readBook", body: `{"readingStatus":"reading","currentPage":120}`, want: map[string]any{"readingStatus": "reading", "currentPage": 120.0, "readAt": nil}},
+		{name: "readingStatus reading to none", seed: "readingBook", body: `{"readingStatus":"none"}`, want: map[string]any{"readingStatus": "none", "currentPage": nil}},
 		{name: "readingStatus null", seed: "readingBook", body: `{"readingStatus":null}`, want: map[string]any{"readingStatus": "none", "currentPage": nil}},
 		{name: "readingStatus null on read book", seed: "readBook", body: `{"readingStatus":null}`, want: map[string]any{"readingStatus": "none", "readAt": nil}},
 		{name: "readingStatus empty", seed: "readBook", body: `{"readingStatus":""}`, want: map[string]any{"readingStatus": "none", "readAt": nil}},
@@ -432,6 +437,26 @@ func TestItemCreateContract(t *testing.T) {
 			},
 		},
 		{
+			name: "book with default reading status",
+			body: `{"title":"Dune","itemType":"book","releaseYear":1965,"pageCount":412,"coverImage":"data:image/png;base64,aGVsbG8="}`,
+			want: map[string]any{
+				"title": "Dune", "creator": "", "itemType": "book", "releaseYear": 1965.0, "pageCount": 412.0,
+				"isbn13": "", "isbn10": "", "description": "", "coverImage": "data:image/png;base64,aGVsbG8=",
+				"format": "UNKNOWN", "genre": "", "googleVolumeId": "", "platform": "", "ageGroup": "",
+				"playerCount": "", "readingStatus": "none", "notes": "", "seriesName": "",
+			},
+		},
+		{
+			name: "negative page count is cleared",
+			body: `{"title":"Dune","itemType":"book","pageCount":-10}`,
+			want: map[string]any{
+				"title": "Dune", "creator": "", "itemType": "book", "isbn13": "", "isbn10": "",
+				"description": "", "coverImage": "", "format": "UNKNOWN", "genre": "", "googleVolumeId": "",
+				"platform": "", "ageGroup": "", "playerCount": "", "readingStatus": "none", "notes": "",
+				"seriesName": "",
+			},
+		},
+		{
 			name: "game with nulls",
 			body: `{"title":"Catan","creator":null,"itemType":"game","platform":" Tabletop ","format":null,
 				"genre":null,"readingStatus":null,"rating":null,"releaseYear":1995}`,
@@ -443,8 +468,8 @@ func TestItemCreateContract(t *testing.T) {
 			},
 		},
 		{
-			name: "key casing is ignored",
-			body: `{"Title":"Heat","ITEMTYPE":"movie"}`,
+			name: "key casing is ignored and movie drops book fields",
+			body: `{"Title":"Heat","ITEMTYPE":"movie","isbn13":"9780000000002","pageCount":320}`,
 			want: map[string]any{
 				"title": "Heat", "creator": "", "itemType": "movie", "isbn13": "", "isbn10": "",
 				"description": "", "coverImage": "", "format": "", "genre": "", "googleVolumeId": "",
@@ -456,6 +481,8 @@ func TestItemCreateContract(t *testing.T) {
 		{name: "missing itemType", body: `{"title":"Dune"}`, status: 400, errMsg: "itemType is required"},
 		{name: "null itemType", body: `{"title":"Dune","itemType":null}`, status: 400, errMsg: "itemType is required"},
 		{name: "read without readAt", body: `{"title":"Dune","itemType":"book","readingStatus":"read"}`, status: 400, errMsg: "readAt is required when readingStatus is read"},
+		{name: "currentPage negative", body: `{"title":"Dune","itemType":"book","readingStatus":"reading","currentPage":-1}`, status: 400, errMsg: "currentPage must be zero or greater"},
+		{name: "currentPage past pageCount", body: `{"title":"Dune","itemType":"book","readingStatus":"reading","pageCount":200,"currentPage":250}`, status: 400, errMsg: "currentPage cannot exceed pageCount"},
 		{name: "http cover", body: `{"title":"Dune","itemType":"book","coverImage":"http://example.com/d.jpg"}`, status: 400, errMsg: "coverImage URL must use HTTPS"},
 		{name: "unknown key", body: `{"title":"Dune","itemType":"book","bogus":1}`, status: 400, errMsg: "invalid request body"},
 		{name: "id key", body: fmt.Sprintf(`{"title":"Dune","itemType":"book","id":%q}`, uuid.NewString()), status: 400, errMsg: "invalid request body"},

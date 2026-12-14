@@ -1,180 +1,80 @@
 package items
 
 import (
-	"context"
+	"slices"
 	"testing"
 )
 
-func TestServiceFindDuplicatesByTitle(t *testing.T) {
-	repo := NewInMemoryRepository(nil)
-	svc := NewService(repo)
-	ctx := context.Background()
-
-	existing, _ := svc.Create(ctx, CreateItemInput{OwnerID: testOwnerID, Title: "The Great Gatsby", ItemType: ItemTypeBook, ISBN13: "9780743273565"})
-
-	tests := []struct {
-		name        string
-		searchTitle string
-		wantMatch   bool
-	}{
-		{"exact match", "The Great Gatsby", true},
-		{"case insensitive", "the great gatsby", true},
-		{"case insensitive uppercase", "THE GREAT GATSBY", true},
-		{"mixed case", "ThE GrEaT GaTsBY", true},
-		{"with leading whitespace", "  The Great Gatsby", true},
-		{"with trailing whitespace", "The Great Gatsby  ", true},
-		{"with both whitespace", "  The Great Gatsby  ", true},
-		{"partial match", "Great Gatsby", false},
-		{"different title", "The Old Man and the Sea", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			matches, err := svc.FindDuplicates(ctx, DuplicateCheckInput{Title: tt.searchTitle}, testOwnerID)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-
-			if tt.wantMatch {
-				if len(matches) != 1 {
-					t.Fatalf("expected 1 match, got %d", len(matches))
-				}
-				if matches[0].ID != existing.ID {
-					t.Fatalf("expected matching ID")
-				}
-			} else {
-				if len(matches) != 0 {
-					t.Fatalf("expected no matches, got %d", len(matches))
-				}
-			}
-		})
-	}
-}
-
-func TestServiceFindDuplicatesByISBN(t *testing.T) {
-	repo := NewInMemoryRepository(nil)
-	svc := NewService(repo)
-	ctx := context.Background()
-
-	existing, _ := svc.Create(ctx, CreateItemInput{
-		OwnerID:  testOwnerID,
-		Title:    "Clean Code",
-		ItemType: ItemTypeBook,
-		ISBN13:   "978-0132350884",
-		ISBN10:   "0132350882",
+func TestServiceFindDuplicates(t *testing.T) {
+	svc := NewService(NewInMemoryRepository(nil))
+	book, err := svc.Create(t.Context(), CreateItemInput{
+		OwnerID:    testOwnerID,
+		Title:      "Clean Code",
+		ItemType:   ItemTypeBook,
+		ISBN13:     "978-0132350884",
+		ISBN10:     "0132350882",
+		CoverImage: "https://example.com/cover.jpg",
 	})
-
-	tests := []struct {
-		name      string
-		isbn13    string
-		isbn10    string
-		wantMatch bool
-	}{
-		{"exact isbn13", "978-0132350884", "", true},
-		{"isbn13 without hyphens", "9780132350884", "", true},
-		{"isbn13 with spaces", "978 0132350884", "", true},
-		{"exact isbn10", "", "0132350882", true},
-		{"isbn10 with hyphen", "", "0-132350882", true},
-		{"different isbn13", "9780321125217", "", false},
-		{"different isbn10", "", "0321125215", false},
+	if err != nil {
+		t.Fatalf("create book: %v", err)
 	}
+	match := []DuplicateMatch{{
+		ID:                book.ID,
+		Title:             "Clean Code",
+		PrimaryIdentifier: "978-0132350884",
+		IdentifierType:    "ISBN-13",
+		CoverURL:          "https://example.com/cover.jpg",
+		UpdatedAt:         book.UpdatedAt,
+	}}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			matches, err := svc.FindDuplicates(ctx, DuplicateCheckInput{ISBN13: tt.isbn13, ISBN10: tt.isbn10}, testOwnerID)
+	for _, tc := range []struct {
+		name  string
+		input DuplicateCheckInput
+		want  []DuplicateMatch
+	}{
+		{"exact title", DuplicateCheckInput{Title: "Clean Code"}, match},
+		{"lowercase", DuplicateCheckInput{Title: "clean code"}, match},
+		{"uppercase", DuplicateCheckInput{Title: "CLEAN CODE"}, match},
+		{"mixed case", DuplicateCheckInput{Title: "ClEaN CoDe"}, match},
+		{"leading whitespace", DuplicateCheckInput{Title: "  Clean Code"}, match},
+		{"trailing whitespace", DuplicateCheckInput{Title: "Clean Code  "}, match},
+		{"surrounding whitespace", DuplicateCheckInput{Title: "  Clean Code  "}, match},
+		{"partial title", DuplicateCheckInput{Title: "Code"}, nil},
+		{"different title", DuplicateCheckInput{Title: "The Old Man and the Sea"}, nil},
+		{"exact isbn13", DuplicateCheckInput{ISBN13: "978-0132350884"}, match},
+		{"isbn13 without hyphens", DuplicateCheckInput{ISBN13: "9780132350884"}, match},
+		{"isbn13 with spaces", DuplicateCheckInput{ISBN13: "978 0132350884"}, match},
+		{"exact isbn10", DuplicateCheckInput{ISBN10: "0132350882"}, match},
+		{"isbn10 with hyphen", DuplicateCheckInput{ISBN10: "0-132350882"}, match},
+		{"different isbn13", DuplicateCheckInput{ISBN13: "9780321125217"}, nil},
+		{"different isbn10", DuplicateCheckInput{ISBN10: "0321125215"}, nil},
+		{"empty input", DuplicateCheckInput{}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := svc.FindDuplicates(t.Context(), tc.input, testOwnerID)
 			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
+				t.Fatalf("find duplicates: %v", err)
 			}
-
-			if tt.wantMatch {
-				if len(matches) != 1 {
-					t.Fatalf("expected 1 match, got %d", len(matches))
-				}
-				if matches[0].ID != existing.ID {
-					t.Fatalf("expected matching ID")
-				}
-			} else {
-				if len(matches) != 0 {
-					t.Fatalf("expected no matches, got %d", len(matches))
-				}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("matches = %+v, want %+v", got, tc.want)
 			}
 		})
 	}
 }
 
 func TestServiceFindDuplicatesReturnsMaxFiveMatches(t *testing.T) {
-	repo := NewInMemoryRepository(nil)
-	svc := NewService(repo)
-	ctx := context.Background()
-
-	// Create 7 items with the same title
-	for i := 0; i < 7; i++ {
-		_, _ = svc.Create(ctx, CreateItemInput{OwnerID: testOwnerID, Title: "Duplicate Title", ItemType: ItemTypeBook})
+	svc := NewService(NewInMemoryRepository(nil))
+	for range 7 {
+		if _, err := svc.Create(t.Context(), CreateItemInput{OwnerID: testOwnerID, Title: "Duplicate Title", ItemType: ItemTypeBook}); err != nil {
+			t.Fatalf("create duplicate: %v", err)
+		}
 	}
 
-	matches, err := svc.FindDuplicates(ctx, DuplicateCheckInput{Title: "Duplicate Title"}, testOwnerID)
+	matches, err := svc.FindDuplicates(t.Context(), DuplicateCheckInput{Title: "Duplicate Title"}, testOwnerID)
 	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+		t.Fatalf("find duplicates: %v", err)
 	}
-
 	if len(matches) != 5 {
 		t.Fatalf("expected max 5 matches, got %d", len(matches))
-	}
-}
-
-func TestServiceFindDuplicatesReturnsCorrectFields(t *testing.T) {
-	repo := NewInMemoryRepository(nil)
-	svc := NewService(repo)
-	ctx := context.Background()
-
-	existing, _ := svc.Create(ctx, CreateItemInput{
-		OwnerID:    testOwnerID,
-		Title:      "Test Book",
-		ItemType:   ItemTypeBook,
-		ISBN13:     "9780123456789",
-		CoverImage: "https://example.com/cover.jpg",
-	})
-
-	matches, err := svc.FindDuplicates(ctx, DuplicateCheckInput{Title: "Test Book"}, testOwnerID)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if len(matches) != 1 {
-		t.Fatalf("expected 1 match, got %d", len(matches))
-	}
-
-	match := matches[0]
-	if match.ID != existing.ID {
-		t.Fatalf("expected ID to match")
-	}
-	if match.Title != "Test Book" {
-		t.Fatalf("expected title to match")
-	}
-	if match.PrimaryIdentifier != "9780123456789" {
-		t.Fatalf("expected primary identifier to be ISBN-13")
-	}
-	if match.IdentifierType != "ISBN-13" {
-		t.Fatalf("expected identifier type to be ISBN-13")
-	}
-	if match.CoverURL != "https://example.com/cover.jpg" {
-		t.Fatalf("expected cover URL to match")
-	}
-}
-
-func TestServiceFindDuplicatesEmptyInput(t *testing.T) {
-	repo := NewInMemoryRepository(nil)
-	svc := NewService(repo)
-	ctx := context.Background()
-
-	_, _ = svc.Create(ctx, CreateItemInput{OwnerID: testOwnerID, Title: "Some Book", ItemType: ItemTypeBook})
-
-	matches, err := svc.FindDuplicates(ctx, DuplicateCheckInput{}, testOwnerID)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if len(matches) != 0 {
-		t.Fatalf("expected no matches for empty input, got %d", len(matches))
 	}
 }
