@@ -49,11 +49,11 @@ func TestPostgresOwnerLockWaitersLeaveTheirPoolFree(t *testing.T) {
 			batchSaw <- nil
 			return
 		}
-		defer session.Close()
 		list, err := session.List(ctx)
 		if err == nil {
 			_, err = session.Insert(ctx, newTestItem(busy, "Waiting batch add"))
 		}
+		session.Close() // Return the connection before batchSaw signals completion.
 		if err != nil {
 			t.Errorf("waiting batch: %v", err)
 		}
