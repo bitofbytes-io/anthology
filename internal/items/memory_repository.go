@@ -297,15 +297,40 @@ func (r *InMemoryRepository) Update(_ context.Context, id uuid.UUID, ownerID uui
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	item, ok := r.data[id]
-	if !ok || item.OwnerID != ownerID {
+	stored, ok := r.data[id]
+	if !ok || stored.OwnerID != ownerID {
 		return Item{}, ErrNotFound
 	}
+	// Clone pointer fields so an apply that fails after writing through them
+	// leaves the stored item untouched.
+	item := cloneItem(stored)
 	if err := apply(&item); err != nil {
 		return Item{}, err
 	}
 	r.data[id] = item
 	return item, nil
+}
+
+// cloneItem returns a copy of item that shares no pointer fields with it.
+func cloneItem(item Item) Item {
+	item.ReleaseYear = clonePtr(item.ReleaseYear)
+	item.PageCount = clonePtr(item.PageCount)
+	item.CurrentPage = clonePtr(item.CurrentPage)
+	item.Rating = clonePtr(item.Rating)
+	item.RetailPriceUsd = clonePtr(item.RetailPriceUsd)
+	item.ReadAt = clonePtr(item.ReadAt)
+	item.VolumeNumber = clonePtr(item.VolumeNumber)
+	item.TotalVolumes = clonePtr(item.TotalVolumes)
+	item.ShelfPlacement = clonePtr(item.ShelfPlacement)
+	return item
+}
+
+func clonePtr[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
 }
 
 // Delete removes an item by ID and owner.
