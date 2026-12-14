@@ -11,7 +11,10 @@ import (
 	"anthology/internal/metrics"
 )
 
-const maxCSVUploadBytes int64 = 5 << 20
+const (
+	maxCSVUploadBytes  int64 = 5 << 20
+	maxCSVRequestBytes       = maxCSVUploadBytes + (64 << 10) // Allow for multipart headers and boundaries.
+)
 
 // csvImportWriteDeadline replaces the server-wide WriteTimeout for CSV imports.
 // It outlasts the import's request context (csvImportTimeout) so the summary,
@@ -150,12 +153,15 @@ func (h *ItemHandler) openCSVUpload(w http.ResponseWriter, r *http.Request) (mul
 
 	h.extendCSVImportWriteDeadline(w)
 
-	r.Body = http.MaxBytesReader(w, r.Body, maxCSVUploadBytes)
-	if err := r.ParseMultipartForm(maxCSVUploadBytes); err != nil { //nolint:gosec // G120: the body is already capped by MaxBytesReader above
+	writeTooLarge := func() {
+		h.metrics.Upload(metrics.UploadTooLarge)
+		writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("CSV upload is too large (max %d bytes)", maxCSVUploadBytes))
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxCSVRequestBytes)
+	if err := r.ParseMultipartForm(maxCSVRequestBytes); err != nil { //nolint:gosec // G120: the body is already capped by MaxBytesReader above
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
-			h.metrics.Upload(metrics.UploadTooLarge)
-			writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("CSV upload is too large (max %d bytes)", maxErr.Limit))
+			writeTooLarge()
 			return nil, nil, false
 		}
 		h.metrics.Upload(metrics.UploadInvalid)
@@ -168,17 +174,23 @@ func (h *ItemHandler) openCSVUpload(w http.ResponseWriter, r *http.Request) (mul
 		}
 	}
 
-	file, _, err := r.FormFile("file")
+	file, header, err := r.FormFile("file")
 	if err != nil {
 		removeForm()
 		h.metrics.Upload(metrics.UploadInvalid)
 		writeError(w, http.StatusBadRequest, "CSV file is required")
 		return nil, nil, false
 	}
-	return file, func() {
+	closeUpload := func() {
 		_ = file.Close()
 		removeForm()
-	}, true
+	}
+	if header.Size > maxCSVUploadBytes {
+		closeUpload()
+		writeTooLarge()
+		return nil, nil, false
+	}
+	return file, closeUpload, true
 }
 
 // csvUploadResult maps the outcome of importing or previewing an uploaded CSV
