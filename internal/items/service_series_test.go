@@ -148,7 +148,7 @@ func (r *seriesUpdateRepo) FindByISBN(context.Context, string, uuid.UUID) (Item,
 	return Item{}, nil
 }
 
-func (r *seriesUpdateRepo) Update(context.Context, Item) (Item, error) {
+func (r *seriesUpdateRepo) Update(context.Context, uuid.UUID, uuid.UUID, func(*Item) error) (Item, error) {
 	r.t.Helper()
 	r.t.Fatalf("unexpected Update call")
 	return Item{}, nil

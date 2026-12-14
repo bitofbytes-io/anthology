@@ -99,10 +99,11 @@ func TestPostgresRepositoryOwnerIsolation(t *testing.T) {
 		t.Fatalf("Histogram for alice = %v, %v; want only her item", histogram, err)
 	}
 
-	hijack := bobItem
-	hijack.OwnerID = alice
-	hijack.Title = "Hijacked"
-	if _, err := repo.Update(ctx, hijack); !errors.Is(err, ErrNotFound) {
+	hijack := func(item *Item) error {
+		item.Title = "Hijacked"
+		return nil
+	}
+	if _, err := repo.Update(ctx, bobItem.ID, alice, hijack); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("Update across owners = %v; want ErrNotFound", err)
 	}
 
@@ -142,5 +143,66 @@ func TestPostgresRepositoryOwnerIsolation(t *testing.T) {
 	}
 	if summary, err := repo.GetSeriesByName(ctx, "Bob Saga", bob); err != nil || summary.OwnedCount != 1 {
 		t.Fatalf("GetSeriesByName for bob = %+v, %v; want his series intact", summary, err)
+	}
+}
+
+// Two edits to different fields of one item must both be kept: the second
+// update waits for the first one's row lock, then applies its change on top.
+func TestPostgresRepositoryUpdateKeepsConcurrentEdits(t *testing.T) {
+	db := testdb.Open(t)
+	repo := NewPostgresRepository(db)
+	ctx := context.Background()
+	owner := createTestUser(t, db)
+	now := time.Now().UTC()
+	item, err := repo.Create(ctx, Item{ID: uuid.New(), OwnerID: owner, Title: "Original", ItemType: ItemTypeBook, ReadingStatus: BookStatusNone, CreatedAt: now, UpdatedAt: now})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	locked, release := make(chan struct{}), make(chan struct{})
+	first := make(chan error, 1)
+	go func() {
+		_, err := repo.Update(ctx, item.ID, owner, func(item *Item) error {
+			close(locked)
+			<-release
+			item.Title = "Retitled"
+			return nil
+		})
+		first <- err
+	}()
+	select {
+	case <-locked:
+	case err := <-first:
+		t.Fatalf("first update: %v", err)
+	}
+
+	second := make(chan error, 1)
+	go func() {
+		_, err := repo.Update(ctx, item.ID, owner, func(item *Item) error {
+			item.Notes = "Annotated"
+			return nil
+		})
+		second <- err
+	}()
+	select {
+	case err := <-second:
+		close(release)
+		t.Fatalf("second update finished while the first held the item: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(release)
+
+	if err := <-first; err != nil {
+		t.Fatalf("first update: %v", err)
+	}
+	if err := <-second; err != nil {
+		t.Fatalf("second update: %v", err)
+	}
+	stored, err := repo.Get(ctx, item.ID, owner)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if stored.Title != "Retitled" || stored.Notes != "Annotated" {
+		t.Fatalf("stored title %q, notes %q; want both edits kept", stored.Title, stored.Notes)
 	}
 }

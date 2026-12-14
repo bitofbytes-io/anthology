@@ -23,11 +23,12 @@ func TestInMemoryRepositoryUpdateRequiresOwner(t *testing.T) {
 		t.Fatalf("expected item to be created: %v", err)
 	}
 
-	updated := item
-	updated.OwnerID = uuid.New()
-	updated.Title = "Changed"
+	changeTitle := func(item *Item) error {
+		item.Title = "Changed"
+		return nil
+	}
 
-	if _, err := repo.Update(ctx, updated); !errors.Is(err, ErrNotFound) {
+	if _, err := repo.Update(ctx, item.ID, uuid.New(), changeTitle); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("expected ErrNotFound for owner mismatch, got %v", err)
 	}
 

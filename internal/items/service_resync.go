@@ -59,25 +59,29 @@ func (s *Service) ResyncMetadata(ctx context.Context, id uuid.UUID, ownerID uuid
 		metadata = results[0]
 	}
 
-	// Apply refreshed metadata - only update Google-provided fields
-	if metadata.GoogleVolumeId != "" {
-		existing.GoogleVolumeId = metadata.GoogleVolumeId
-	}
-	if metadata.Genre != "" {
-		existing.Genre = normalizeGenre(Genre(metadata.Genre))
-	}
-	if metadata.RetailPriceUsd != nil {
-		existing.RetailPriceUsd = metadata.RetailPriceUsd
-	}
+	// Apply the refreshed metadata to the item as stored now, so edits made
+	// during the lookup are kept.
+	return s.repo.Update(ctx, id, ownerID, func(item *Item) error {
+		// Apply refreshed metadata - only update Google-provided fields
+		if metadata.GoogleVolumeId != "" {
+			item.GoogleVolumeId = metadata.GoogleVolumeId
+		}
+		if metadata.Genre != "" {
+			item.Genre = normalizeGenre(Genre(metadata.Genre))
+		}
+		if metadata.RetailPriceUsd != nil {
+			item.RetailPriceUsd = metadata.RetailPriceUsd
+		}
 
-	// Also refresh standard fields if they were empty and Google provides them
-	if existing.CoverImage == "" && metadata.CoverImage != "" {
-		existing.CoverImage = metadata.CoverImage
-	}
-	if existing.Description == "" && metadata.Description != "" {
-		existing.Description = metadata.Description
-	}
+		// Also refresh standard fields if they were empty and Google provides them
+		if item.CoverImage == "" && metadata.CoverImage != "" {
+			item.CoverImage = metadata.CoverImage
+		}
+		if item.Description == "" && metadata.Description != "" {
+			item.Description = metadata.Description
+		}
 
-	existing.UpdatedAt = time.Now().UTC()
-	return s.repo.Update(ctx, existing)
+		item.UpdatedAt = time.Now().UTC()
+		return nil
+	})
 }

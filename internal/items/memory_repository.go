@@ -292,19 +292,19 @@ func (r *InMemoryRepository) FindByISBN(_ context.Context, isbn string, ownerID 
 	return match, nil
 }
 
-// Update replaces an existing item.
-func (r *InMemoryRepository) Update(_ context.Context, item Item) (Item, error) {
+// Update applies apply to an existing item while holding the write lock.
+func (r *InMemoryRepository) Update(_ context.Context, id uuid.UUID, ownerID uuid.UUID, apply func(*Item) error) (Item, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	existing, ok := r.data[item.ID]
-	if !ok {
+	item, ok := r.data[id]
+	if !ok || item.OwnerID != ownerID {
 		return Item{}, ErrNotFound
 	}
-	if existing.OwnerID != item.OwnerID {
-		return Item{}, ErrNotFound
+	if err := apply(&item); err != nil {
+		return Item{}, err
 	}
-	r.data[item.ID] = item
+	r.data[id] = item
 	return item, nil
 }
 

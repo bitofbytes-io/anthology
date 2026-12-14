@@ -281,8 +281,8 @@ func (s *exportRepoStub) FindByISBN(ctx context.Context, isbn string, ownerID uu
 	return items.Item{}, items.ErrNotFound
 }
 
-func (s *exportRepoStub) Update(ctx context.Context, item items.Item) (items.Item, error) {
-	return item, nil
+func (s *exportRepoStub) Update(ctx context.Context, id uuid.UUID, ownerID uuid.UUID, apply func(*items.Item) error) (items.Item, error) {
+	return items.Item{}, items.ErrNotFound
 }
 
 func (s *exportRepoStub) Delete(ctx context.Context, id uuid.UUID, ownerID uuid.UUID) error {
