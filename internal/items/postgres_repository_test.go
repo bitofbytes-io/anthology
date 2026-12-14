@@ -184,11 +184,28 @@ func TestPostgresRepositoryUpdateKeepsConcurrentEdits(t *testing.T) {
 		})
 		second <- err
 	}()
-	select {
-	case err := <-second:
-		close(release)
-		t.Fatalf("second update finished while the first held the item: %v", err)
-	case <-time.After(200 * time.Millisecond):
+	// Release the first update only once PostgreSQL shows the second one
+	// waiting on the row lock; otherwise it could read after the first commit
+	// and pass without any locking. The query text is matched loosely because
+	// pg_stat_activity truncates it before the FOR UPDATE clause.
+	deadline := time.After(10 * time.Second)
+	for waiting := false; !waiting; {
+		select {
+		case err := <-second:
+			close(release)
+			t.Fatalf("second update finished while the first held the item: %v", err)
+		case <-deadline:
+			close(release)
+			t.Fatal("second update never waited on the item's row lock")
+		case <-time.After(10 * time.Millisecond):
+		}
+		if err := db.GetContext(ctx, &waiting, `SELECT EXISTS (
+SELECT 1 FROM pg_stat_activity
+WHERE datname = current_database() AND wait_event_type = 'Lock'
+  AND wait_event IN ('transactionid', 'tuple') AND query LIKE '%FROM items i%')`); err != nil {
+			close(release)
+			t.Fatalf("check lock wait: %v", err)
+		}
 	}
 	close(release)
 
