@@ -102,7 +102,7 @@ func TestItemHandlerPreviewCSVImportReportsNonFinitePricesPerRow(t *testing.T) {
 	}
 }
 
-func TestItemHandlerPreviewCSVImportRejectsInvalidFiles(t *testing.T) {
+func TestItemHandlerPreviewCSVImportValidatesFiles(t *testing.T) {
 	handler, _ := newReviewHandler(t, nil)
 	rec := httptest.NewRecorder()
 	handler.PreviewCSVImport(rec, reqWithUser(newMultipartCSVRequest(t, "title,itemType\nbad,csv\n")))
@@ -110,9 +110,16 @@ func TestItemHandlerPreviewCSVImportRejectsInvalidFiles(t *testing.T) {
 		t.Fatalf("expected status 400, got %d", rec.Code)
 	}
 
-	big := strings.Repeat("x", int(maxCSVUploadBytes)+1)
+	const row = "title,creator,itemType,releaseYear,pageCount,isbn13,isbn10,description,coverImage,notes\nTitle,,book,,,,,,,Notes"
+	csv := row + strings.Repeat(" ", int(maxCSVUploadBytes)-len(row))
 	rec = httptest.NewRecorder()
-	handler.PreviewCSVImport(rec, reqWithUser(newMultipartCSVRequest(t, big)))
+	handler.PreviewCSVImport(rec, reqWithUser(newMultipartCSVRequest(t, csv)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status 200 at the file limit, got %d", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	handler.PreviewCSVImport(rec, reqWithUser(newMultipartCSVRequest(t, csv+" ")))
 	if rec.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("expected status 413, got %d", rec.Code)
 	}
