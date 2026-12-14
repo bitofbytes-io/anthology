@@ -78,43 +78,16 @@ func (s *Service) CreateShelf(ctx context.Context, input CreateShelfInput, owner
 		UpdatedAt:   now,
 	}
 
-	rowID := uuid.New()
-	colID := uuid.New()
-	slotID := uuid.New()
-
-	row := ShelfRow{
-		ID:         rowID,
-		ShelfID:    shelf.ID,
-		RowIndex:   0,
-		YStartNorm: defaultSlotMargin,
-		YEndNorm:   1 - defaultSlotMargin,
-	}
-	column := ShelfColumn{
-		ID:         colID,
-		ShelfRowID: rowID,
-		ColIndex:   0,
+	rows, columns, slots, err := normalizeSlots(ShelfWithLayout{Shelf: shelf}, []LayoutSlotInput{{
 		XStartNorm: defaultSlotMargin,
 		XEndNorm:   1 - defaultSlotMargin,
-	}
-	slot := ShelfSlot{
-		ID:            slotID,
-		ShelfID:       shelf.ID,
-		ShelfRowID:    rowID,
-		ShelfColumnID: colID,
-		RowIndex:      0,
-		ColIndex:      0,
-		XStartNorm:    defaultSlotMargin,
-		XEndNorm:      1 - defaultSlotMargin,
-		YStartNorm:    defaultSlotMargin,
-		YEndNorm:      1 - defaultSlotMargin,
-	}
-
-	created, err := s.repo.CreateShelf(ctx, shelf, []ShelfRow{row}, []ShelfColumn{column}, []ShelfSlot{slot})
+		YStartNorm: defaultSlotMargin,
+		YEndNorm:   1 - defaultSlotMargin,
+	}})
 	if err != nil {
 		return ShelfWithLayout{}, err
 	}
-
-	return created, nil
+	return s.repo.CreateShelf(ctx, shelf, rows, columns, slots)
 }
 
 // ListShelves returns shelf summaries.
@@ -143,26 +116,7 @@ func (s *Service) UpdateLayout(ctx context.Context, shelfID uuid.UUID, ownerID u
 		return ShelfWithLayout{}, nil, err
 	}
 
-	slotKey := func(rowIdx, colIdx int) string {
-		return fmt.Sprintf("%d-%d", rowIdx, colIdx)
-	}
-
-	rowIDs := make(map[int]uuid.UUID)
-	columnIDs := make(map[string]uuid.UUID)
-	slotIDs := make(map[string]uuid.UUID)
-	existingSlotIDSet := make(map[uuid.UUID]struct{})
-	for _, row := range existing.Rows {
-		rowIDs[row.RowIndex] = row.ID
-		for _, col := range row.Columns {
-			columnIDs[slotKey(row.RowIndex, col.ColIndex)] = col.ID
-		}
-	}
-	for _, slot := range existing.Slots {
-		slotIDs[slotKey(slot.RowIndex, slot.ColIndex)] = slot.ID
-		existingSlotIDSet[slot.ID] = struct{}{}
-	}
-
-	normalizedRows, normalizedColumns, normalizedSlots, err := normalizeSlots(input.Slots, shelfID, rowIDs, columnIDs, slotIDs, existingSlotIDSet)
+	normalizedRows, normalizedColumns, normalizedSlots, err := normalizeSlots(existing, input.Slots)
 	if err != nil {
 		return ShelfWithLayout{}, nil, err
 	}
@@ -187,12 +141,7 @@ func (s *Service) UpdateLayout(ctx context.Context, shelfID uuid.UUID, ownerID u
 		return ShelfWithLayout{}, nil, err
 	}
 
-	updated, err := s.repo.GetShelf(ctx, shelfID, ownerID)
-	if err != nil {
-		return ShelfWithLayout{}, nil, err
-	}
-
-	hydrated, err := s.attachItems(ctx, updated, ownerID)
+	hydrated, err := s.GetShelf(ctx, shelfID, ownerID)
 	if err != nil {
 		return ShelfWithLayout{}, nil, err
 	}
