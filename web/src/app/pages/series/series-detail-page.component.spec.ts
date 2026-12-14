@@ -1,43 +1,33 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { provideHttpClient, withXhr } from '@angular/common/http';
+import { ActivatedRoute, Router } from '@angular/router';
+import { of } from 'rxjs';
 
 import { SeriesDetailPageComponent } from './series-detail-page.component';
+import { SeriesService } from '../../services/series.service';
 
 describe(SeriesDetailPageComponent.name, () => {
-    beforeEach(async () => {
-        await TestBed.configureTestingModule({
-            imports: [SeriesDetailPageComponent],
-            providers: [provideRouter([]), provideHttpClient(withXhr())],
-        }).compileComponents();
-    });
-
-    it('creates the component', () => {
+    it('renders the series status and opens the add form for the missing volume', () => {
+        const navigate = vi.fn();
+        const series = {
+            seriesName: 'Earthsea',
+            status: 'incomplete',
+            ownedCount: 1,
+            missingVolumes: [2],
+        };
+        TestBed.configureTestingModule({
+            providers: [
+                { provide: ActivatedRoute, useValue: { queryParams: of({ name: 'Earthsea' }) } },
+                { provide: Router, useValue: { navigate } },
+                { provide: SeriesService, useValue: { get: () => of(series) } },
+            ],
+        });
         const fixture = TestBed.createComponent(SeriesDetailPageComponent);
-        expect(fixture.componentInstance).toBeTruthy();
-    });
-
-    it('returns correct status class for complete', () => {
-        const fixture = TestBed.createComponent(SeriesDetailPageComponent);
-        const component = fixture.componentInstance;
-        expect(component.getStatusClass('complete')).toBe('status-complete');
-    });
-
-    it('returns correct status class for incomplete', () => {
-        const fixture = TestBed.createComponent(SeriesDetailPageComponent);
-        const component = fixture.componentInstance;
-        expect(component.getStatusClass('incomplete')).toBe('status-incomplete');
-    });
-
-    it('returns correct status label for complete', () => {
-        const fixture = TestBed.createComponent(SeriesDetailPageComponent);
-        const component = fixture.componentInstance;
-        expect(component.getStatusLabel('complete')).toBe('Complete');
-    });
-
-    it('returns correct status label for incomplete', () => {
-        const fixture = TestBed.createComponent(SeriesDetailPageComponent);
-        const component = fixture.componentInstance;
-        expect(component.getStatusLabel('incomplete')).toBe('Incomplete');
+        fixture.detectChanges();
+        const page = fixture.nativeElement as HTMLElement;
+        expect(page.querySelector('.status-incomplete')?.textContent).toContain('Incomplete');
+        page.querySelector<HTMLButtonElement>('.missing-volume-card button')!.click();
+        expect(navigate).toHaveBeenCalledWith(['/items/add'], {
+            queryParams: { prefill: 'series', seriesName: 'Earthsea', volumeNumber: 2 },
+        });
     });
 });

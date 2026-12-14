@@ -1,4 +1,3 @@
-import { NgClass } from '@angular/common';
 import {
     Component,
     DestroyRef,
@@ -17,7 +16,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { catchError, EMPTY, filter, finalize, switchMap, tap } from 'rxjs';
 
-import { Item, SeriesStatus, SeriesSummary, SERIES_STATUS_LABELS } from '../../models';
+import { Item, SeriesSummary, SERIES_STATUS_LABELS } from '../../models';
 import { SeriesService } from '../../services/series.service';
 import { NotificationService } from '../../services/notification.service';
 import { ItemCardComponent } from '../items/item-card/item-card.component';
@@ -32,17 +31,10 @@ import {
     ConfirmDeleteDialogResult,
 } from '../../components/confirm-delete-dialog/confirm-delete-dialog.component';
 
-const STATUS_CLASS_MAP: Record<SeriesStatus, string> = {
-    complete: 'status-complete',
-    incomplete: 'status-incomplete',
-    unknown: 'status-unknown',
-};
-
 @Component({
     selector: 'app-series-detail-page',
     standalone: true,
     imports: [
-        NgClass,
         MatButtonModule,
         MatCardModule,
         MatChipsModule,
@@ -62,6 +54,7 @@ export class SeriesDetailPageComponent implements OnInit {
     private readonly dialog = inject(MatDialog);
     private readonly destroyRef = inject(DestroyRef);
 
+    readonly statusLabels = SERIES_STATUS_LABELS;
     readonly series = signal<SeriesSummary | null>(null);
     readonly loading = signal(true);
     readonly busy = signal(false);
@@ -112,22 +105,6 @@ export class SeriesDetailPageComponent implements OnInit {
                 volumeNumber,
             },
         });
-    }
-
-    getStatusClass(status: SeriesStatus): string {
-        return STATUS_CLASS_MAP[status];
-    }
-
-    getStatusLabel(status: SeriesStatus): string {
-        return SERIES_STATUS_LABELS[status];
-    }
-
-    trackById(_: number, item: Item): string {
-        return item.id;
-    }
-
-    trackByVolume(_: number, volume: number): number {
-        return volume;
     }
 
     openEditDialog(): void {

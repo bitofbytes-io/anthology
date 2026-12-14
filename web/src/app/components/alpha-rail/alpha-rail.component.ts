@@ -1,45 +1,4 @@
-import {
-    ChangeDetectionStrategy,
-    Component,
-    computed,
-    EventEmitter,
-    Input,
-    Output,
-    signal,
-    Signal,
-} from '@angular/core';
-
-import { LetterHistogram } from '../../models';
-
-const ALPHABET: string[] = [
-    'A',
-    'B',
-    'C',
-    'D',
-    'E',
-    'F',
-    'G',
-    'H',
-    'I',
-    'J',
-    'K',
-    'L',
-    'M',
-    'N',
-    'O',
-    'P',
-    'Q',
-    'R',
-    'S',
-    'T',
-    'U',
-    'V',
-    'W',
-    'X',
-    'Y',
-    'Z',
-    '#',
-];
+import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from '@angular/core';
 
 @Component({
     selector: 'app-alpha-rail',
@@ -50,50 +9,32 @@ const ALPHABET: string[] = [
     changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class AlphaRailComponent {
-    @Input() histogram: Signal<LetterHistogram> = signal({});
-    @Input() activeLetter: Signal<string | null> = signal(null);
-
+    @Input({ required: true }) letters!: { letter: string; count: number }[];
+    @Input() activeLetter: string | null = null;
     @Output() readonly letterSelected = new EventEmitter<string>();
 
-    readonly visibleLetters = computed(() => {
-        const hist = this.histogram();
-        return ALPHABET.filter((letter) => (hist[letter] ?? 0) > 0);
-    });
-
-    selectLetter(letter: string): void {
-        this.letterSelected.emit(letter);
-    }
-
-    isActive(letter: string): boolean {
-        return this.activeLetter() === letter;
-    }
-
-    getCount(letter: string): number {
-        return this.histogram()[letter] ?? 0;
-    }
-
-    handleKeydown(event: KeyboardEvent, letters: string[], index: number): void {
-        let targetIndex: number | null = null;
-
-        if (event.key === 'ArrowDown') {
-            event.preventDefault();
-            targetIndex = index < letters.length - 1 ? index + 1 : 0;
-        } else if (event.key === 'ArrowUp') {
-            event.preventDefault();
-            targetIndex = index > 0 ? index - 1 : letters.length - 1;
-        } else if (event.key === 'Home') {
-            event.preventDefault();
-            targetIndex = 0;
-        } else if (event.key === 'End') {
-            event.preventDefault();
-            targetIndex = letters.length - 1;
+    handleKeydown(event: KeyboardEvent, index: number): void {
+        const last = this.letters.length - 1;
+        let target: number;
+        switch (event.key) {
+            case 'ArrowDown':
+                target = index === last ? 0 : index + 1;
+                break;
+            case 'ArrowUp':
+                target = index === 0 ? last : index - 1;
+                break;
+            case 'Home':
+                target = 0;
+                break;
+            case 'End':
+                target = last;
+                break;
+            default:
+                return;
         }
 
-        if (targetIndex !== null) {
-            const buttons = (event.currentTarget as HTMLElement)
-                .closest('.alpha-rail')
-                ?.querySelectorAll<HTMLButtonElement>('.rail-letter:not(.rail-letter--all)');
-            buttons?.[targetIndex]?.focus();
-        }
+        event.preventDefault();
+        const button = event.currentTarget as HTMLButtonElement;
+        button.parentElement?.querySelectorAll('button')[target]?.focus();
     }
 }

@@ -31,8 +31,8 @@
                         <mat-icon>delete</mat-icon>
                     </button>
                 </div>
-                <mat-chip [ngClass]="getStatusClass(s.status)">
-                    {{ getStatusLabel(s.status) }}
+                <mat-chip class="status-{{ s.status }}">
+                    {{ statusLabels[s.status] }}
                 </mat-chip>
             </div>
         </header>
@@ -66,7 +66,7 @@
                 <section class="owned-section">
                     <h2>Owned Volumes</h2>
                     <div class="items-grid">
-                        @for (item of s.items; track trackById($index, item)) {
+                        @for (item of s.items; track item.id) {
                             <app-item-card
                                 [item]="item"
                                 (cardClicked)="editItem($event)"
@@ -79,7 +79,7 @@
                 <section class="missing-section">
                     <h2>Missing Volumes</h2>
                     <div class="missing-grid">
-                        @for (volume of s.missingVolumes; track trackByVolume($index, volume)) {
+                        @for (volume of s.missingVolumes; track volume) {
                             <div class="missing-volume-card">
                                 <div class="missing-volume-content">
                                     <span class="volume-label">Volume {{ volume }}</span>

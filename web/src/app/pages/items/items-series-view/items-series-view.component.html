@@ -1,10 +1,10 @@
 <div class="series-view">
     <mat-accordion multi>
-        @for (series of seriesData(); track trackBySeries($index, series)) {
+        @for (series of seriesData(); track series.seriesName) {
             <mat-expansion-panel
-                [expanded]="isExpanded(series.seriesName)"
-                (opened)="onPanelToggle(series.seriesName)"
-                (closed)="onPanelToggle(series.seriesName)"
+                [expanded]="expandedSeries().has(series.seriesName)"
+                (opened)="seriesToggled.emit(series.seriesName)"
+                (closed)="seriesToggled.emit(series.seriesName)"
             >
                 <mat-expansion-panel-header>
                     <mat-panel-title class="series-title">
@@ -19,14 +19,11 @@
                                 <span class="missing-count">
                                     {{ series.missingCount }} missing
                                 </span>
-                            }
-                            @if (
-                                series.missingCount === null || series.missingCount === undefined
-                            ) {
+                            } @else {
                                 <span class="missing-count unknown"> -- </span>
                             }
-                            <mat-chip [ngClass]="getStatusClass(series.status)" size="small">
-                                {{ getStatusLabel(series.status) }}
+                            <mat-chip class="status-{{ series.status }}" size="small">
+                                {{ statusLabels[series.status] }}
                             </mat-chip>
                         </div>
                     </mat-panel-description>
@@ -37,7 +34,7 @@
                             mat-stroked-button
                             type="button"
                             (click)="
-                                onViewSeriesDetail(series.seriesName); $event.stopPropagation()
+                                viewSeriesDetail.emit(series.seriesName); $event.stopPropagation()
                             "
                         >
                             <mat-icon>info</mat-icon>
@@ -45,16 +42,13 @@
                         </button>
                     </div>
                     <div class="volumes-grid">
-                        @for (item of series.items; track trackById($index, item)) {
+                        @for (item of series.items; track item.id) {
                             <app-item-card
                                 [item]="item"
-                                (cardClicked)="onItemSelected($event)"
+                                (cardClicked)="itemSelected.emit($event)"
                             ></app-item-card>
                         }
-                        @for (
-                            volume of series.missingVolumes;
-                            track trackByVolume($index, volume)
-                        ) {
+                        @for (volume of series.missingVolumes; track volume) {
                             <div class="missing-volume-card">
                                 <div class="missing-volume-content">
                                     <span class="volume-label">Vol. {{ volume }}</span>
@@ -65,7 +59,10 @@
                                     type="button"
                                     class="add-button"
                                     (click)="
-                                        onAddMissingVolume(series.seriesName, volume);
+                                        addMissingVolume.emit({
+                                            seriesName: series.seriesName,
+                                            volumeNumber: volume,
+                                        });
                                         $event.stopPropagation()
                                     "
                                 >

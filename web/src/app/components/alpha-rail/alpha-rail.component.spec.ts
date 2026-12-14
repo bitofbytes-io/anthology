@@ -1,70 +1,34 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { signal } from '@angular/core';
-
+import { TestBed } from '@angular/core/testing';
 import { AlphaRailComponent } from './alpha-rail.component';
-import { LetterHistogram } from '../../models';
 
-describe('AlphaRailComponent', () => {
-    let component: AlphaRailComponent;
-    let fixture: ComponentFixture<AlphaRailComponent>;
-
-    beforeEach(async () => {
-        await TestBed.configureTestingModule({
-            imports: [AlphaRailComponent],
-        }).compileComponents();
-
-        fixture = TestBed.createComponent(AlphaRailComponent);
-        component = fixture.componentInstance;
-    });
-
-    it('should create', () => {
-        expect(component).toBeTruthy();
-    });
-
-    it('should show only letters with items', () => {
-        const histogram: LetterHistogram = { A: 5, C: 3, Z: 1 };
-        component.histogram = signal(histogram);
+describe(AlphaRailComponent.name, () => {
+    it('marks the active letter, wraps keyboard focus and selects the clicked letter', () => {
+        const fixture = TestBed.createComponent(AlphaRailComponent);
+        fixture.componentRef.setInput(
+            'letters',
+            ['A', 'C', '#'].map((letter) => ({ letter, count: 1 })),
+        );
+        fixture.componentRef.setInput('activeLetter', 'C');
+        const selected = vi.fn();
+        fixture.componentInstance.letterSelected.subscribe(selected);
         fixture.detectChanges();
 
-        const visibleLetters = component.visibleLetters();
-        expect(visibleLetters).toEqual(['A', 'C', 'Z']);
-    });
-
-    it('should include # when non-alphabetic items exist', () => {
-        const histogram: LetterHistogram = { A: 5, '#': 2 };
-        component.histogram = signal(histogram);
-        fixture.detectChanges();
-
-        const visibleLetters = component.visibleLetters();
-        expect(visibleLetters).toContain('#');
-    });
-
-    it('should emit letterSelected when letter clicked', () => {
-        const histogram: LetterHistogram = { A: 5 };
-        component.histogram = signal(histogram);
-        fixture.detectChanges();
-
-        const emitSpy = vi.spyOn(component.letterSelected, 'emit');
-        component.selectLetter('A');
-
-        expect(emitSpy).toHaveBeenCalledWith('A');
-    });
-
-    it('should correctly identify active letter', () => {
-        component.activeLetter = signal('B');
-        fixture.detectChanges();
-
-        expect(component.isActive('B')).toBe(true);
-        expect(component.isActive('A')).toBe(false);
-    });
-
-    it('should return count for letter', () => {
-        const histogram: LetterHistogram = { A: 5, B: 10 };
-        component.histogram = signal(histogram);
-        fixture.detectChanges();
-
-        expect(component.getCount('A')).toBe(5);
-        expect(component.getCount('B')).toBe(10);
-        expect(component.getCount('C')).toBe(0);
+        const [first, middle, last] = (fixture.nativeElement as HTMLElement).querySelectorAll(
+            'button',
+        );
+        expect(middle.getAttribute('aria-pressed')).toBe('true');
+        expect(first.getAttribute('aria-pressed')).toBe('false');
+        middle.focus();
+        for (const [key, target] of [
+            ['Home', first],
+            ['ArrowUp', last],
+            ['ArrowDown', first],
+            ['End', last],
+        ] as const) {
+            document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key }));
+            expect(document.activeElement).toBe(target);
+        }
+        last.click();
+        expect(selected).toHaveBeenCalledWith('#');
     });
 });

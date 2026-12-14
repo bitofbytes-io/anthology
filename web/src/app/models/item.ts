@@ -1,8 +1,6 @@
 import { ItemType } from './item-types';
 import { BookStatus, Format, Genre } from './book';
 
-export type LetterHistogram = Record<string, number>;
-
 export interface Item {
     id: string;
     title: string;
