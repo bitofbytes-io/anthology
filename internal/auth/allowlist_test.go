@@ -11,13 +11,15 @@ func TestAllowlistAllowsLogin(t *testing.T) {
 		want   bool
 	}{
 		{"listed email, any case", &GoogleClaims{Email: "friend@gmail.com"}, true},
-		{"listed email ignores hd", &GoogleClaims{Email: "FRIEND@gmail.com", HostedDomain: "other.test"}, true},
+		{"listed email ignores hd", &GoogleClaims{Email: " FRIEND@gmail.com ", HostedDomain: "other.test"}, true},
 		{"workspace account on allowed domain", &GoogleClaims{Email: "user@example.com", HostedDomain: "example.com"}, true},
 		{"hd compared case-insensitively", &GoogleClaims{Email: "User@Example.com", HostedDomain: "EXAMPLE.COM"}, true},
 		{"leading @ on domain entry is ignored", &GoogleClaims{Email: "user@team.test", HostedDomain: "team.test"}, true},
 		{"consumer account with allowed email suffix but no hd", &GoogleClaims{Email: "user@example.com"}, false},
 		{"hd of another domain", &GoogleClaims{Email: "user@example.com", HostedDomain: "evil.test"}, false},
 		{"allowed hd but email on another domain", &GoogleClaims{Email: "user@evil.test", HostedDomain: "example.com"}, false},
+		{"subdomain account", &GoogleClaims{Email: "user@sub.example.com", HostedDomain: "sub.example.com"}, false},
+		{"unlisted email on same domain", &GoogleClaims{Email: "other@gmail.com"}, false},
 		{"unlisted email", &GoogleClaims{Email: "user@other.test", HostedDomain: "other.test"}, false},
 		{"nil claims", nil, false},
 	}
@@ -54,7 +56,7 @@ func TestAllowlistAllowsEmail(t *testing.T) {
 }
 
 func TestEmptyAllowlistAllowsEveryone(t *testing.T) {
-	allowlist := NewAllowlist(nil, []string{" "})
+	allowlist := NewAllowlist([]string{" @ "}, []string{" "})
 	if !allowlist.IsEmpty() {
 		t.Fatal("expected blank entries to leave the allowlist empty")
 	}

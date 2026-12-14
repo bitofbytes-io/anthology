@@ -5,8 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -42,10 +40,7 @@ func (f *fakeGoogleAuthenticator) AuthURL(state string) string {
 }
 
 func (f *fakeGoogleAuthenticator) Exchange(ctx context.Context, code string) (*auth.GoogleClaims, error) {
-	if f.exchangeErr != nil {
-		return nil, f.exchangeErr
-	}
-	return f.exchangeClaims, nil
+	return f.exchangeClaims, f.exchangeErr
 }
 
 func (f *fakeGoogleAuthenticator) IsAllowed(claims *auth.GoogleClaims) bool {
@@ -54,7 +49,7 @@ func (f *fakeGoogleAuthenticator) IsAllowed(claims *auth.GoogleClaims) bool {
 
 func TestOAuthInitiateGoogleSetsStateCookieAndRedirects(t *testing.T) {
 	google := &fakeGoogleAuthenticator{allowEmail: true}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	handler := NewOAuthHandler(google, nil, "http://frontend.test", "development", logger)
 	handler.metrics = metrics.New()
 
@@ -101,279 +96,128 @@ func TestOAuthInitiateGoogleSetsStateCookieAndRedirects(t *testing.T) {
 	}
 }
 
-func TestOAuthCallbackRejectsMissingStateCookie(t *testing.T) {
-	google := &fakeGoogleAuthenticator{}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	handler := NewOAuthHandler(google, nil, "http://frontend.test", "development", logger)
+type oauthCallbackCase struct {
+	name, state, cookie, query         string
+	google                             fakeGoogleAuthenticator
+	repo                               authRepoStub
+	wantError, wantMessage, wantMetric string
+}
+
+func (tt oauthCallbackCase) run(t *testing.T) *httptest.ResponseRecorder {
+	t.Helper()
+	service := auth.NewService(&tt.repo, time.Hour, nil)
+	handler := NewOAuthHandler(&tt.google, service, "http://frontend.test", "development", newTestLogger())
 	handler.metrics = metrics.New()
-
-	req := httptest.NewRequest(http.MethodGet, "/api/auth/google/callback?state=abc", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/auth/google/callback?state="+url.QueryEscape(tt.state)+"&"+tt.query, nil)
+	if tt.cookie != "" {
+		addRequestCookie(req, oauthStateCookieName, tt.cookie)
+	}
 	rec := httptest.NewRecorder()
-
 	handler.CallbackGoogle(rec, req)
-	assertOAuthFailureMetric(t, handler.metrics, "state")
-
+	assertOAuthFailureMetric(t, handler.metrics, tt.wantMetric)
 	if rec.Code != http.StatusTemporaryRedirect {
 		t.Fatalf("expected status 307, got %d", rec.Code)
 	}
-	if !strings.Contains(rec.Header().Get("Location"), "/login?error=invalid_request") {
-		t.Fatalf("expected invalid_request redirect, got %q", rec.Header().Get("Location"))
-	}
+	return rec
 }
 
-func TestOAuthCallbackRejectsStateMismatch(t *testing.T) {
-	google := &fakeGoogleAuthenticator{}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	handler := NewOAuthHandler(google, nil, "http://frontend.test", "development", logger)
-	handler.metrics = metrics.New()
+func TestOAuthCallbackRejections(t *testing.T) {
+	state := encodeOAuthState("abc", "")
+	verified := &auth.GoogleClaims{Email: "user@example.com", EmailVerified: true, Sub: "sub"}
+	allowed := fakeGoogleAuthenticator{exchangeClaims: verified, allowEmail: true}
 
-	// Encode state with wrong value
-	encodedState := encodeOAuthState("other", "")
-	req := httptest.NewRequest(http.MethodGet, "/api/auth/google/callback?state="+url.QueryEscape(encodedState), nil)
-	addRequestCookie(req, oauthStateCookieName, "expected")
-	rec := httptest.NewRecorder()
-
-	handler.CallbackGoogle(rec, req)
-	assertOAuthFailureMetric(t, handler.metrics, "state")
-
-	if !strings.Contains(rec.Header().Get("Location"), "/login?error=invalid_request") {
-		t.Fatalf("expected invalid_request redirect, got %q", rec.Header().Get("Location"))
-	}
-}
-
-func TestOAuthCallbackPropagatesProviderError(t *testing.T) {
-	google := &fakeGoogleAuthenticator{}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	handler := NewOAuthHandler(google, nil, "http://frontend.test", "development", logger)
-	handler.metrics = metrics.New()
-
-	encodedState := encodeOAuthState("abc", "")
-	req := httptest.NewRequest(http.MethodGet, "/api/auth/google/callback?state="+url.QueryEscape(encodedState)+"&error=access_denied&error_description=Denied", nil)
-	addRequestCookie(req, oauthStateCookieName, "abc")
-	rec := httptest.NewRecorder()
-
-	handler.CallbackGoogle(rec, req)
-	assertOAuthFailureMetric(t, handler.metrics, "provider_denied")
-
-	location := rec.Header().Get("Location")
-	if !strings.Contains(location, "/login?error=access_denied") || !strings.Contains(location, "message=Denied") {
-		t.Fatalf("expected provider error redirect, got %q", location)
-	}
-}
-
-func TestOAuthCallbackRequiresCode(t *testing.T) {
-	google := &fakeGoogleAuthenticator{}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	handler := NewOAuthHandler(google, nil, "http://frontend.test", "development", logger)
-	handler.metrics = metrics.New()
-
-	encodedState := encodeOAuthState("abc", "")
-	req := httptest.NewRequest(http.MethodGet, "/api/auth/google/callback?state="+url.QueryEscape(encodedState), nil)
-	addRequestCookie(req, oauthStateCookieName, "abc")
-	rec := httptest.NewRecorder()
-
-	handler.CallbackGoogle(rec, req)
-	assertOAuthFailureMetric(t, handler.metrics, "state")
-
-	if !strings.Contains(rec.Header().Get("Location"), "/login?error=invalid_request") {
-		t.Fatalf("expected invalid_request redirect, got %q", rec.Header().Get("Location"))
-	}
-}
-
-func TestOAuthCallbackHandlesExchangeError(t *testing.T) {
-	google := &fakeGoogleAuthenticator{exchangeErr: errors.New("boom")}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	handler := NewOAuthHandler(google, nil, "http://frontend.test", "development", logger)
-	handler.metrics = metrics.New()
-
-	encodedState := encodeOAuthState("abc", "")
-	req := httptest.NewRequest(http.MethodGet, "/api/auth/google/callback?state="+url.QueryEscape(encodedState)+"&code=123", nil)
-	addRequestCookie(req, oauthStateCookieName, "abc")
-	rec := httptest.NewRecorder()
-
-	handler.CallbackGoogle(rec, req)
-	assertOAuthFailureMetric(t, handler.metrics, "exchange")
-
-	if !strings.Contains(rec.Header().Get("Location"), "/login?error=exchange_error") {
-		t.Fatalf("expected exchange_error redirect, got %q", rec.Header().Get("Location"))
-	}
-}
-
-func TestOAuthCallbackRequiresVerifiedEmail(t *testing.T) {
-	google := &fakeGoogleAuthenticator{
-		exchangeClaims: &auth.GoogleClaims{Email: "user@example.com", EmailVerified: false},
-		allowEmail:     true,
-	}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	handler := NewOAuthHandler(google, nil, "http://frontend.test", "development", logger)
-	handler.metrics = metrics.New()
-
-	encodedState := encodeOAuthState("abc", "")
-	req := httptest.NewRequest(http.MethodGet, "/api/auth/google/callback?state="+url.QueryEscape(encodedState)+"&code=123", nil)
-	addRequestCookie(req, oauthStateCookieName, "abc")
-	rec := httptest.NewRecorder()
-
-	handler.CallbackGoogle(rec, req)
-	assertOAuthFailureMetric(t, handler.metrics, "not_allowed")
-
-	if !strings.Contains(rec.Header().Get("Location"), "/login?error=email_not_verified") {
-		t.Fatalf("expected email_not_verified redirect, got %q", rec.Header().Get("Location"))
-	}
-}
-
-func TestOAuthCallbackRejectsUnauthorizedEmail(t *testing.T) {
-	google := &fakeGoogleAuthenticator{
-		exchangeClaims: &auth.GoogleClaims{Email: "user@example.com", EmailVerified: true},
-		allowEmail:     false,
-	}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	handler := NewOAuthHandler(google, nil, "http://frontend.test", "development", logger)
-	handler.metrics = metrics.New()
-
-	encodedState := encodeOAuthState("abc", "")
-	req := httptest.NewRequest(http.MethodGet, "/api/auth/google/callback?state="+url.QueryEscape(encodedState)+"&code=123", nil)
-	addRequestCookie(req, oauthStateCookieName, "abc")
-	rec := httptest.NewRecorder()
-
-	handler.CallbackGoogle(rec, req)
-	assertOAuthFailureMetric(t, handler.metrics, "not_allowed")
-
-	if !strings.Contains(rec.Header().Get("Location"), "/login?error=access_denied") {
-		t.Fatalf("expected access_denied redirect, got %q", rec.Header().Get("Location"))
-	}
-}
-
-func TestOAuthCallbackHandlesUserCreationError(t *testing.T) {
-	google := &fakeGoogleAuthenticator{
-		exchangeClaims: &auth.GoogleClaims{Email: "user@example.com", EmailVerified: true, Sub: "sub"},
-		allowEmail:     true,
-	}
-	repo := &authRepoStub{
-		findUserByOAuth: func(ctx context.Context, provider, providerID string) (*auth.User, error) {
-			return nil, errors.New("db down")
+	for _, tt := range []oauthCallbackCase{
+		{
+			name: "missing state cookie", state: state, query: "code=123",
+			wantError: "invalid_request", wantMetric: "state",
 		},
-	}
-	authService := auth.NewService(repo, time.Hour, nil)
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	handler := NewOAuthHandler(google, authService, "http://frontend.test", "development", logger)
-	handler.metrics = metrics.New()
-
-	encodedState := encodeOAuthState("abc", "")
-	req := httptest.NewRequest(http.MethodGet, "/api/auth/google/callback?state="+url.QueryEscape(encodedState)+"&code=123", nil)
-	addRequestCookie(req, oauthStateCookieName, "abc")
-	rec := httptest.NewRecorder()
-
-	handler.CallbackGoogle(rec, req)
-	assertOAuthFailureMetric(t, handler.metrics, "internal")
-
-	if !strings.Contains(rec.Header().Get("Location"), "/login?error=internal_error") {
-		t.Fatalf("expected internal_error redirect, got %q", rec.Header().Get("Location"))
+		{
+			name: "invalid base64", state: "%%%", cookie: "abc", query: "code=123",
+			wantError: "invalid_request", wantMetric: "state",
+		},
+		{
+			name: "invalid JSON", state: base64.RawURLEncoding.EncodeToString([]byte("not JSON")), cookie: "abc", query: "code=123",
+			wantError: "invalid_request", wantMetric: "state",
+		},
+		{
+			name: "state mismatch", state: state, cookie: "other", query: "code=123",
+			wantError: "invalid_request", wantMetric: "state",
+		},
+		{
+			name: "provider denied", state: state, cookie: "abc", query: "error=access_denied&error_description=Denied",
+			wantError: "access_denied", wantMessage: "Denied", wantMetric: "provider_denied",
+		},
+		{
+			name: "missing code", state: state, cookie: "abc",
+			wantError: "invalid_request", wantMetric: "state",
+		},
+		{
+			name: "exchange failed", state: state, cookie: "abc", query: "code=123",
+			google:    fakeGoogleAuthenticator{exchangeErr: errors.New("exchange failed")},
+			wantError: "exchange_error", wantMetric: "exchange",
+		},
+		{
+			name: "unverified email", state: state, cookie: "abc", query: "code=123",
+			google:    fakeGoogleAuthenticator{exchangeClaims: &auth.GoogleClaims{Email: verified.Email}, allowEmail: true},
+			wantError: "email_not_verified", wantMetric: "not_allowed",
+		},
+		{
+			name: "unauthorized email", state: state, cookie: "abc", query: "code=123",
+			google:    fakeGoogleAuthenticator{exchangeClaims: verified},
+			wantError: "access_denied", wantMetric: "not_allowed",
+		},
+		{
+			name: "user lookup failed", state: state, cookie: "abc", query: "code=123",
+			google: allowed, repo: authRepoStub{findUserErr: errors.New("db down")},
+			wantError: "internal_error", wantMetric: "internal",
+		},
+		{
+			name: "session creation failed", state: state, cookie: "abc", query: "code=123",
+			google: allowed, repo: authRepoStub{createSessionErr: errors.New("session fail")},
+			wantError: "internal_error", wantMetric: "internal",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := tt.run(t)
+			location, err := url.Parse(rec.Header().Get("Location"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if location.Scheme != "http" || location.Host != "frontend.test" || location.Path != "/login" || location.Query().Get("error") != tt.wantError {
+				t.Fatalf("redirect = %q, want frontend login with error %q", location, tt.wantError)
+			}
+			if tt.wantMessage != "" && location.Query().Get("message") != tt.wantMessage {
+				t.Fatalf("redirect = %q, want message %q", location, tt.wantMessage)
+			}
+		})
 	}
 }
 
-func TestOAuthCallbackHandlesSessionCreationError(t *testing.T) {
-	google := &fakeGoogleAuthenticator{
-		exchangeClaims: &auth.GoogleClaims{Email: "user@example.com", EmailVerified: true, Sub: "sub"},
-		allowEmail:     true,
-	}
-	repo := &authRepoStub{
-		createUser: func(ctx context.Context, user auth.User) (auth.User, error) {
-			return user, nil
-		},
-		createSession: func(ctx context.Context, session auth.Session, tokenHash string) error {
-			return errors.New("session fail")
-		},
-	}
-	authService := auth.NewService(repo, time.Hour, nil)
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	handler := NewOAuthHandler(google, authService, "http://frontend.test", "development", logger)
-	handler.metrics = metrics.New()
-
-	encodedState := encodeOAuthState("abc", "")
-	req := httptest.NewRequest(http.MethodGet, "/api/auth/google/callback?state="+url.QueryEscape(encodedState)+"&code=123", nil)
-	addRequestCookie(req, oauthStateCookieName, "abc")
-	rec := httptest.NewRecorder()
-
-	handler.CallbackGoogle(rec, req)
-	assertOAuthFailureMetric(t, handler.metrics, "internal")
-
-	if !strings.Contains(rec.Header().Get("Location"), "/login?error=internal_error") {
-		t.Fatalf("expected internal_error redirect, got %q", rec.Header().Get("Location"))
-	}
-}
-
-func TestOAuthCallbackSuccessRedirectsToFrontend(t *testing.T) {
-	google := &fakeGoogleAuthenticator{
+func TestOAuthCallbackSuccess(t *testing.T) {
+	google := fakeGoogleAuthenticator{
 		exchangeClaims: &auth.GoogleClaims{Email: "user@example.com", EmailVerified: true, Sub: "sub", Name: "User"},
 		allowEmail:     true,
 	}
-	repo := &authRepoStub{
-		createUser: func(ctx context.Context, user auth.User) (auth.User, error) {
-			return user, nil
-		},
-	}
-	authService := auth.NewService(repo, time.Hour, nil)
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	handler := NewOAuthHandler(google, authService, "http://frontend.test", "development", logger)
-	handler.metrics = metrics.New()
-
-	state := "state123"
-	encodedState := encodeOAuthState(state, "/items")
-	req := httptest.NewRequest(http.MethodGet, "/api/auth/google/callback?state="+url.QueryEscape(encodedState)+"&code=123", nil)
-	addRequestCookie(req, oauthStateCookieName, state)
-	rec := httptest.NewRecorder()
-
-	handler.CallbackGoogle(rec, req)
-	assertOAuthFailureMetric(t, handler.metrics, "")
-
-	if rec.Code != http.StatusTemporaryRedirect {
-		t.Fatalf("expected status 307, got %d", rec.Code)
-	}
-	location := rec.Header().Get("Location")
-	if location != "http://frontend.test/items" {
-		t.Fatalf("expected redirect to frontend, got %q", location)
-	}
-
-	var sessionCookie *http.Cookie
-	for _, c := range rec.Result().Cookies() {
-		if c.Name == sessionCookieName {
-			sessionCookie = c
-			break
-		}
-	}
-	if sessionCookie == nil || sessionCookie.Value == "" {
-		t.Fatal("expected session cookie to be set")
-	}
-}
-
-func TestOAuthCallbackSanitizesRedirectTo(t *testing.T) {
-	google := &fakeGoogleAuthenticator{
-		exchangeClaims: &auth.GoogleClaims{Email: "user@example.com", EmailVerified: true, Sub: "sub", Name: "User"},
-		allowEmail:     true,
-	}
-	repo := &authRepoStub{
-		createUser: func(ctx context.Context, user auth.User) (auth.User, error) {
-			return user, nil
-		},
-	}
-	authService := auth.NewService(repo, time.Hour, nil)
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	handler := NewOAuthHandler(google, authService, "http://frontend.test", "development", logger)
-	handler.metrics = metrics.New()
-
-	state := "state123"
-	// The evil redirect URL should be rejected by isValidRedirectPath
-	encodedState := encodeOAuthState(state, "https://evil.test")
-	req := httptest.NewRequest(http.MethodGet, "/api/auth/google/callback?state="+url.QueryEscape(encodedState)+"&code=123", nil)
-	addRequestCookie(req, oauthStateCookieName, state)
-	rec := httptest.NewRecorder()
-
-	handler.CallbackGoogle(rec, req)
-	assertOAuthFailureMetric(t, handler.metrics, "")
-
-	location := rec.Header().Get("Location")
-	if location != "http://frontend.test/" {
-		t.Fatalf("expected redirect to root, got %q", location)
+	for _, tt := range []struct {
+		name, redirectTo, want string
+	}{
+		{"frontend path", "/items", "http://frontend.test/items"},
+		{"external URL sanitized", "https://evil.test", "http://frontend.test/"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			state := encodeOAuthState("abc", tt.redirectTo)
+			callback := oauthCallbackCase{google: google, state: state, cookie: "abc", query: "code=123"}
+			rec := callback.run(t)
+			if got := rec.Header().Get("Location"); got != tt.want {
+				t.Fatalf("redirect = %q, want %q", got, tt.want)
+			}
+			for _, c := range rec.Result().Cookies() {
+				if c.Name == sessionCookieName && c.Value != "" {
+					return
+				}
+			}
+			t.Fatal("expected session cookie to be set")
+		})
 	}
 }
 
@@ -445,22 +289,5 @@ func assertOAuthFailureMetric(t *testing.T, m *metrics.Metrics, reason string) {
 	want := `anthology_oauth_failures_total{provider="google",reason="` + reason + `"} 1`
 	if len(samples) != 1 || samples[0] != want {
 		t.Fatalf("OAuth failure samples = %v, want exactly %q", samples, want)
-	}
-}
-
-func TestOAuthCallbackMalformedStateMetrics(t *testing.T) {
-	for _, state := range []string{"%%%", base64.RawURLEncoding.EncodeToString([]byte("not JSON"))} {
-		t.Run(state, func(t *testing.T) {
-			handler := NewOAuthHandler(&fakeGoogleAuthenticator{}, nil, "http://frontend.test", "development", slog.New(slog.NewTextHandler(io.Discard, nil)))
-			handler.metrics = metrics.New()
-			req := httptest.NewRequest(http.MethodGet, "/api/auth/google/callback?state="+url.QueryEscape(state)+"&code=private-code", nil)
-			addRequestCookie(req, oauthStateCookieName, "expected")
-			rec := httptest.NewRecorder()
-			handler.CallbackGoogle(rec, req)
-			assertOAuthFailureMetric(t, handler.metrics, "state")
-			if rec.Code != http.StatusTemporaryRedirect || !strings.Contains(rec.Header().Get("Location"), "/login?error=invalid_request") {
-				t.Fatalf("unexpected state failure response: %d %s", rec.Code, rec.Header().Get("Location"))
-			}
-		})
 	}
 }

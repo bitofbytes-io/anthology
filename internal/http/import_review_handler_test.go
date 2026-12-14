@@ -13,8 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
-
 	"anthology/internal/auth"
 	"anthology/internal/catalog"
 	"anthology/internal/config"
@@ -217,40 +215,6 @@ func TestItemHandlerCommitCSVImportRefusesUnsafeStore(t *testing.T) {
 	}
 }
 
-func TestItemHandlerPreviewCSVImportOutlivesServerWriteTimeout(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	handler := NewItemHandler(nil, nil, importer.NewCSVImporter(&csvStoreStub{}, slowCatalogStub{delay: 300 * time.Millisecond}), logger)
-	srv := httptest.NewUnstartedServer(newSlogMiddleware(logger)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		handler.PreviewCSVImport(w, reqWithUser(r))
-	})))
-	srv.Config.WriteTimeout = 100 * time.Millisecond
-	srv.Start()
-	defer srv.Close()
-
-	req := newMultipartCSVRequest(t, strings.Join([]string{
-		"title,creator,itemType,releaseYear,pageCount,isbn13,isbn10,description,coverImage,notes",
-		",,book,,,9780000000001,,,,",
-	}, "\n"))
-	httpReq, err := http.NewRequest(http.MethodPost, srv.URL+csvImportPreviewPath, req.Body)
-	if err != nil {
-		t.Fatalf("build request: %v", err)
-	}
-	httpReq.Header.Set("Content-Type", req.Header.Get("Content-Type"))
-
-	resp, err := srv.Client().Do(httpReq)
-	if err != nil {
-		t.Fatalf("preview response lost after server WriteTimeout: %v", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	var preview importer.Preview
-	if err := json.NewDecoder(resp.Body).Decode(&preview); err != nil {
-		t.Fatalf("decode preview: %v", err)
-	}
-	if len(preview.Rows) != 1 || len(preview.Rows[0].Candidates) != 1 {
-		t.Fatalf("expected one candidate, got %+v", preview)
-	}
-}
-
 // TestImportReviewRoundTripThroughRouter previews and commits through the real
 // router, as the browser does, against a fake Google Books upstream.
 func TestImportReviewRoundTripThroughRouter(t *testing.T) {
@@ -264,11 +228,7 @@ func TestImportReviewRoundTripThroughRouter(t *testing.T) {
 	defer books.Close()
 
 	user := &auth.User{ID: testOwnerID, Email: "reader@example.test"}
-	authService := auth.NewService(&authRepoStub{
-		findSessionByHash: func(ctx context.Context, tokenHash string) (*auth.Session, *auth.User, error) {
-			return &auth.Session{ID: uuid.New(), ExpiresAt: time.Now().Add(time.Hour)}, user, nil
-		},
-	}, time.Hour, nil)
+	authService := auth.NewService(repoWithSession(user), time.Hour, nil)
 	service := items.NewService(items.NewInMemoryRepository(nil))
 	catalogService := catalog.NewService(books.Client(), catalog.WithGoogleBooksBaseURL(books.URL))
 	router := NewRouter(

@@ -2,8 +2,6 @@ package http
 
 import (
 	"bytes"
-	"context"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -16,202 +14,94 @@ import (
 	"github.com/google/uuid"
 )
 
-func TestAuthMiddlewareRejectsMissingCookie(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	authService := auth.NewService(&authRepoStub{}, time.Hour, nil)
-	next := newAuthMiddleware(authService, logger)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-
-	req := httptest.NewRequest(http.MethodGet, "/api/items", nil)
-	rec := httptest.NewRecorder()
-
-	next.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("expected status 401, got %d", rec.Code)
+func TestAuthMiddleware(t *testing.T) {
+	user := &auth.User{ID: uuid.New(), Email: "user@example.com"}
+	for _, tt := range []struct {
+		name, cookie string
+		repo         *authRepoStub
+		wantStatus   int
+	}{
+		{"missing cookie", "", repoWithSession(user), http.StatusUnauthorized},
+		{"invalid session", "token", &authRepoStub{}, http.StatusUnauthorized},
+		{"valid session", "token", repoWithSession(user), http.StatusNoContent},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			service := auth.NewService(tt.repo, time.Hour, nil)
+			next := newAuthMiddleware(service, newTestLogger())(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if got := UserFromContext(r.Context()); got == nil || got.Email != user.Email {
+					t.Fatalf("expected user %q in context, got %+v", user.Email, got)
+				}
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			req := httptest.NewRequest(http.MethodGet, "/api/items", nil)
+			if tt.cookie != "" {
+				addRequestCookie(req, sessionCookieName, tt.cookie)
+			}
+			rec := httptest.NewRecorder()
+			next.ServeHTTP(rec, req)
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+		})
 	}
 }
 
-func TestAuthMiddlewareInjectsUser(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	expectedUser := &auth.User{ID: uuid.New(), Email: "user@example.com"}
-	repo := &authRepoStub{
-		findSessionByHash: func(ctx context.Context, tokenHash string) (*auth.Session, *auth.User, error) {
-			return &auth.Session{ID: uuid.New(), ExpiresAt: time.Now().Add(time.Minute)}, expectedUser, nil
+func TestSameOriginMiddleware(t *testing.T) {
+	const site = "http://anthology.example.test"
+	const secureSite = "https://anthology.example.test"
+	const frontend = "http://localhost:4200"
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	for _, tt := range []struct {
+		name, method, target string
+		allowed              []string
+		headers              http.Header
+		want                 int
+	}{
+		{
+			name: "safe method without origin", method: http.MethodGet, target: site + "/api/items",
+			want: http.StatusNoContent,
 		},
-	}
-	authService := auth.NewService(repo, time.Hour, nil)
-
-	next := newAuthMiddleware(authService, logger)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		user := UserFromContext(r.Context())
-		if user == nil || user.Email != expectedUser.Email {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-	}))
-
-	req := httptest.NewRequest(http.MethodGet, "/api/items", nil)
-	addRequestCookie(req, sessionCookieName, "token")
-	rec := httptest.NewRecorder()
-
-	next.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected status 200, got %d", rec.Code)
-	}
-}
-
-func TestAuthMiddlewareRejectsInvalidSession(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	repo := &authRepoStub{
-		findSessionByHash: func(ctx context.Context, tokenHash string) (*auth.Session, *auth.User, error) {
-			return nil, nil, nil
+		{
+			name: "unsafe method without origin", method: http.MethodPost, target: site + "/api/items",
+			want: http.StatusForbidden,
 		},
-	}
-	authService := auth.NewService(repo, time.Hour, nil)
-	next := newAuthMiddleware(authService, logger)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-
-	req := httptest.NewRequest(http.MethodGet, "/api/items", nil)
-	addRequestCookie(req, sessionCookieName, "token")
-	rec := httptest.NewRecorder()
-
-	next.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("expected status 401, got %d", rec.Code)
-	}
-}
-
-func TestSameOriginMiddlewareAllowsSafeMethodsWithoutOrigin(t *testing.T) {
-	next := newSameOriginMiddleware(nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	}))
-
-	req := httptest.NewRequest(http.MethodGet, "http://api.example.test/api/items", nil)
-	rec := httptest.NewRecorder()
-
-	next.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("expected status 204, got %d", rec.Code)
-	}
-}
-
-func TestSameOriginMiddlewareRejectsUnsafeMethodWithoutOrigin(t *testing.T) {
-	next := newSameOriginMiddleware(nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	}))
-
-	req := httptest.NewRequest(http.MethodPost, "http://api.example.test/api/items", nil)
-	rec := httptest.NewRecorder()
-
-	next.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("expected status 403, got %d", rec.Code)
-	}
-}
-
-func TestSameOriginMiddlewareAllowsConfiguredFrontendOrigin(t *testing.T) {
-	next := newSameOriginMiddleware([]string{"http://localhost:4200"})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	}))
-
-	req := httptest.NewRequest(http.MethodPost, "http://localhost:8080/api/items", nil)
-	req.Header.Set("Origin", "http://localhost:4200")
-	rec := httptest.NewRecorder()
-
-	next.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("expected status 204, got %d", rec.Code)
-	}
-}
-
-func TestSameOriginMiddlewareAllowsForwardedHTTPSOrigin(t *testing.T) {
-	next := newSameOriginMiddleware(nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	}))
-
-	req := httptest.NewRequest(http.MethodDelete, "http://anthology.example.test/api/session", nil)
-	req.Host = "anthology.example.test"
-	req.Header.Set("X-Forwarded-Proto", "https")
-	req.Header.Set("Origin", "https://anthology.example.test")
-	rec := httptest.NewRecorder()
-
-	next.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("expected status 204, got %d", rec.Code)
-	}
-}
-
-func TestSameOriginMiddlewareAllowsRefererFallback(t *testing.T) {
-	next := newSameOriginMiddleware(nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	}))
-
-	req := httptest.NewRequest(http.MethodPost, "https://anthology.example.test/api/items", nil)
-	req.Header.Set("Referer", "https://anthology.example.test/items/new")
-	rec := httptest.NewRecorder()
-
-	next.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("expected status 204, got %d", rec.Code)
-	}
-}
-
-func TestSameOriginMiddlewareRejectsCrossSiteReferer(t *testing.T) {
-	next := newSameOriginMiddleware(nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	}))
-
-	req := httptest.NewRequest(http.MethodPost, "https://anthology.example.test/api/items", nil)
-	req.Header.Set("Referer", "https://evil.example.test/attack")
-	rec := httptest.NewRecorder()
-
-	next.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("expected status 403, got %d", rec.Code)
-	}
-}
-
-func TestSameOriginMiddlewareIgnoresInvalidForwardedProto(t *testing.T) {
-	next := newSameOriginMiddleware(nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	}))
-
-	req := httptest.NewRequest(http.MethodPost, "http://anthology.example.test/api/items", nil)
-	req.Header.Set("X-Forwarded-Proto", "gopher")
-	req.Header.Set("Origin", "http://anthology.example.test")
-	rec := httptest.NewRecorder()
-
-	next.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("expected status 204, got %d", rec.Code)
-	}
-}
-
-func TestSameOriginMiddlewareRejectsCrossSiteOrigin(t *testing.T) {
-	next := newSameOriginMiddleware([]string{"http://localhost:4200"})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	}))
-
-	req := httptest.NewRequest(http.MethodPost, "http://localhost:8080/api/items", nil)
-	req.Header.Set("Origin", "https://evil.example.test")
-	rec := httptest.NewRecorder()
-
-	next.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("expected status 403, got %d", rec.Code)
+		{
+			name: "configured frontend", method: http.MethodPost, target: "http://localhost:8080/api/items",
+			allowed: []string{frontend}, headers: http.Header{"Origin": {frontend}}, want: http.StatusNoContent,
+		},
+		{
+			name: "forwarded HTTPS", method: http.MethodDelete, target: site + "/api/session",
+			headers: http.Header{"X-Forwarded-Proto": {"https"}, "Origin": {secureSite}}, want: http.StatusNoContent,
+		},
+		{
+			name: "referer fallback", method: http.MethodPost, target: secureSite + "/api/items",
+			headers: http.Header{"Referer": {secureSite + "/items/new"}}, want: http.StatusNoContent,
+		},
+		{
+			name: "cross-site referer", method: http.MethodPost, target: secureSite + "/api/items",
+			headers: http.Header{"Referer": {"https://evil.example.test/attack"}}, want: http.StatusForbidden,
+		},
+		{
+			name: "invalid forwarded proto ignored", method: http.MethodPost, target: site + "/api/items",
+			headers: http.Header{"X-Forwarded-Proto": {"gopher"}, "Origin": {site}}, want: http.StatusNoContent,
+		},
+		{
+			name: "cross-site origin", method: http.MethodPost, target: "http://localhost:8080/api/items",
+			allowed: []string{frontend}, headers: http.Header{"Origin": {"https://evil.example.test"}}, want: http.StatusForbidden,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(tt.method, tt.target, nil)
+			req.Header = tt.headers
+			rec := httptest.NewRecorder()
+			newSameOriginMiddleware(tt.allowed)(next).ServeHTTP(rec, req)
+			if rec.Code != tt.want {
+				t.Fatalf("status = %d, want %d", rec.Code, tt.want)
+			}
+		})
 	}
 }
 
