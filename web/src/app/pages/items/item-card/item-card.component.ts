@@ -42,6 +42,9 @@ export class ItemCardComponent {
     }
 
     handleCardKeydown(event: KeyboardEvent): void {
+        if (event.target !== event.currentTarget) {
+            return;
+        }
         if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault();
             this.cardClicked.emit(this.item);

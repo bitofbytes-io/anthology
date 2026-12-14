@@ -35,8 +35,8 @@ describe(ItemsSeriesViewComponent.name, () => {
         expect(spy).toHaveBeenCalledWith('Harry Potter');
     });
 
-    it('emits itemSelected when a volume card is activated from the keyboard', () => {
-        const item = { id: 'hp-1', title: 'Philosopher’s Stone' } as Item;
+    it('selects the volume on Enter only when the card itself is activated', () => {
+        const item = { id: 'hp-1', title: 'Book One', seriesName: 'Harry Potter' } as Item;
         const fixture = TestBed.createComponent(ItemsSeriesViewComponent);
         const component = fixture.componentInstance;
         component.seriesData = signal<SeriesSummary[]>([
@@ -48,8 +48,11 @@ describe(ItemsSeriesViewComponent.name, () => {
         component.itemSelected.subscribe(spy);
 
         const card = fixture.nativeElement.querySelector('.item-card') as HTMLElement;
-        card.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+        const button = card.querySelector('.series-button') as HTMLButtonElement;
+        button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        expect(spy).not.toHaveBeenCalled();
 
+        card.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
         expect(spy).toHaveBeenCalledWith(item);
     });
 
