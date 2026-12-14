@@ -67,7 +67,10 @@
                     <h2>Owned Volumes</h2>
                     <div class="items-grid">
                         @for (item of s.items; track trackById($index, item)) {
-                            <app-item-card [item]="item" (click)="editItem(item)"></app-item-card>
+                            <app-item-card
+                                [item]="item"
+                                (cardClicked)="editItem($event)"
+                            ></app-item-card>
                         }
                     </div>
                 </section>
