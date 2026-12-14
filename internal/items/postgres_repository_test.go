@@ -159,10 +159,25 @@ func TestPostgresRepositoryUpdateKeepsConcurrentEdits(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
+	// Give each update a single connection so its backend PID is known
+	// while the original pool observes the lock wait.
+	newUpdater := func() (*PostgresRepository, int) {
+		t.Helper()
+		pool := testdb.Open(t)
+		pool.SetMaxOpenConns(1)
+		var pid int
+		if err := pool.GetContext(ctx, &pid, `SELECT pg_backend_pid()`); err != nil {
+			t.Fatal(err)
+		}
+		return NewPostgresRepository(pool), pid
+	}
+	firstRepo, firstPID := newUpdater()
+	secondRepo, secondPID := newUpdater()
+
 	locked, release := make(chan struct{}), make(chan struct{})
 	first := make(chan error, 1)
 	go func() {
-		_, err := repo.Update(ctx, item.ID, owner, func(item *Item) error {
+		_, err := firstRepo.Update(ctx, item.ID, owner, func(item *Item) error {
 			close(locked)
 			<-release
 			item.Title = "Retitled"
@@ -178,7 +193,7 @@ func TestPostgresRepositoryUpdateKeepsConcurrentEdits(t *testing.T) {
 
 	second := make(chan error, 1)
 	go func() {
-		_, err := repo.Update(ctx, item.ID, owner, func(item *Item) error {
+		_, err := secondRepo.Update(ctx, item.ID, owner, func(item *Item) error {
 			item.Notes = "Annotated"
 			return nil
 		})
@@ -186,8 +201,7 @@ func TestPostgresRepositoryUpdateKeepsConcurrentEdits(t *testing.T) {
 	}()
 	// Release the first update only once PostgreSQL shows the second one
 	// waiting on the row lock; otherwise it could read after the first commit
-	// and pass without any locking. The query text is matched loosely because
-	// pg_stat_activity truncates it before the FOR UPDATE clause.
+	// and pass without any locking.
 	deadline := time.After(10 * time.Second)
 	for waiting := false; !waiting; {
 		select {
@@ -201,8 +215,8 @@ func TestPostgresRepositoryUpdateKeepsConcurrentEdits(t *testing.T) {
 		}
 		if err := db.GetContext(ctx, &waiting, `SELECT EXISTS (
 SELECT 1 FROM pg_stat_activity
-WHERE datname = current_database() AND wait_event_type = 'Lock'
-  AND wait_event IN ('transactionid', 'tuple') AND query LIKE '%FROM items i%')`); err != nil {
+WHERE pid = $2 AND $1 = ANY(pg_blocking_pids(pid))
+  AND wait_event_type = 'Lock' AND wait_event IN ('transactionid', 'tuple'))`, firstPID, secondPID); err != nil {
 			close(release)
 			t.Fatalf("check lock wait: %v", err)
 		}
