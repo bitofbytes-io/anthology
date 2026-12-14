@@ -1,14 +1,13 @@
 <article
     class="item-card"
     tabindex="0"
-    (click)="onCardClick()"
+    (click)="cardClicked.emit(item)"
     (keydown)="handleCardKeydown($event)"
 >
     <div class="card-cover" [class.card-cover--empty]="!item.coverImage">
         @if (item.coverImage) {
             <img [src]="item.coverImage | thumbnail" [alt]="item.title + ' cover'" loading="lazy" />
-        }
-        @if (!item.coverImage) {
+        } @else {
             <div class="card-cover-placeholder">
                 <mat-icon aria-hidden="true">book</mat-icon>
                 <span>Tap to edit</span>
@@ -18,7 +17,7 @@
     <div class="card-body">
         <div class="card-title-row">
             <h4>{{ item.title }}</h4>
-            <span class="card-chip item-type-chip" [ngClass]="chipClassFor(item)">
+            <span class="card-chip item-type-chip" [ngClass]="chipClassFor(item.itemType)">
                 {{ labelFor(item) }}
             </span>
         </div>
@@ -35,7 +34,7 @@
                         type="button"
                         mat-icon-button
                         class="shelf-location-button shelf-location-button--card"
-                        (click)="onShelfLocationClick($event)"
+                        (click)="shelfLocationClicked.emit({ item, event: $event })"
                         [attr.aria-label]="
                             'View shelf slot ' +
                             (item.shelfPlacement.rowIndex + 1) +
@@ -53,7 +52,7 @@
                         type="button"
                         mat-icon-button
                         class="series-button series-button--card"
-                        (click)="onSeriesClick($event)"
+                        (click)="$event.stopPropagation(); seriesClicked.emit(item.seriesName)"
                         [attr.aria-label]="'View series: ' + item.seriesName"
                     >
                         <mat-icon aria-hidden="true">collections_bookmark</mat-icon>
@@ -64,7 +63,7 @@
         @if (readingStatusLabel(item); as statusLabel) {
             <p class="card-sub">
                 <span class="status-chip">{{ statusLabel }}</span>
-                @if (isRead(item) && item.readAt) {
+                @if (item.readingStatus === BookStatus.Read && item.readAt) {
                     • Read {{ item.readAt | date: 'mediumDate' }}
                 }
                 @if (readingProgress(item); as progress) {

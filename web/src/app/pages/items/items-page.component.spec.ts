@@ -1,5 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter, withDisabledInitialNavigation } from '@angular/router';
+import { Router } from '@angular/router';
 import { of, throwError } from 'rxjs';
 
 import { ItemsPageComponent } from './items-page.component';
@@ -7,110 +7,190 @@ import { ItemService } from '../../services/item.service';
 import { NotificationService } from '../../services/notification.service';
 import { LibraryActionsService } from '../../services/library-actions.service';
 import { SeriesService } from '../../services/series.service';
-import { BookStatusFilters, Item, ItemTypes, ShelfStatusFilters } from '../../models';
+import { BookStatus, Item, ItemTypes, ShelfStatusFilters } from '../../models';
 
-class IntersectionObserverStub {
-    constructor(_: IntersectionObserverCallback) {}
-
-    observe(): void {}
-
-    unobserve(): void {}
-
-    disconnect(): void {}
-
-    takeRecords(): IntersectionObserverEntry[] {
-        return [];
-    }
-}
+const book: Item = {
+    id: '1',
+    title: 'Anathem',
+    creator: 'Neal Stephenson',
+    itemType: ItemTypes.Book,
+    readingStatus: BookStatus.Reading,
+    currentPage: 50,
+    pageCount: 200,
+    seriesName: 'Test Series',
+    shelfPlacement: {
+        shelfId: 's1',
+        shelfName: 'Study',
+        slotId: 'slot1',
+        rowIndex: 0,
+        colIndex: 1,
+    },
+    notes: '',
+    createdAt: '2023-01-01T00:00:00Z',
+    updatedAt: '2023-06-15T00:00:00Z',
+};
 
 describe(ItemsPageComponent.name, () => {
     let fixture: ComponentFixture<ItemsPageComponent>;
-    let itemServiceSpy: {
-        list: ReturnType<typeof vi.fn>;
-        exportCsv: ReturnType<typeof vi.fn>;
-    };
-    let notificationSpy: {
-        info: ReturnType<typeof vi.fn>;
-        error: ReturnType<typeof vi.fn>;
-    };
-    let libraryActions: LibraryActionsService;
+    let page: HTMLElement;
+    const navigate = vi.fn();
+    const list = vi.fn();
+    const exportCsv = vi.fn();
+    const notification = { info: vi.fn(), error: vi.fn() };
 
-    beforeEach(async () => {
-        (window as any).IntersectionObserver = IntersectionObserverStub;
-
-        itemServiceSpy = {
-            list: vi.fn().mockName('ItemService.list'),
-            exportCsv: vi.fn().mockName('ItemService.exportCsv'),
-        };
-        itemServiceSpy.list.mockReturnValue(of([]));
-        itemServiceSpy.exportCsv.mockReturnValue(of(new Blob(['test'])));
-
-        notificationSpy = {
-            info: vi.fn().mockName('NotificationService.info'),
-            error: vi.fn().mockName('NotificationService.error'),
-        };
-
-        const seriesServiceStub = {
-            list: () => of({ series: [], standaloneItems: [] }),
-        };
-
-        await TestBed.configureTestingModule({
-            imports: [ItemsPageComponent],
+    beforeEach(() => {
+        vi.clearAllMocks();
+        vi.stubGlobal(
+            'IntersectionObserver',
+            class {
+                observe() {}
+                disconnect() {}
+            },
+        );
+        list.mockReturnValue(
+            of([
+                { ...book, id: '2', title: 'Babel', seriesName: '', coverImage: 'cover.jpg' },
+                book,
+            ]),
+        );
+        exportCsv.mockReturnValue(of(new Blob(['test'])));
+        TestBed.configureTestingModule({
             providers: [
-                { provide: ItemService, useValue: itemServiceSpy },
-                { provide: NotificationService, useValue: notificationSpy },
-                { provide: SeriesService, useValue: seriesServiceStub },
-                provideRouter([], withDisabledInitialNavigation()),
+                { provide: ItemService, useValue: { list, exportCsv } },
+                { provide: NotificationService, useValue: notification },
+                { provide: SeriesService, useValue: { list: () => of({ series: [] }) } },
+                { provide: Router, useValue: { navigate } },
             ],
-        }).compileComponents();
-
+        });
         fixture = TestBed.createComponent(ItemsPageComponent);
-        libraryActions = TestBed.inject(LibraryActionsService);
+        page = fixture.nativeElement;
         fixture.detectChanges();
     });
 
-    it('builds the alphabet rail from the shelf-filtered items', () => {
-        const component = fixture.componentInstance;
-        const item = (title: string) => ({ id: title, title }) as Item;
-        itemServiceSpy.list.mockReturnValue(of([item('Babel'), item('anathem'), item('1984')]));
-
-        component.setShelfStatusFilter(ShelfStatusFilters.On);
-        fixture.detectChanges();
-
-        expect(itemServiceSpy.list).toHaveBeenLastCalledWith({
-            shelfStatus: ShelfStatusFilters.On,
-        });
-        expect(component.histogram()).toEqual({ A: 1, B: 1, '#': 1 });
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
     });
 
-    it('exports with current filters when export is requested', () => {
-        const component = fixture.componentInstance;
-        const downloadSpy = vi.spyOn(component as any, 'downloadBlob');
+    it.each([
+        ['list', '.clickable-row'],
+        ['grid', '.item-card'],
+    ])(
+        'opens a %s item by click, Enter or Space, independently of its buttons',
+        (mode, selector) => {
+            const toggle = page.querySelector<HTMLButtonElement>(
+                `[aria-label="Switch to ${mode} view"]`,
+            )!;
+            toggle.click();
+            fixture.detectChanges();
+            expect(toggle.getAttribute('aria-pressed')).toBe('true');
+            expect(
+                Array.from(page.querySelectorAll('[data-letter]'), (el) =>
+                    el.getAttribute('data-letter'),
+                ),
+            ).toEqual(['A', 'B']);
+            const item = page.querySelector<HTMLElement>(selector)!;
+            expect(item.textContent).toContain('Anathem');
+            expect(item.textContent).toContain('Neal Stephenson');
+            expect(item.textContent).toContain('25% complete (50/200 pages)');
 
-        component.setTypeFilter(ItemTypes.Book);
-        component.setStatusFilter(BookStatusFilters.Reading);
-        component.setShelfStatusFilter(ShelfStatusFilters.On);
+            const shelf = item.querySelector<HTMLButtonElement>(
+                '[aria-label="View shelf slot 1/2 on Study"]',
+            )!;
+            const series = item.querySelector<HTMLButtonElement>(
+                '[aria-label="View series: Test Series"]',
+            )!;
+            shelf.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+            shelf.click();
+            series.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+            series.click();
+            expect(navigate.mock.calls).toEqual([
+                [['/shelves', 's1'], { queryParams: { slot: 'slot1' } }],
+                [['/series'], { queryParams: { name: 'Test Series' } }],
+            ]);
+
+            navigate.mockClear();
+            item.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+            expect(navigate).not.toHaveBeenCalled();
+            item.click();
+            expect(navigate).toHaveBeenCalledWith(['/items', '1', 'edit']);
+            for (const key of ['Enter', ' ']) {
+                navigate.mockClear();
+                item.dispatchEvent(new KeyboardEvent('keydown', { key }));
+                expect(navigate).toHaveBeenCalledWith(['/items', '1', 'edit']);
+            }
+        },
+    );
+
+    it('renders a cover or placeholder and only offers series navigation for a series', () => {
+        page.querySelector<HTMLButtonElement>('[aria-label="Switch to grid view"]')!.click();
         fixture.detectChanges();
+        const [first, second] = page.querySelectorAll('.item-card');
+        expect(first.querySelector('.card-cover-placeholder')).toBeTruthy();
+        expect(second.querySelector('img')?.alt).toBe('Babel cover');
+        expect(second.querySelector('.series-button')).toBeNull();
+    });
 
-        libraryActions.requestExport();
+    it('filters by type from a row without editing it', () => {
+        const chip = page.querySelector<HTMLButtonElement>('.item-type-chip')!;
+        chip.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        chip.click();
+        fixture.detectChanges();
+        expect(navigate).not.toHaveBeenCalled();
+        expect(list).toHaveBeenLastCalledWith({ itemType: ItemTypes.Book });
+        expect(chip.getAttribute('aria-pressed')).toBe('true');
+    });
 
-        expect(itemServiceSpy.exportCsv).toHaveBeenCalledWith({
+    function selectFilter(field: string, label: string) {
+        page.querySelector<HTMLElement>(`.${field}-select mat-select`)!.click();
+        fixture.detectChanges();
+        const options = Array.from(document.querySelectorAll<HTMLElement>('mat-option'));
+        options.find((option) => option.textContent.trim() === label)!.click();
+        fixture.detectChanges();
+    }
+
+    it('shows only the letters and counts of the shelf-filtered items', () => {
+        list.mockReturnValue(
+            of([book, { ...book, id: '2', title: 'arrival' }, { ...book, id: '3', title: '1984' }]),
+        );
+        selectFilter('shelf-status', 'On shelf');
+        expect(list).toHaveBeenLastCalledWith({ shelfStatus: ShelfStatusFilters.On });
+        expect(
+            Array.from(page.querySelectorAll('.rail-letter'), (el) =>
+                el.getAttribute('aria-label'),
+            ),
+        ).toEqual(['A, 2 items', '#, 1 items']);
+    });
+
+    it('clears and hides reading status when switching to games', () => {
+        selectFilter('status', 'Reading');
+        selectFilter('type', 'Game');
+        expect(page.querySelector('.status-select')).toBeNull();
+        expect(list).toHaveBeenLastCalledWith({ itemType: ItemTypes.Game });
+    });
+
+    it('exports with the selected filters', () => {
+        const download = vi
+            .spyOn(HTMLAnchorElement.prototype, 'click')
+            .mockImplementation(() => {});
+        selectFilter('type', 'Book');
+        selectFilter('status', 'Reading');
+        selectFilter('shelf-status', 'On shelf');
+        TestBed.inject(LibraryActionsService).requestExport();
+        expect(exportCsv).toHaveBeenCalledWith({
             itemType: ItemTypes.Book,
-            status: BookStatusFilters.Reading,
+            status: BookStatus.Reading,
             shelfStatus: ShelfStatusFilters.On,
         });
-        expect(downloadSpy).toHaveBeenCalled();
-        expect(notificationSpy.info).toHaveBeenCalledWith('Library exported successfully');
+        expect(download).toHaveBeenCalled();
+        expect(notification.info).toHaveBeenCalledWith('Library exported successfully');
     });
 
-    it('shows an error when export fails', () => {
-        itemServiceSpy.exportCsv.mockReturnValue(throwError(() => new Error('fail')));
-        const component = fixture.componentInstance;
-        const downloadSpy = vi.spyOn(component as any, 'downloadBlob');
-
-        libraryActions.requestExport();
-
-        expect(notificationSpy.error).toHaveBeenCalledWith('Failed to export library');
-        expect(downloadSpy).not.toHaveBeenCalled();
+    it('shows an error without downloading when export fails', () => {
+        exportCsv.mockReturnValue(throwError(() => new Error('fail')));
+        const download = vi.spyOn(HTMLAnchorElement.prototype, 'click');
+        TestBed.inject(LibraryActionsService).requestExport();
+        expect(notification.error).toHaveBeenCalledWith('Failed to export library');
+        expect(download).not.toHaveBeenCalled();
     });
 });

@@ -1,3 +1,5 @@
+@use 'series-status';
+
 .page {
     display: flex;
     flex-direction: column;
@@ -34,23 +36,6 @@
 
 .delete-button {
     color: var(--mat-sys-error);
-}
-
-mat-chip {
-    &.status-complete {
-        --mat-chip-label-text-color: var(--mat-sys-on-tertiary-container);
-        --mat-chip-elevated-container-color: var(--mat-sys-tertiary-container);
-    }
-
-    &.status-incomplete {
-        --mat-chip-label-text-color: var(--mat-sys-on-error-container);
-        --mat-chip-elevated-container-color: var(--mat-sys-error-container);
-    }
-
-    &.status-unknown {
-        --mat-chip-label-text-color: var(--mat-sys-on-surface-variant);
-        --mat-chip-elevated-container-color: var(--mat-sys-surface-variant);
-    }
 }
 
 .content {

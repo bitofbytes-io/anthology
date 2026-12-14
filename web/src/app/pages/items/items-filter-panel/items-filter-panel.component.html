@@ -2,7 +2,7 @@
     <div class="filters">
         <mat-form-field appearance="outline" class="type-select">
             <mat-label>Type</mat-label>
-            <mat-select [value]="typeFilter()" (valueChange)="onTypeChange($event)">
+            <mat-select [value]="typeFilter()" (valueChange)="typeFilterChange.emit($event)">
                 @for (option of typeOptions; track option.value) {
                     <mat-option [value]="option.value">
                         {{ option.label }}
@@ -14,7 +14,10 @@
         @if (showStatusFilter()) {
             <mat-form-field appearance="outline" class="status-select">
                 <mat-label>Reading status</mat-label>
-                <mat-select [value]="statusFilter()" (valueChange)="onStatusChange($event)">
+                <mat-select
+                    [value]="statusFilter()"
+                    (valueChange)="statusFilterChange.emit($event)"
+                >
                     @for (option of statusOptions; track option.value) {
                         <mat-option [value]="option.value">
                             {{ option.label }}
@@ -26,7 +29,10 @@
 
         <mat-form-field appearance="outline" class="shelf-status-select">
             <mat-label>Shelf status</mat-label>
-            <mat-select [value]="shelfStatusFilter()" (valueChange)="onShelfStatusChange($event)">
+            <mat-select
+                [value]="shelfStatusFilter()"
+                (valueChange)="shelfStatusFilterChange.emit($event)"
+            >
                 @for (option of shelfStatusOptions; track option.value) {
                     <mat-option [value]="option.value">
                         {{ option.label }}
@@ -39,30 +45,30 @@
             <button
                 mat-icon-button
                 type="button"
-                [class.active]="isTableView()"
-                (click)="onViewModeChange('table')"
+                [class.active]="viewMode() === 'table'"
+                (click)="viewModeChange.emit('table')"
                 aria-label="Switch to list view"
-                [attr.aria-pressed]="isTableView()"
+                [attr.aria-pressed]="viewMode() === 'table'"
             >
                 <mat-icon>list</mat-icon>
             </button>
             <button
                 mat-icon-button
                 type="button"
-                [class.active]="isGridView()"
-                (click)="onViewModeChange('grid')"
+                [class.active]="viewMode() === 'grid'"
+                (click)="viewModeChange.emit('grid')"
                 aria-label="Switch to grid view"
-                [attr.aria-pressed]="isGridView()"
+                [attr.aria-pressed]="viewMode() === 'grid'"
             >
                 <mat-icon>grid_view</mat-icon>
             </button>
             <button
                 mat-icon-button
                 type="button"
-                [class.active]="isSeriesView()"
-                (click)="onViewModeChange('series')"
+                [class.active]="viewMode() === 'series'"
+                (click)="viewModeChange.emit('series')"
                 aria-label="Switch to series view"
-                [attr.aria-pressed]="isSeriesView()"
+                [attr.aria-pressed]="viewMode() === 'series'"
             >
                 <mat-icon>collections_bookmark</mat-icon>
             </button>

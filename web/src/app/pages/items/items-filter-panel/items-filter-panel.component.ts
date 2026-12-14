@@ -38,32 +38,4 @@ export class ItemsFilterPanelComponent {
     @Output() statusFilterChange = new EventEmitter<BookStatusFilter>();
     @Output() shelfStatusFilterChange = new EventEmitter<ShelfStatusFilter>();
     @Output() viewModeChange = new EventEmitter<ViewMode>();
-
-    onTypeChange(value: ItemTypeFilter): void {
-        this.typeFilterChange.emit(value);
-    }
-
-    onStatusChange(value: BookStatusFilter): void {
-        this.statusFilterChange.emit(value);
-    }
-
-    onShelfStatusChange(value: ShelfStatusFilter): void {
-        this.shelfStatusFilterChange.emit(value);
-    }
-
-    onViewModeChange(mode: ViewMode): void {
-        this.viewModeChange.emit(mode);
-    }
-
-    isTableView(): boolean {
-        return this.viewMode() === 'table';
-    }
-
-    isGridView(): boolean {
-        return this.viewMode() === 'grid';
-    }
-
-    isSeriesView(): boolean {
-        return this.viewMode() === 'series';
-    }
 }

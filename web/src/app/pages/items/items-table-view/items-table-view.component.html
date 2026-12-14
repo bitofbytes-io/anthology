@@ -1,5 +1,5 @@
 <div class="table-wrapper">
-    @for (group of groupedItems(); track trackByLetter($index, group)) {
+    @for (group of groupedItems(); track group.letter) {
         <section class="letter-section" [attr.data-letter]="group.letter">
             <table
                 mat-table
@@ -28,7 +28,7 @@
                                     mat-icon-button
                                     type="button"
                                     class="shelf-location-button"
-                                    (click)="onShelfLocationRequested(item, $event)"
+                                    (click)="shelfLocationRequested.emit({ item, event: $event })"
                                     [attr.aria-label]="
                                         'View shelf slot ' +
                                         (item.shelfPlacement.rowIndex + 1) +
@@ -46,7 +46,10 @@
                                     mat-icon-button
                                     type="button"
                                     class="series-button"
-                                    (click)="onSeriesRequested(item, $event)"
+                                    (click)="
+                                        $event.stopPropagation();
+                                        seriesRequested.emit(item.seriesName)
+                                    "
                                     [attr.aria-label]="'View series: ' + item.seriesName"
                                 >
                                     <mat-icon aria-hidden="true">collections_bookmark</mat-icon>
@@ -81,7 +84,9 @@
                             type="button"
                             class="item-type-chip"
                             [ngClass]="chipClassFor(item.itemType)"
-                            (click)="onTypeFilterRequested(item.itemType, $event)"
+                            (click)="
+                                $event.stopPropagation(); typeFilterRequested.emit(item.itemType)
+                            "
                             [attr.aria-label]="'Filter by ' + labelFor(item)"
                             [attr.aria-pressed]="typeFilter() === item.itemType"
                         >
@@ -107,7 +112,7 @@
                     *matRowDef="let row; columns: displayedColumns"
                     class="clickable-row"
                     tabindex="0"
-                    (click)="onItemSelected(row)"
+                    (click)="itemSelected.emit(row)"
                     (keydown)="handleRowKeydown($event, row)"
                 ></tr>
             </table>

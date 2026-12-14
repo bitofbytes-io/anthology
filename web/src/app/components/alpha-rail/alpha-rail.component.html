@@ -1,15 +1,15 @@
 <nav class="alpha-rail" role="navigation" aria-label="Alphabetical index">
-    @for (letter of visibleLetters(); track letter; let i = $index) {
+    @for (entry of letters; track entry.letter; let i = $index) {
         <button
             type="button"
             class="rail-letter"
-            [class.rail-letter--active]="isActive(letter)"
-            (click)="selectLetter(letter)"
-            (keydown)="handleKeydown($event, visibleLetters(), i)"
-            [attr.aria-label]="letter + ', ' + getCount(letter) + ' items'"
-            [attr.aria-pressed]="isActive(letter)"
+            [class.rail-letter--active]="activeLetter === entry.letter"
+            (click)="letterSelected.emit(entry.letter)"
+            (keydown)="handleKeydown($event, i)"
+            [attr.aria-label]="entry.letter + ', ' + entry.count + ' items'"
+            [attr.aria-pressed]="activeLetter === entry.letter"
         >
-            {{ letter }}
+            {{ entry.letter }}
         </button>
     }
 </nav>

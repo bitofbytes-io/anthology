@@ -9,9 +9,9 @@
         [statusOptions]="statusOptions"
         [shelfStatusOptions]="shelfStatusOptions"
         (typeFilterChange)="setTypeFilter($event)"
-        (statusFilterChange)="setStatusFilter($event)"
-        (shelfStatusFilterChange)="setShelfStatusFilter($event)"
-        (viewModeChange)="setViewMode($event)"
+        (statusFilterChange)="statusFilter.set($event)"
+        (shelfStatusFilterChange)="shelfStatusFilter.set($event)"
+        (viewModeChange)="viewMode.set($event)"
     ></app-items-filter-panel>
 
     <div class="layout">
@@ -21,60 +21,58 @@
                     <mat-progress-bar mode="indeterminate"></mat-progress-bar>
                 }
 
-                @if (isSeriesView()) {
-                    @if (hasSeriesData()) {
-                        <app-items-series-view
-                            [seriesData]="seriesData"
-                            [expandedSeries]="expandedSeries"
-                            (seriesToggled)="toggleSeriesExpanded($event)"
-                            (itemSelected)="startEdit($event)"
-                            (addMissingVolume)="addMissingVolume($event)"
-                            (viewSeriesDetail)="viewSeriesDetail($event)"
-                        ></app-items-series-view>
-                    } @else {
-                        <app-items-empty-state
-                            [isUnfiltered]="isUnfiltered"
-                            [loading]="loading"
-                            (createRequested)="startCreate()"
-                        ></app-items-empty-state>
-                    }
-                } @else {
-                    @if (hasFilteredItems()) {
-                        @if (isGridView()) {
-                            <app-items-grid-view
-                                [groupedItems]="groupedItems"
-                                (itemSelected)="startEdit($event)"
-                                (shelfLocationRequested)="viewShelfPlacementFromChild($event)"
-                                (seriesRequested)="viewSeriesFromChild($event)"
-                            ></app-items-grid-view>
-                        } @else {
-                            <app-items-table-view
-                                [groupedItems]="groupedItems"
-                                [typeFilter]="typeFilter"
-                                [displayedColumns]="displayedColumns"
-                                (itemSelected)="startEdit($event)"
-                                (shelfLocationRequested)="viewShelfPlacementFromChild($event)"
-                                (typeFilterRequested)="filterByType($event)"
-                                (seriesRequested)="viewSeriesFromChild($event)"
-                            ></app-items-table-view>
+                @if (!hasResults()) {
+                    <app-items-empty-state
+                        [isUnfiltered]="isUnfiltered"
+                        [loading]="loading"
+                        (createRequested)="startCreate()"
+                    ></app-items-empty-state>
+                } @else if (isSeriesView()) {
+                    <app-items-series-view
+                        [seriesData]="seriesData"
+                        [expandedSeries]="expandedSeries"
+                        (seriesToggled)="toggleSeriesExpanded($event)"
+                        (itemSelected)="startEdit($event)"
+                        (addMissingVolume)="addMissingVolume($event)"
+                        (viewSeriesDetail)="viewSeriesDetail($event)"
+                    ></app-items-series-view>
+                } @else if (viewMode() === 'grid') {
+                    <div class="grouped-content" data-testid="item-card-grid">
+                        @for (group of groupedItems(); track group.letter) {
+                            <section class="letter-section" [attr.data-letter]="group.letter">
+                                <h4 class="letter-header">{{ group.letter }}</h4>
+                                <div class="card-grid">
+                                    @for (item of group.items; track item.id) {
+                                        <app-item-card
+                                            [item]="item"
+                                            (cardClicked)="startEdit($event)"
+                                            (shelfLocationClicked)="viewShelfPlacement($event)"
+                                            (seriesClicked)="viewSeriesDetail($event)"
+                                        ></app-item-card>
+                                    }
+                                </div>
+                            </section>
                         }
-                    } @else {
-                        <app-items-empty-state
-                            [isUnfiltered]="isUnfiltered"
-                            [loading]="loading"
-                            (createRequested)="startCreate()"
-                        ></app-items-empty-state>
-                    }
+                    </div>
+                } @else {
+                    <app-items-table-view
+                        [groupedItems]="groupedItems"
+                        [typeFilter]="typeFilter"
+                        (itemSelected)="startEdit($event)"
+                        (shelfLocationRequested)="viewShelfPlacement($event)"
+                        (typeFilterRequested)="setTypeFilter($event)"
+                        (seriesRequested)="viewSeriesDetail($event)"
+                    ></app-items-table-view>
                 }
             </mat-card>
         </section>
 
         <app-alpha-rail
-            [histogram]="histogram"
-            [activeLetter]="activeLetter"
+            [letters]="letterCounts()"
+            [activeLetter]="activeLetter()"
             [style.top.px]="alphaRailTop()"
             [style.--alpha-rail-max-height]="alphaRailMaxHeight()"
-            (letterSelected)="onLetterSelected($event)"
+            (letterSelected)="scrollToLetter($event)"
         ></app-alpha-rail>
     </div>
 </div>

@@ -5,13 +5,7 @@ import { MatIconModule } from '@angular/material/icon';
 
 import { BookStatus, Item } from '../../../models';
 import { ThumbnailPipe } from '../../../pipes/thumbnail.pipe';
-import {
-    chipClassFor,
-    labelFor,
-    readingProgress,
-    readingStatusLabel,
-    ReadingProgress,
-} from '../items.utils';
+import { chipClassFor, labelFor, readingProgress, readingStatusLabel } from '../items.utils';
 
 @Component({
     selector: 'app-item-card',
@@ -26,20 +20,7 @@ export class ItemCardComponent {
 
     @Output() cardClicked = new EventEmitter<Item>();
     @Output() shelfLocationClicked = new EventEmitter<{ item: Item; event: MouseEvent }>();
-    @Output() seriesClicked = new EventEmitter<{ item: Item; event: MouseEvent }>();
-
-    onCardClick(): void {
-        this.cardClicked.emit(this.item);
-    }
-
-    onShelfLocationClick(event: MouseEvent): void {
-        this.shelfLocationClicked.emit({ item: this.item, event });
-    }
-
-    onSeriesClick(event: MouseEvent): void {
-        event.stopPropagation();
-        this.seriesClicked.emit({ item: this.item, event });
-    }
+    @Output() seriesClicked = new EventEmitter<string>();
 
     handleCardKeydown(event: KeyboardEvent): void {
         if (event.target !== event.currentTarget) {
@@ -51,23 +32,9 @@ export class ItemCardComponent {
         }
     }
 
-    labelFor(item: Item): string {
-        return labelFor(item);
-    }
-
-    readingStatusLabel(item: Item): string | null {
-        return readingStatusLabel(item);
-    }
-
-    readingProgress(item: Item): ReadingProgress | null {
-        return readingProgress(item);
-    }
-
-    isRead(item: Item): boolean {
-        return item.readingStatus === BookStatus.Read;
-    }
-
-    chipClassFor(item: Item): string {
-        return chipClassFor(item.itemType);
-    }
+    readonly labelFor = labelFor;
+    readonly readingStatusLabel = readingStatusLabel;
+    readonly readingProgress = readingProgress;
+    readonly chipClassFor = chipClassFor;
+    readonly BookStatus = BookStatus;
 }
