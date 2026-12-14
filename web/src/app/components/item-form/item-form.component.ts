@@ -211,7 +211,6 @@ export class ItemFormComponent implements OnChanges, OnInit {
             isbn10: value.isbn10 ?? '',
             coverImage: value.coverImage ?? '',
             format: value.format ?? Formats.Unknown,
-            genre: value.genre || undefined,
             rating: parseInteger(value.rating),
             retailPriceUsd: parseNumber(value.retailPriceUsd),
             googleVolumeId: value.googleVolumeId ?? '',

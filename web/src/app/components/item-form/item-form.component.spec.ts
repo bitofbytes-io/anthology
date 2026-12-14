@@ -118,6 +118,19 @@ describe(ItemFormComponent.name, () => {
         );
     });
 
+    it('includes the cleared genre when saving a book', () => {
+        const component = createComponent().componentInstance;
+        component.mode = 'edit';
+        const saveSpy = vi.fn();
+        component.save.subscribe(saveSpy);
+        component.form.patchValue({ title: 'Neuromancer', genre: 'FICTION' });
+
+        component.form.patchValue({ genre: '' });
+        component.submit();
+
+        expect(saveSpy).toHaveBeenCalledWith(expect.objectContaining({ genre: '' }));
+    });
+
     it('clears the release year field when requested', () => {
         const fixture = createComponent();
         const component = fixture.componentInstance;

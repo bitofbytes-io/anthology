@@ -46,7 +46,7 @@ export interface ItemForm {
     description: string;
     coverImage?: string;
     format?: Format;
-    genre?: Genre;
+    genre?: Genre | '';
     rating?: number | null;
     retailPriceUsd?: number | null;
     googleVolumeId?: string;
