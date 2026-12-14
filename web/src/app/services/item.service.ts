@@ -10,7 +10,6 @@ import {
     Item,
     ItemForm,
     ItemType,
-    LetterHistogram,
     ShelfStatusFilter,
     ShelfStatusFilters,
 } from '../models';
@@ -121,26 +120,6 @@ export class ItemService {
             params: params.keys().length ? params : undefined,
             responseType: 'blob',
         });
-    }
-
-    getHistogram(filters?: {
-        itemType?: ItemType;
-        status?: BookStatus;
-    }): Observable<LetterHistogram> {
-        let params = new HttpParams();
-        if (filters?.itemType) {
-            params = params.set('type', filters.itemType);
-        }
-        if (filters?.status) {
-            params = params.set('status', filters.status);
-        }
-
-        return this.http
-            .get<{
-                histogram: LetterHistogram;
-                total: number;
-            }>(`${this.baseUrl}/histogram`, { params: params.keys().length ? params : undefined })
-            .pipe(map((response) => response.histogram));
     }
 
     checkDuplicates(input: DuplicateCheckInput): Observable<DuplicateMatch[]> {
