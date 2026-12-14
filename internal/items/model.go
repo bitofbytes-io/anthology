@@ -231,12 +231,6 @@ type SeriesListOptions struct {
 	Status       *SeriesStatus
 }
 
-// SeriesRepoListOptions describes repository options for listing series.
-// Repository-level options should not include derived fields such as SeriesStatus.
-type SeriesRepoListOptions struct {
-	IncludeItems bool
-}
-
 // SeriesListResponse contains series for the series view.
 type SeriesListResponse struct {
 	Series []SeriesSummary `json:"series"`
@@ -263,7 +257,7 @@ type Repository interface {
 	Delete(ctx context.Context, id uuid.UUID, ownerID uuid.UUID) error
 	Histogram(ctx context.Context, opts HistogramOptions) (LetterHistogram, error)
 	FindDuplicates(ctx context.Context, input DuplicateCheckInput, ownerID uuid.UUID) ([]DuplicateMatch, error)
-	ListSeries(ctx context.Context, opts SeriesRepoListOptions, ownerID uuid.UUID) ([]SeriesSummary, error)
+	ListSeries(ctx context.Context, ownerID uuid.UUID) ([]SeriesSummary, error)
 	GetSeriesByName(ctx context.Context, name string, ownerID uuid.UUID) (SeriesSummary, error)
 	ListSeriesNamesByNameCI(ctx context.Context, name string, ownerID uuid.UUID) ([]string, error)
 	UpdateSeriesName(ctx context.Context, oldName, newName string, ownerID uuid.UUID) (int64, error)

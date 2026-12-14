@@ -1,3 +1,4 @@
+import { parseInteger, parseNumber } from '../../../components/item-form/item-form.utils';
 import { ItemForm } from '../../../models';
 import { SearchCategoryConfig } from './search-categories';
 
@@ -6,46 +7,18 @@ export function composeLookupDraft(
     partial: Partial<ItemForm>,
     category: SearchCategoryConfig,
 ): ItemForm {
-    const releaseYear = partial.releaseYear;
-    let normalizedReleaseYear: number | null = null;
-    const pageCount = partial.pageCount;
-    let normalizedPageCount: number | null = null;
-    const retailPriceUsd = partial.retailPriceUsd;
-    let normalizedRetailPriceUsd: number | null = null;
-
-    if (typeof releaseYear === 'number') {
-        normalizedReleaseYear = releaseYear;
-    } else if (typeof releaseYear === 'string') {
-        const parsed = Number.parseInt(releaseYear, 10);
-        normalizedReleaseYear = Number.isNaN(parsed) ? null : parsed;
-    }
-
-    if (typeof pageCount === 'number') {
-        normalizedPageCount = pageCount;
-    } else if (typeof pageCount === 'string') {
-        const parsed = Number.parseInt(pageCount, 10);
-        normalizedPageCount = Number.isNaN(parsed) ? null : parsed;
-    }
-
-    if (typeof retailPriceUsd === 'number') {
-        normalizedRetailPriceUsd = retailPriceUsd;
-    } else if (typeof retailPriceUsd === 'string') {
-        const parsed = Number.parseFloat(retailPriceUsd);
-        normalizedRetailPriceUsd = Number.isNaN(parsed) ? null : parsed;
-    }
-
     return {
         title: partial.title ?? '',
         creator: partial.creator ?? '',
         itemType: category.itemType,
-        releaseYear: normalizedReleaseYear,
-        pageCount: normalizedPageCount,
+        releaseYear: parseInteger(partial.releaseYear),
+        pageCount: parseInteger(partial.pageCount),
         isbn13: partial.isbn13 ?? '',
         isbn10: partial.isbn10 ?? '',
         description: partial.description ?? '',
         coverImage: partial.coverImage ?? '',
         genre: partial.genre,
-        retailPriceUsd: normalizedRetailPriceUsd,
+        retailPriceUsd: parseNumber(partial.retailPriceUsd),
         googleVolumeId: partial.googleVolumeId ?? '',
         platform: partial.platform ?? '',
         ageGroup: partial.ageGroup ?? '',

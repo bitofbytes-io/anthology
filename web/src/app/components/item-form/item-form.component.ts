@@ -18,13 +18,9 @@ import { MatSelectModule } from '@angular/material/select';
 
 import {
     BookStatus,
-    BOOK_STATUS_LABELS,
     Format,
-    FORMAT_LABELS,
     Formats,
     Genre,
-    GENRE_LABELS,
-    Genres,
     Item,
     ItemForm,
     ItemType,
@@ -33,7 +29,7 @@ import {
 import { BookDetailsComponent } from './book-details/book-details.component';
 import { CoverSectionComponent } from './cover-section/cover-section.component';
 import { GameDetailsComponent } from './game-details/game-details.component';
-import { parseInteger, parseNumber, toFormValue } from './item-form.utils';
+import { normalizeDateOutput, parseInteger, parseNumber, toFormValue } from './item-form.utils';
 
 @Component({
     selector: 'app-item-form',
@@ -69,26 +65,6 @@ export class ItemFormComponent implements OnChanges, OnInit {
     @Output() readonly resyncRequested = new EventEmitter<void>();
 
     readonly itemTypeOptions = Object.entries(ITEM_TYPE_LABELS) as [ItemType, string][];
-    readonly bookStatusOptions: Array<{ value: BookStatus; label: string }> = (
-        Object.entries(BOOK_STATUS_LABELS) as [BookStatus, string][]
-    ).map(([value, label]) => ({
-        value,
-        label,
-    }));
-    readonly formatOptions: Array<{ value: Format; label: string }> = (
-        Object.entries(FORMAT_LABELS) as [Format, string][]
-    ).map(([value, label]) => ({
-        value,
-        label,
-    }));
-    readonly genreOptions: Array<{ value: Genre | ''; label: string }> = [
-        { value: '', label: 'None' },
-        ...(Object.entries(GENRE_LABELS) as [Genre, string][]).map(([value, label]) => ({
-            value,
-            label,
-        })),
-    ];
-
     coverImageError: string | null = null;
 
     readonly form: FormGroup = this.fb.group({
@@ -134,6 +110,8 @@ export class ItemFormComponent implements OnChanges, OnInit {
     }
 
     ngOnInit(): void {
+        // Keep validation on submit, but clear a reported error as soon as the total allows it.
+        this.form.valueChanges.subscribe(() => this.validateBookTotals('change'));
         this.form
             .get('itemType')
             ?.valueChanges.subscribe((type: ItemType) => this.handleItemTypeChange(type));
@@ -166,30 +144,13 @@ export class ItemFormComponent implements OnChanges, OnInit {
             return;
         }
 
-        if (value.itemType === 'book' && value.readingStatus === BookStatus.Reading) {
-            const totalPages = parseInteger(value.pageCount);
-            const currentPageValue = parseInteger(value.currentPage);
-            if (!this.ensureCurrentPageWithinTotal(totalPages, currentPageValue)) {
-                return;
-            }
-        } else {
-            this.ensureCurrentPageWithinTotal(null, null);
-        }
-
-        // Validate volumeNumber <= totalVolumes for books
-        if (value.itemType === 'book') {
-            const volumeNumber = parseInteger(value.volumeNumber);
-            const totalVolumes = parseInteger(value.totalVolumes);
-            if (volumeNumber !== null && totalVolumes !== null && volumeNumber > totalVolumes) {
-                this.form.get('volumeNumber')?.setErrors({ exceedsTotal: true });
-                this.form.get('volumeNumber')?.markAsTouched();
-                return;
-            }
+        if (!this.validateBookTotals('submit')) {
+            return;
         }
 
         const readingStatus =
             value.itemType === 'book' ? (value.readingStatus ?? BookStatus.None) : undefined;
-        const readAt = value.itemType === 'book' ? this.normalizeDateOutput(value.readAt) : null;
+        const readAt = value.itemType === 'book' ? normalizeDateOutput(value.readAt) : null;
         const currentPage =
             value.itemType === 'book'
                 ? value.readingStatus === BookStatus.Reading
@@ -199,12 +160,8 @@ export class ItemFormComponent implements OnChanges, OnInit {
 
         this.save.emit({
             ...value,
-            releaseYear:
-                value.releaseYear === null || value.releaseYear === undefined
-                    ? null
-                    : value.releaseYear,
-            pageCount:
-                value.pageCount === null || value.pageCount === undefined ? null : value.pageCount,
+            releaseYear: parseInteger(value.releaseYear),
+            pageCount: parseInteger(value.pageCount),
             currentPage,
             description: value.description ?? '',
             isbn13: value.isbn13 ?? '',
@@ -256,52 +213,38 @@ export class ItemFormComponent implements OnChanges, OnInit {
                 volumeNumber: null,
                 totalVolumes: null,
             });
-            this.form.get('readAt')?.setErrors(null);
-            this.form.get('currentPage')?.setErrors(null);
-            this.form.get('volumeNumber')?.setErrors(null);
-            this.form.get('totalVolumes')?.setErrors(null);
         }
     }
 
-    private ensureCurrentPageWithinTotal(
-        totalPages: number | null,
-        currentPage: number | null,
-    ): boolean {
-        const control = this.form.get('currentPage');
-        if (!control) {
-            return true;
-        }
+    private validateBookTotals(mode: 'submit' | 'change'): boolean {
+        const value = this.form.value as ItemForm;
+        for (const [field, total, error] of [
+            ['currentPage', 'pageCount', 'maxPages'],
+            ['volumeNumber', 'totalVolumes', 'exceedsTotal'],
+        ] as const) {
+            const control = this.form.get(field)!;
+            if (mode === 'change' && !control.hasError(error)) {
+                continue;
+            }
 
-        const errors = control.errors ?? {};
-        if (totalPages !== null && currentPage !== null && currentPage > totalPages) {
-            control.setErrors({ ...errors, maxPages: true });
-            control.markAsTouched();
-            return false;
-        }
-
-        if ('maxPages' in errors) {
-            const { maxPages, ...rest } = errors as Record<string, unknown>;
-            if (Object.keys(rest).length === 0) {
-                control.setErrors(null);
-            } else {
-                control.setErrors(rest);
+            const applies =
+                this.isBook &&
+                (field !== 'currentPage' || value.readingStatus === BookStatus.Reading);
+            const current = parseInteger(value[field]);
+            const limit = parseInteger(value[total]);
+            const exceeds = applies && current !== null && limit !== null && current > limit;
+            if (exceeds && mode === 'submit') {
+                control.setErrors({ ...control.errors, [error]: true });
+                control.markAsTouched();
+                return false;
+            }
+            if (!exceeds && control.hasError(error)) {
+                const errors = { ...control.errors };
+                delete errors[error];
+                control.setErrors(Object.keys(errors).length ? errors : null);
             }
         }
-
         return true;
-    }
-
-    private normalizeDateOutput(value: unknown): string | null {
-        if (!value) {
-            return null;
-        }
-
-        if (value instanceof Date) {
-            return Number.isNaN(value.getTime()) ? null : value.toISOString();
-        }
-
-        const date = new Date(value as string);
-        return Number.isNaN(date.getTime()) ? null : date.toISOString();
     }
 
     private validateCoverImageUrl(coverImage: string | null | undefined): string | null {

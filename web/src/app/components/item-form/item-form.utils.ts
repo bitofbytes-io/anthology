@@ -80,6 +80,10 @@ export function normalizeDateInput(value: string | Date | null | undefined): Dat
     return Number.isNaN(date.getTime()) ? null : date;
 }
 
+export function normalizeDateOutput(value: ItemForm['readAt']): string | null {
+    return normalizeDateInput(value)?.toISOString() ?? null;
+}
+
 /**
  * Builds the form value from the empty defaults, then the draft, then the item
  * (item values win). A missing or invalid item readingStatus / readAt falls back to the

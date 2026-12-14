@@ -111,7 +111,7 @@ func TestPostgresRepositoryOwnerIsolation(t *testing.T) {
 		t.Fatalf("Delete across owners = %v; want ErrNotFound", err)
 	}
 
-	series, err := repo.ListSeries(ctx, SeriesRepoListOptions{IncludeItems: true}, alice)
+	series, err := repo.ListSeries(ctx, alice)
 	if err != nil || len(series) != 1 || series[0].SeriesName != "Alice Saga" || len(series[0].Items) != 1 {
 		t.Fatalf("ListSeries for alice = %+v, %v; want only her series", series, err)
 	}

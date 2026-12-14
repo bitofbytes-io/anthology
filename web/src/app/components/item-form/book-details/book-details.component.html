@@ -8,9 +8,9 @@
         <mat-form-field appearance="fill">
             <mat-label>Reading status</mat-label>
             <mat-select formControlName="readingStatus" (valueChange)="onStatusChange($event)">
-                @for (option of bookStatusOptions; track option.value) {
-                    <mat-option [value]="option.value">
-                        {{ option.label }}
+                @for (option of bookStatusOptions; track option[0]) {
+                    <mat-option [value]="option[0]">
+                        {{ option[1] }}
                     </mat-option>
                 }
             </mat-select>
@@ -38,7 +38,7 @@
                         mat-icon-button
                         matSuffix
                         type="button"
-                        (click)="clearCurrentPage()"
+                        (click)="form.patchValue({ currentPage: null })"
                         aria-label="Clear current page"
                     >
                         <mat-icon>close</mat-icon>
@@ -63,7 +63,7 @@
                 mat-icon-button
                 matSuffix
                 type="button"
-                (click)="clearPageCount()"
+                (click)="form.patchValue({ pageCount: null })"
                 aria-label="Clear page count"
             >
                 <mat-icon>close</mat-icon>
@@ -89,9 +89,9 @@
         <mat-form-field appearance="fill">
             <mat-label>Format</mat-label>
             <mat-select formControlName="format">
-                @for (option of formatOptions; track option.value) {
-                    <mat-option [value]="option.value">
-                        {{ option.label }}
+                @for (option of formatOptions; track option[0]) {
+                    <mat-option [value]="option[0]">
+                        {{ option[1] }}
                     </mat-option>
                 }
             </mat-select>
@@ -101,9 +101,9 @@
         <mat-form-field appearance="fill">
             <mat-label>Genre</mat-label>
             <mat-select formControlName="genre">
-                @for (option of genreOptions; track option.value) {
-                    <mat-option [value]="option.value">
-                        {{ option.label }}
+                @for (option of genreOptions; track option[0]) {
+                    <mat-option [value]="option[0]">
+                        {{ option[1] }}
                     </mat-option>
                 }
             </mat-select>
@@ -118,7 +118,7 @@
                     mat-icon-button
                     matSuffix
                     type="button"
-                    (click)="clearRating()"
+                    (click)="form.patchValue({ rating: null })"
                     aria-label="Clear rating"
                 >
                     <mat-icon>close</mat-icon>
@@ -141,7 +141,7 @@
                     mat-icon-button
                     matSuffix
                     type="button"
-                    (click)="clearRetailPrice()"
+                    (click)="form.patchValue({ retailPriceUsd: null })"
                     aria-label="Clear retail price"
                 >
                     <mat-icon>close</mat-icon>
@@ -177,7 +177,7 @@
                 <h4>Series</h4>
                 <mat-slide-toggle
                     [checked]="seriesExpanded()"
-                    (change)="toggleSeriesSection()"
+                    (change)="seriesExpanded.set($event.checked)"
                     aria-label="Toggle series information"
                 >
                     <span class="toggle-label">
@@ -220,7 +220,7 @@
                             mat-icon-button
                             matSuffix
                             type="button"
-                            (click)="clearSeriesName()"
+                            (click)="form.patchValue({ seriesName: '' })"
                             aria-label="Clear series name"
                         >
                             <mat-icon>close</mat-icon>
@@ -246,7 +246,7 @@
                             mat-icon-button
                             matSuffix
                             type="button"
-                            (click)="clearVolumeNumber()"
+                            (click)="form.patchValue({ volumeNumber: null })"
                             aria-label="Clear volume number"
                         >
                             <mat-icon>close</mat-icon>
@@ -278,7 +278,7 @@
                             mat-icon-button
                             matSuffix
                             type="button"
-                            (click)="clearTotalVolumes()"
+                            (click)="form.patchValue({ totalVolumes: null })"
                             aria-label="Clear total volumes"
                         >
                             <mat-icon>close</mat-icon>
