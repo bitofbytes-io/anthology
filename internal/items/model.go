@@ -255,7 +255,11 @@ type Repository interface {
 	// ErrNotFound. Inputs that are not a well-formed ISBN-10 or ISBN-13 never
 	// match.
 	FindByISBN(ctx context.Context, isbn string, ownerID uuid.UUID) (Item, error)
-	Update(ctx context.Context, item Item) (Item, error)
+	// Update reads the owner's item, lets apply modify it, and stores the
+	// result, returning the stored item. Concurrent updates to the same item
+	// run one after another, so each apply sees the previous one's changes.
+	// An error from apply aborts the update and is returned unchanged.
+	Update(ctx context.Context, id uuid.UUID, ownerID uuid.UUID, apply func(*Item) error) (Item, error)
 	Delete(ctx context.Context, id uuid.UUID, ownerID uuid.UUID) error
 	Histogram(ctx context.Context, opts HistogramOptions) (LetterHistogram, error)
 	FindDuplicates(ctx context.Context, input DuplicateCheckInput, ownerID uuid.UUID) ([]DuplicateMatch, error)

@@ -260,8 +260,27 @@ LIMIT 1`
 	return row.toItem(), nil
 }
 
-// Update modifies an existing row.
-func (r *PostgresRepository) Update(ctx context.Context, item Item) (Item, error) {
+// Update modifies an existing row. It locks the row while apply runs, so a
+// concurrent update waits and then applies its changes to this one's result.
+func (r *PostgresRepository) Update(ctx context.Context, id uuid.UUID, ownerID uuid.UUID, apply func(*Item) error) (Item, error) {
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return Item{}, fmt.Errorf("begin item update: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var row itemRow
+	if err := tx.GetContext(ctx, &row, baseSelect+" WHERE i.id = $1 AND i.owner_id = $2 FOR UPDATE OF i", id, ownerID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Item{}, ErrNotFound
+		}
+		return Item{}, fmt.Errorf("lock item: %w", err)
+	}
+	item := row.toItem()
+	if err := apply(&item); err != nil {
+		return Item{}, err
+	}
+
 	query := `UPDATE items
 SET title = :title,
     creator = :creator,
@@ -290,16 +309,14 @@ SET title = :title,
     updated_at = :updated_at
 WHERE id = :id AND owner_id = :owner_id`
 
-	res, err := r.db.NamedExecContext(ctx, query, item)
-	if err != nil {
+	if _, err := tx.NamedExecContext(ctx, query, item); err != nil {
 		return Item{}, fmt.Errorf("update item: %w", err)
 	}
-	rows, err := res.RowsAffected()
-	if err == nil && rows == 0 {
-		return Item{}, ErrNotFound
+	if err := tx.Commit(); err != nil {
+		return Item{}, fmt.Errorf("commit item update: %w", err)
 	}
 
-	return r.Get(ctx, item.ID, item.OwnerID)
+	return r.Get(ctx, id, ownerID)
 }
 
 // Delete removes an item.

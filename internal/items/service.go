@@ -137,18 +137,16 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID, ownerID uuid.UUID) (Ite
 // only) may hold a cover those rules reject, and that must not block an edit
 // that leaves the cover alone.
 func (s *Service) Update(ctx context.Context, id uuid.UUID, ownerID uuid.UUID, patch ItemPatch) (Item, error) {
-	item, err := s.repo.Get(ctx, id, ownerID)
-	if err != nil {
-		return Item{}, err
-	}
-	if err := patch.applyTo(&item); err != nil {
-		return Item{}, err
-	}
-	if err := normalizeItem(&item, patch.sets("coverImage")); err != nil {
-		return Item{}, err
-	}
-	item.UpdatedAt = time.Now().UTC()
-	return s.repo.Update(ctx, item)
+	return s.repo.Update(ctx, id, ownerID, func(item *Item) error {
+		if err := patch.applyTo(item); err != nil {
+			return err
+		}
+		if err := normalizeItem(item, patch.sets("coverImage")); err != nil {
+			return err
+		}
+		item.UpdatedAt = time.Now().UTC()
+		return nil
+	})
 }
 
 // Delete removes an item by ID and owner.
