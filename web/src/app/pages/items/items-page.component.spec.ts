@@ -33,6 +33,7 @@ const book: Item = {
 describe(ItemsPageComponent.name, () => {
     let fixture: ComponentFixture<ItemsPageComponent>;
     let page: HTMLElement;
+    const observed = new Set<Element>();
     const navigate = vi.fn();
     const list = vi.fn();
     const exportCsv = vi.fn();
@@ -43,8 +44,12 @@ describe(ItemsPageComponent.name, () => {
         vi.stubGlobal(
             'IntersectionObserver',
             class {
-                observe() {}
-                disconnect() {}
+                observe(section: Element) {
+                    observed.add(section);
+                }
+                disconnect() {
+                    observed.clear();
+                }
             },
         );
         list.mockReturnValue(
@@ -64,7 +69,7 @@ describe(ItemsPageComponent.name, () => {
         });
         fixture = TestBed.createComponent(ItemsPageComponent);
         page = fixture.nativeElement;
-        fixture.detectChanges();
+        fixture.autoDetectChanges();
     });
 
     afterEach(() => {
@@ -77,18 +82,17 @@ describe(ItemsPageComponent.name, () => {
         ['grid', '.item-card'],
     ])(
         'opens a %s item by click, Enter or Space, independently of its buttons',
-        (mode, selector) => {
+        async (mode, selector) => {
             const toggle = page.querySelector<HTMLButtonElement>(
                 `[aria-label="Switch to ${mode} view"]`,
             )!;
             toggle.click();
-            fixture.detectChanges();
+            await fixture.whenStable();
             expect(toggle.getAttribute('aria-pressed')).toBe('true');
-            expect(
-                Array.from(page.querySelectorAll('[data-letter]'), (el) =>
-                    el.getAttribute('data-letter'),
-                ),
-            ).toEqual(['A', 'B']);
+            const sections = Array.from(page.querySelectorAll('[data-letter]'));
+            expect(sections.map((el) => el.getAttribute('data-letter'))).toEqual(['A', 'B']);
+            expect(observed.size).toBe(sections.length);
+            expect(sections.every((section) => observed.has(section))).toBe(true);
             const item = page.querySelector<HTMLElement>(selector)!;
             expect(item.textContent).toContain('Anathem');
             expect(item.textContent).toContain('Neal Stephenson');
