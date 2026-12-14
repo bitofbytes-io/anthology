@@ -48,7 +48,7 @@
                         @for (item of series.items; track trackById($index, item)) {
                             <app-item-card
                                 [item]="item"
-                                (click)="onItemSelected(item)"
+                                (cardClicked)="onItemSelected($event)"
                             ></app-item-card>
                         }
                         @for (

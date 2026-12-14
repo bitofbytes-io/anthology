@@ -2,7 +2,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { ItemsSeriesViewComponent } from './items-series-view.component';
-import { SeriesSummary } from '../../../models';
+import { Item, SeriesSummary } from '../../../models';
 
 describe(ItemsSeriesViewComponent.name, () => {
     beforeEach(async () => {
@@ -33,6 +33,27 @@ describe(ItemsSeriesViewComponent.name, () => {
         component.onPanelToggle('Harry Potter');
 
         expect(spy).toHaveBeenCalledWith('Harry Potter');
+    });
+
+    it('selects the volume on Enter only when the card itself is activated', () => {
+        const item = { id: 'hp-1', title: 'Book One', seriesName: 'Harry Potter' } as Item;
+        const fixture = TestBed.createComponent(ItemsSeriesViewComponent);
+        const component = fixture.componentInstance;
+        component.seriesData = signal<SeriesSummary[]>([
+            { seriesName: 'Harry Potter', ownedCount: 1, status: 'unknown', items: [item] },
+        ]);
+        component.expandedSeries = signal<Set<string>>(new Set(['Harry Potter']));
+        fixture.detectChanges();
+        const spy = vi.fn();
+        component.itemSelected.subscribe(spy);
+
+        const card = fixture.nativeElement.querySelector('.item-card') as HTMLElement;
+        const button = card.querySelector('.series-button') as HTMLButtonElement;
+        button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        expect(spy).not.toHaveBeenCalled();
+
+        card.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+        expect(spy).toHaveBeenCalledWith(item);
     });
 
     it('emits addMissingVolume with series name and volume number', () => {
