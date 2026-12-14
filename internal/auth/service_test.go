@@ -13,23 +13,22 @@ import (
 )
 
 type repoStub struct {
+	Repository
 	findUserByOAuth       func(ctx context.Context, provider, providerID string) (*User, error)
 	createUser            func(ctx context.Context, user User) (User, error)
 	updateUserLogin       func(ctx context.Context, id uuid.UUID, email, name, avatarURL string) error
 	createSession         func(ctx context.Context, session Session, tokenHash string) error
-	findSessionByHash     func(ctx context.Context, tokenHash string) (*Session, *User, error)
-	deleteSession         func(ctx context.Context, id uuid.UUID) error
 	deleteExpiredSessions func(ctx context.Context) (int64, error)
+	session               *Session
+	user                  *User
+	findSessionErr        error
+	deletedID             uuid.UUID
 }
 
 func (r *repoStub) FindUserByOAuth(ctx context.Context, provider, providerID string) (*User, error) {
 	if r.findUserByOAuth != nil {
 		return r.findUserByOAuth(ctx, provider, providerID)
 	}
-	return nil, nil
-}
-
-func (r *repoStub) FindUserByEmail(ctx context.Context, email string) (*User, error) {
 	return nil, nil
 }
 
@@ -54,17 +53,12 @@ func (r *repoStub) CreateSession(ctx context.Context, session Session, tokenHash
 	return nil
 }
 
-func (r *repoStub) FindSessionByTokenHash(ctx context.Context, tokenHash string) (*Session, *User, error) {
-	if r.findSessionByHash != nil {
-		return r.findSessionByHash(ctx, tokenHash)
-	}
-	return nil, nil, nil
+func (r *repoStub) FindSessionByTokenHash(context.Context, string) (*Session, *User, error) {
+	return r.session, r.user, r.findSessionErr
 }
 
-func (r *repoStub) DeleteSession(ctx context.Context, id uuid.UUID) error {
-	if r.deleteSession != nil {
-		return r.deleteSession(ctx, id)
-	}
+func (r *repoStub) DeleteSession(_ context.Context, id uuid.UUID) error {
+	r.deletedID = id
 	return nil
 }
 
@@ -130,9 +124,6 @@ func TestServiceCreateOrUpdateUserExisting(t *testing.T) {
 func TestServiceCreateOrUpdateUserCreatesNew(t *testing.T) {
 	var created User
 	repo := &repoStub{
-		findUserByOAuth: func(ctx context.Context, provider, providerID string) (*User, error) {
-			return nil, nil
-		},
 		createUser: func(ctx context.Context, user User) (User, error) {
 			created = user
 			return user, nil
@@ -212,156 +203,65 @@ func TestServiceCreateSessionStoresHash(t *testing.T) {
 	}
 }
 
-func TestServiceValidateSessionEmptyToken(t *testing.T) {
-	svc := NewService(&repoStub{}, time.Hour, nil)
+func TestServiceValidateSession(t *testing.T) {
+	valid := &Session{ID: uuid.New(), ExpiresAt: time.Now().Add(time.Hour)}
+	expired := &Session{ID: uuid.New(), ExpiresAt: time.Now().Add(-time.Hour)}
+	kept := &User{ID: uuid.New(), Email: "Kept@Example.com"}
+	removed := &User{ID: uuid.New(), Email: "removed@example.com"}
+	allowed := NewAllowlist(nil, []string{"kept@example.com"}).AllowsEmail
 
-	user, err := svc.ValidateSession(context.Background(), "")
-	if err != nil {
-		t.Fatalf("ValidateSession returned error: %v", err)
-	}
-	if user != nil {
-		t.Fatalf("expected no user, got %+v", user)
-	}
-}
-
-func TestServiceValidateSessionExpired(t *testing.T) {
-	var deletedID uuid.UUID
-	repo := &repoStub{
-		findSessionByHash: func(ctx context.Context, tokenHash string) (*Session, *User, error) {
-			return &Session{ID: uuid.New(), ExpiresAt: time.Now().Add(-time.Minute)}, &User{ID: uuid.New()}, nil
-		},
-		deleteSession: func(ctx context.Context, id uuid.UUID) error {
-			deletedID = id
-			return nil
-		},
-	}
-	svc := NewService(repo, time.Hour, nil)
-
-	user, err := svc.ValidateSession(context.Background(), "token")
-	if err != nil {
-		t.Fatalf("ValidateSession returned error: %v", err)
-	}
-	if user != nil {
-		t.Fatalf("expected expired session to return nil user, got %+v", user)
-	}
-	if deletedID == uuid.Nil {
-		t.Fatal("expected expired session to be deleted")
-	}
-}
-
-func TestServiceValidateSessionValid(t *testing.T) {
-	expected := &User{ID: uuid.New(), Email: "user@example.com"}
-	repo := &repoStub{
-		findSessionByHash: func(ctx context.Context, tokenHash string) (*Session, *User, error) {
-			return &Session{ID: uuid.New(), ExpiresAt: time.Now().Add(time.Minute)}, expected, nil
-		},
-	}
-	svc := NewService(repo, time.Hour, nil)
-
-	user, err := svc.ValidateSession(context.Background(), "token")
-	if err != nil {
-		t.Fatalf("ValidateSession returned error: %v", err)
-	}
-	if user != expected {
-		t.Fatalf("expected user to be returned")
-	}
-}
-
-func TestServiceValidateSessionRevokesAccountRemovedFromAllowlist(t *testing.T) {
-	var deletedID uuid.UUID
-	sessionID := uuid.New()
-	repo := &repoStub{
-		findSessionByHash: func(ctx context.Context, tokenHash string) (*Session, *User, error) {
-			return &Session{ID: sessionID, ExpiresAt: time.Now().Add(time.Hour)}, &User{ID: uuid.New(), Email: "removed@example.com"}, nil
-		},
-		deleteSession: func(ctx context.Context, id uuid.UUID) error {
-			deletedID = id
-			return nil
-		},
-	}
-	allowlist := NewAllowlist(nil, []string{"kept@example.com"})
-	svc := NewService(repo, time.Hour, allowlist.AllowsEmail)
-
-	user, err := svc.ValidateSession(context.Background(), "token")
-	if err != nil {
-		t.Fatalf("ValidateSession returned error: %v", err)
-	}
-	if user != nil {
-		t.Fatalf("expected no user for an account no longer allowlisted, got %+v", user)
-	}
-	if deletedID != sessionID {
-		t.Fatalf("expected session %s to be deleted, got %s", sessionID, deletedID)
-	}
-}
-
-func TestServiceValidateSessionKeepsAllowlistedAccount(t *testing.T) {
-	expected := &User{ID: uuid.New(), Email: "Kept@Example.com"}
-	repo := &repoStub{
-		findSessionByHash: func(ctx context.Context, tokenHash string) (*Session, *User, error) {
-			return &Session{ID: uuid.New(), ExpiresAt: time.Now().Add(time.Hour)}, expected, nil
-		},
-		deleteSession: func(ctx context.Context, id uuid.UUID) error {
-			t.Fatal("allowlisted session must not be deleted")
-			return nil
-		},
-	}
-	allowlist := NewAllowlist(nil, []string{"kept@example.com"})
-	svc := NewService(repo, time.Hour, allowlist.AllowsEmail)
-
-	user, err := svc.ValidateSession(context.Background(), "token")
-	if err != nil {
-		t.Fatalf("ValidateSession returned error: %v", err)
-	}
-	if user != expected {
-		t.Fatalf("expected allowlisted user to be returned, got %+v", user)
-	}
-}
-
-func TestServiceValidateSessionRepoError(t *testing.T) {
-	repo := &repoStub{
-		findSessionByHash: func(ctx context.Context, tokenHash string) (*Session, *User, error) {
-			return nil, nil, errors.New("boom")
-		},
-	}
-	svc := NewService(repo, time.Hour, nil)
-
-	_, err := svc.ValidateSession(context.Background(), "token")
-	if err == nil || !strings.Contains(err.Error(), "find session") {
-		t.Fatalf("expected find session error, got %v", err)
+	for _, tt := range []struct {
+		name, token string
+		session     *Session
+		user        *User
+		allowed     func(string) bool
+		findErr     error
+		wantUser    *User
+		wantDeleted uuid.UUID
+	}{
+		{name: "empty token", session: valid, user: kept},
+		{name: "expired", token: "token", session: expired, user: kept, wantDeleted: expired.ID},
+		{name: "valid", token: "token", session: valid, user: kept, wantUser: kept},
+		{name: "removed from allowlist", token: "token", session: valid, user: removed, allowed: allowed, wantDeleted: valid.ID},
+		{name: "still allowlisted", token: "token", session: valid, user: kept, allowed: allowed, wantUser: kept},
+		{name: "lookup failed", token: "token", findErr: errors.New("boom")},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &repoStub{session: tt.session, user: tt.user, findSessionErr: tt.findErr}
+			svc := NewService(repo, time.Hour, tt.allowed)
+			user, err := svc.ValidateSession(t.Context(), tt.token)
+			if tt.findErr != nil {
+				if !errors.Is(err, tt.findErr) || !strings.Contains(err.Error(), "find session") {
+					t.Fatalf("expected find session error, got %v", err)
+				}
+			} else if err != nil {
+				t.Fatalf("ValidateSession returned error: %v", err)
+			}
+			if user != tt.wantUser {
+				t.Errorf("user = %+v, want %+v", user, tt.wantUser)
+			}
+			if repo.deletedID != tt.wantDeleted {
+				t.Errorf("deleted session = %s, want %s", repo.deletedID, tt.wantDeleted)
+			}
+		})
 	}
 }
 
 func TestServiceDeleteSession(t *testing.T) {
-	var deletedID uuid.UUID
 	sessionID := uuid.New()
-	repo := &repoStub{
-		findSessionByHash: func(ctx context.Context, tokenHash string) (*Session, *User, error) {
-			return &Session{ID: sessionID}, &User{ID: uuid.New()}, nil
-		},
-		deleteSession: func(ctx context.Context, id uuid.UUID) error {
-			deletedID = id
-			return nil
-		},
-	}
+	repo := &repoStub{session: &Session{ID: sessionID}, user: &User{ID: uuid.New()}}
 	svc := NewService(repo, time.Hour, nil)
-
-	if err := svc.DeleteSession(context.Background(), "token"); err != nil {
+	if err := svc.DeleteSession(t.Context(), "token"); err != nil {
 		t.Fatalf("DeleteSession returned error: %v", err)
 	}
-	if deletedID != sessionID {
-		t.Fatalf("expected session %s to be deleted, got %s", sessionID, deletedID)
+	if repo.deletedID != sessionID {
+		t.Fatalf("expected session %s to be deleted, got %s", sessionID, repo.deletedID)
 	}
 }
 
 func TestServiceDeleteSessionMissing(t *testing.T) {
-	repo := &repoStub{
-		findSessionByHash: func(ctx context.Context, tokenHash string) (*Session, *User, error) {
-			return nil, nil, nil
-		},
-	}
-	svc := NewService(repo, time.Hour, nil)
-
-	if err := svc.DeleteSession(context.Background(), "token"); err != nil {
+	svc := NewService(&repoStub{}, time.Hour, nil)
+	if err := svc.DeleteSession(t.Context(), "token"); err != nil {
 		t.Fatalf("DeleteSession returned error: %v", err)
 	}
 }

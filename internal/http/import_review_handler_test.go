@@ -13,8 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
-
 	"anthology/internal/auth"
 	"anthology/internal/catalog"
 	"anthology/internal/config"
@@ -264,11 +262,7 @@ func TestImportReviewRoundTripThroughRouter(t *testing.T) {
 	defer books.Close()
 
 	user := &auth.User{ID: testOwnerID, Email: "reader@example.test"}
-	authService := auth.NewService(&authRepoStub{
-		findSessionByHash: func(ctx context.Context, tokenHash string) (*auth.Session, *auth.User, error) {
-			return &auth.Session{ID: uuid.New(), ExpiresAt: time.Now().Add(time.Hour)}, user, nil
-		},
-	}, time.Hour, nil)
+	authService := auth.NewService(repoWithSession(user), time.Hour, nil)
 	service := items.NewService(items.NewInMemoryRepository(nil))
 	catalogService := catalog.NewService(books.Client(), catalog.WithGoogleBooksBaseURL(books.URL))
 	router := NewRouter(
