@@ -7,7 +7,6 @@ import { BarcodeScannerService } from '../../../services/barcode-scanner.service
 describe('BarcodeScannerPanelComponent', () => {
     let fixture: ComponentFixture<BarcodeScannerPanelComponent>;
     let scanner: {
-        scannerSupported: ReturnType<typeof signal<boolean | null>>;
         scannerActive: ReturnType<typeof signal<boolean>>;
         scannerReady: ReturnType<typeof signal<boolean>>;
         scannerStatus: ReturnType<typeof signal<string | null>>;
@@ -26,7 +25,6 @@ describe('BarcodeScannerPanelComponent', () => {
 
     beforeEach(async () => {
         scanner = {
-            scannerSupported: signal<boolean | null>(null),
             scannerActive: signal(false),
             scannerReady: signal(false),
             scannerStatus: signal<string | null>(null),

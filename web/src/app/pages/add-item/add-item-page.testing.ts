@@ -58,7 +58,6 @@ export function sampleForm(overrides: Partial<ItemForm> = {}): ItemForm {
 export interface AddItemPageHarness {
     itemServiceSpy: {
         create: ReturnType<typeof vi.fn>;
-        importCsv: ReturnType<typeof vi.fn>;
         checkDuplicates: ReturnType<typeof vi.fn>;
     };
     snackBarSpy: { open: ReturnType<typeof vi.fn> };
@@ -72,7 +71,6 @@ export interface AddItemPageHarness {
 export async function setupAddItemPageTest(): Promise<AddItemPageHarness> {
     const itemServiceSpy = {
         create: vi.fn().mockName('ItemService.create'),
-        importCsv: vi.fn().mockName('ItemService.importCsv'),
         checkDuplicates: vi.fn().mockName('ItemService.checkDuplicates'),
     };
     itemServiceSpy.checkDuplicates.mockReturnValue(of([])); // Default: no duplicates

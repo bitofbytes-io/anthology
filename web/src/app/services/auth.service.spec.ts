@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
+import { firstValueFrom } from 'rxjs';
 
 import { AuthService } from './auth.service';
 import { environment } from '../config/environment';
@@ -24,14 +25,15 @@ describe(AuthService.name, () => {
         httpMock.verify();
     });
 
-    function setSessionState(value: { authenticated: boolean }) {
-        (
-            service as unknown as {
-                sessionState: {
-                    next: (value: { authenticated: boolean }) => void;
-                };
-            }
-        ).sessionState.next(value);
+    function loadSession() {
+        const result = firstValueFrom(service.ensureSession());
+        const req = httpMock.expectOne(`${environment.apiUrl}/session`);
+        expect(req.request.withCredentials).toBe(true);
+        req.flush({
+            authenticated: true,
+            user: { id: '1', email: 'user@example.com', name: 'User', avatarUrl: 'avatar.png' },
+        });
+        return result;
     }
 
     it('redirects to Google OAuth without redirectTo when none is provided', () => {
@@ -54,55 +56,28 @@ describe(AuthService.name, () => {
         expect(redirectSpy).toHaveBeenCalledWith(`${environment.apiUrl}/auth/google`);
     });
 
-    it('returns cached session state without making a request', () => {
-        setSessionState({
-            authenticated: true,
-        });
+    it('caches the session and user after the first request', async () => {
+        expect(await loadSession()).toBe(true);
+        expect(service.isAuthenticated()).toBe(true);
+        expect(service.getUser()?.email).toBe('user@example.com');
 
-        let value: boolean | undefined;
-        service.ensureSession().subscribe((result) => {
-            value = result;
-        });
-
-        expect(value).toBe(true);
+        expect(await firstValueFrom(service.ensureSession())).toBe(true);
         httpMock.expectNone(`${environment.apiUrl}/session`);
     });
 
-    it('fetches session status when not cached', () => {
-        let value: boolean | undefined;
-        service.ensureSession().subscribe((result) => {
-            value = result;
-        });
-
-        const req = httpMock.expectOne(`${environment.apiUrl}/session`);
-        expect(req.request.withCredentials).toBe(true);
-        req.flush({
-            authenticated: true,
-            user: { id: '1', email: 'user@example.com', name: 'User', avatarUrl: 'avatar.png' },
-        });
-
-        expect(value).toBe(true);
-        expect(service.isAuthenticated()).toBe(true);
-        expect(service.getUser()?.email).toBe('user@example.com');
-    });
-
-    it('treats 401 as unauthenticated when checking session', () => {
-        let value: boolean | undefined;
-        service.ensureSession().subscribe((result) => {
-            value = result;
-        });
-
+    it('caches a 401 as unauthenticated', async () => {
+        const result = firstValueFrom(service.ensureSession());
         const req = httpMock.expectOne(`${environment.apiUrl}/session`);
         req.flush({ message: 'unauthorized' }, { status: 401, statusText: 'Unauthorized' });
 
-        expect(value).toBe(false);
+        expect(await result).toBe(false);
         expect(service.isAuthenticated()).toBe(false);
+        expect(await firstValueFrom(service.ensureSession())).toBe(false);
+        httpMock.expectNone(`${environment.apiUrl}/session`);
     });
 
-    it('clears session state on logout success', () => {
-        setSessionState({
-            authenticated: true,
-        });
+    it('clears session state on logout success', async () => {
+        await loadSession();
 
         service.logout().subscribe();
 

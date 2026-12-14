@@ -1,27 +1,6 @@
 import { BookStatus, Format, Genre } from './book';
 import { ItemType } from './item-types';
 
-export interface CsvImportSummary {
-    totalRows: number;
-    imported: number;
-    skippedDuplicates: CsvImportDuplicate[];
-    failed: CsvImportFailure[];
-}
-
-export interface CsvImportDuplicate {
-    row: number;
-    title?: string;
-    identifier?: string;
-    reason: string;
-}
-
-export interface CsvImportFailure {
-    row: number;
-    title?: string;
-    identifier?: string;
-    error: string;
-}
-
 /** Preview status of a CSV row; mirrors internal/importer.RowStatus. */
 export type CsvRowStatus = 'ready' | 'duplicate' | 'needs_match';
 

@@ -38,49 +38,6 @@ describe('ScanFeedback', () => {
         expect(feedback.beginProcessing('111')).toBe(true);
     });
 
-    it('reports success then clears the message and error after the delay', () => {
-        feedback.error.set('old error');
-        feedback.reportSuccess('  Dune  ', 1000);
-
-        expect(feedback.processing()).toBe(false);
-        expect(feedback.error()).toBeNull();
-        expect(feedback.status()).toBe('Found: Dune');
-
-        vi.advanceTimersByTime(1000);
-        expect(feedback.status()).toBeNull();
-    });
-
-    it('uses a generic success message when the title is blank', () => {
-        feedback.reportSuccess('   ', 1000);
-        expect(feedback.status()).toBe('Found item.');
-    });
-
-    it('reports failure and clears status and error after the delay', () => {
-        feedback.status.set('Found 111. Processing...');
-        feedback.reportFailure('No match', 500);
-
-        expect(feedback.error()).toBe('No match');
-
-        vi.advanceTimersByTime(500);
-        expect(feedback.error()).toBeNull();
-        expect(feedback.status()).toBeNull();
-    });
-
-    it('clears immediately when the delay is not positive', () => {
-        feedback.reportFailure('No match', 0);
-
-        expect(feedback.error()).toBeNull();
-    });
-
-    it('cancels a pending clear when processing begins again', () => {
-        feedback.reportSuccess('Dune', 1000);
-        vi.advanceTimersByTime(500);
-        feedback.beginProcessing('222');
-
-        vi.advanceTimersByTime(1000);
-        expect(feedback.status()).toBe('Found 222. Processing...');
-    });
-
     it('reportComplete clears status, error and processing', () => {
         feedback.beginProcessing('111');
         feedback.reportComplete();
@@ -90,12 +47,12 @@ describe('ScanFeedback', () => {
         expect(feedback.error()).toBeNull();
     });
 
-    it('clearMessages clears messages, hint and flash', () => {
+    it('reset clears messages, hint and flash', () => {
         feedback.beginProcessing('111');
         feedback.hint.set('hint');
         feedback.error.set('error');
 
-        feedback.clearMessages();
+        feedback.reset();
 
         expect(feedback.status()).toBeNull();
         expect(feedback.error()).toBeNull();
@@ -103,24 +60,14 @@ describe('ScanFeedback', () => {
         expect(feedback.flash()).toBe(false);
     });
 
-    it('reset clears everything except preserved messages', () => {
+    it('can preserve the error when resetting after a scanner failure', () => {
         feedback.beginProcessing('111');
-        feedback.hint.set('hint');
         feedback.error.set('error');
 
         feedback.reset({ preserveError: true });
 
         expect(feedback.processing()).toBe(false);
         expect(feedback.status()).toBeNull();
-        expect(feedback.hint()).toBeNull();
         expect(feedback.error()).toBe('error');
-
-        feedback.hint.set('hint');
-        feedback.status.set('status');
-        feedback.reset({ preserveHint: true, preserveStatus: true });
-
-        expect(feedback.hint()).toBe('hint');
-        expect(feedback.status()).toBe('status');
-        expect(feedback.error()).toBeNull();
     });
 });

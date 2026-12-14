@@ -162,10 +162,7 @@ export class AddItemPageComponent implements OnInit {
                     DuplicateDialogData,
                     DuplicateDialogResult
                 >(DuplicateDialogComponent, {
-                    data: {
-                        duplicates,
-                        totalCount: duplicates.length,
-                    },
+                    data: { duplicates },
                     width: '480px',
                     maxHeight: '90vh',
                 });
