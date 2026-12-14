@@ -47,9 +47,13 @@ describe(ItemsSeriesViewComponent.name, () => {
         const selected = vi.fn();
         component.itemSelected.subscribe(selected);
         const card = page.querySelector<HTMLElement>('.item-card')!;
-        card.querySelector('button')!.dispatchEvent(
-            new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
-        );
+        const nestedEnter = new KeyboardEvent('keydown', {
+            key: 'Enter',
+            bubbles: true,
+            cancelable: true,
+        });
+        card.querySelector('button')!.dispatchEvent(nestedEnter);
+        expect(nestedEnter.defaultPrevented).toBe(false);
         expect(selected).not.toHaveBeenCalled();
         card.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
         expect(selected).toHaveBeenCalledWith(item);
