@@ -9,21 +9,26 @@ import (
 )
 
 func TestServiceUpdateSeriesNameReturnsUnexpectedLookupError(t *testing.T) {
+	ctx := context.Background()
 	lookupErr := errors.New("lookup failed")
+	book := Item{ID: uuid.New(), OwnerID: testOwnerID, ItemType: ItemTypeBook, SeriesName: "Old Series"}
 	repo := &seriesUpdateRepo{
-		InMemoryRepository: NewInMemoryRepository([]Item{
-			{ID: uuid.New(), OwnerID: testOwnerID, ItemType: ItemTypeBook, SeriesName: "Old Series"},
-		}),
-		lookupErr: lookupErr,
+		InMemoryRepository: NewInMemoryRepository([]Item{book}),
+		lookupErr:          lookupErr,
 	}
 	svc := NewService(repo)
 
-	_, err := svc.UpdateSeriesName(context.Background(), "Old Series", "New Series", testOwnerID)
+	_, err := svc.UpdateSeriesName(ctx, book.SeriesName, "New Series", testOwnerID)
 	if !errors.Is(err, lookupErr) {
 		t.Fatalf("expected lookup error to propagate, got %v", err)
 	}
-	if repo.updateCalled {
-		t.Fatalf("expected UpdateSeriesName not to be called after lookup error")
+
+	stored, err := repo.Get(ctx, book.ID, testOwnerID)
+	if err != nil {
+		t.Fatalf("get book after lookup error: %v", err)
+	}
+	if stored.SeriesName != book.SeriesName {
+		t.Fatalf("expected series name to remain %q after lookup error, got %q", book.SeriesName, stored.SeriesName)
 	}
 }
 
@@ -109,8 +114,7 @@ func TestServiceEnrichSeriesSummaryMarksIncompleteWhenTotalsExceedOwnedWithoutVo
 
 type seriesUpdateRepo struct {
 	*InMemoryRepository
-	lookupErr    error
-	updateCalled bool
+	lookupErr error
 }
 
 func (r *seriesUpdateRepo) ListSeriesNamesByNameCI(ctx context.Context, name string, ownerID uuid.UUID) ([]string, error) {
@@ -118,9 +122,4 @@ func (r *seriesUpdateRepo) ListSeriesNamesByNameCI(ctx context.Context, name str
 		return nil, r.lookupErr
 	}
 	return r.InMemoryRepository.ListSeriesNamesByNameCI(ctx, name, ownerID)
-}
-
-func (r *seriesUpdateRepo) UpdateSeriesName(context.Context, string, string, uuid.UUID) (int64, error) {
-	r.updateCalled = true
-	return 1, nil
 }
