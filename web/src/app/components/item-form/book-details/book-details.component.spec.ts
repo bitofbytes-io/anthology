@@ -40,63 +40,29 @@ describe(BookDetailsComponent.name, () => {
         }).compileComponents();
     });
 
-    function createComponent({
-        hasSeriesData = false,
-    }: {
-        hasSeriesData?: boolean;
-    } = {}) {
+    function createComponent(hasSeriesData = false) {
         const fixture = TestBed.createComponent(BookDetailsComponent);
         fixture.componentInstance.form = form;
-        fixture.componentInstance.bookStatusOptions = [
-            { value: BookStatus.None, label: 'Not set' },
-            { value: BookStatus.Read, label: 'Read' },
-            { value: BookStatus.Reading, label: 'Currently reading' },
-        ];
-        fixture.componentInstance.formatOptions = [];
-        fixture.componentInstance.genreOptions = [];
         fixture.componentInstance.hasSeriesData = hasSeriesData;
         fixture.detectChanges();
         return fixture;
     }
 
-    it('clears the page count when requested', () => {
-        const fixture = createComponent();
-        const component = fixture.componentInstance;
-        form.patchValue({ pageCount: 400 });
-
-        component.clearPageCount();
-
-        expect(form.get('pageCount')?.value).toBeNull();
-    });
-
-    it('clears the current page when requested', () => {
-        const fixture = createComponent();
-        const component = fixture.componentInstance;
-        form.patchValue({ currentPage: 50 });
-
-        component.clearCurrentPage();
-
-        expect(form.get('currentPage')?.value).toBeNull();
-    });
-
-    it('clears the rating when requested', () => {
-        const fixture = createComponent();
-        const component = fixture.componentInstance;
-        form.patchValue({ rating: 8 });
-
-        component.clearRating();
-
-        expect(form.get('rating')?.value).toBeNull();
-    });
-
-    it('clears the retail price when requested', () => {
-        const fixture = createComponent();
-        const component = fixture.componentInstance;
-        form.patchValue({ retailPriceUsd: 19.99 });
-
-        component.clearRetailPrice();
-
-        expect(form.get('retailPriceUsd')?.value).toBeNull();
+    it.each([
+        ['pageCount', 'page count', 400, null],
+        ['currentPage', 'current page', 0, null],
+        ['rating', 'rating', 8, null],
+        ['retailPriceUsd', 'retail price', 19.99, null],
+        ['seriesName', 'series name', 'Earthsea', ''],
+        ['volumeNumber', 'volume number', 3, null],
+        ['totalVolumes', 'total volumes', 7, null],
+    ] as const)('clears %s', (field, label, value, cleared) => {
+        form.patchValue({ readingStatus: BookStatus.Reading, [field]: value });
+        const fixture = createComponent(true);
+        fixture.nativeElement
+            .querySelector(`button[aria-label="Clear ${label}"]`)
+            .dispatchEvent(new Event('click'));
+        expect(form.get(field)?.value).toBe(cleared);
     });
 
     it('clears readAt when status changes from Read', () => {
@@ -135,79 +101,18 @@ describe(BookDetailsComponent.name, () => {
         expect(component.isReadingStatus).toBe(true);
     });
 
-    it('clears the series name when requested', () => {
+    it('shows and hides the series fields with the toggle', () => {
         const fixture = createComponent();
-        const component = fixture.componentInstance;
-        form.patchValue({ seriesName: 'Harry Potter' });
+        const toggle = fixture.nativeElement.querySelector('[role="switch"]');
+        const seriesName = () =>
+            fixture.nativeElement.querySelector('[formControlName="seriesName"]');
 
-        component.clearSeriesName();
-
-        expect(form.get('seriesName')?.value).toBe('');
-    });
-
-    it('clears the volume number when requested', () => {
-        const fixture = createComponent();
-        const component = fixture.componentInstance;
-        form.patchValue({ volumeNumber: 3 });
-
-        component.clearVolumeNumber();
-
-        expect(form.get('volumeNumber')?.value).toBeNull();
-    });
-
-    it('clears the total volumes when requested', () => {
-        const fixture = createComponent();
-        const component = fixture.componentInstance;
-        form.patchValue({ totalVolumes: 7 });
-
-        component.clearTotalVolumes();
-
-        expect(form.get('totalVolumes')?.value).toBeNull();
-    });
-
-    describe('series toggle', () => {
-        it('should start with series section collapsed by default', () => {
-            const fixture = createComponent();
-            const component = fixture.componentInstance;
-
-            expect(component.seriesExpanded()).toBe(false);
-        });
-
-        it('should auto-expand series section when hasSeriesData is true', () => {
-            const fixture = createComponent({ hasSeriesData: true });
-
-            expect(fixture.componentInstance.seriesExpanded()).toBe(true);
-        });
-
-        it('should toggle series section visibility', () => {
-            const fixture = createComponent();
-            const component = fixture.componentInstance;
-
-            expect(component.seriesExpanded()).toBe(false);
-
-            component.toggleSeriesSection();
-            expect(component.seriesExpanded()).toBe(true);
-
-            component.toggleSeriesSection();
-            expect(component.seriesExpanded()).toBe(false);
-        });
-
-        it('should show series fields when expanded', () => {
-            const fixture = createComponent();
-            fixture.componentInstance.seriesExpanded.set(true);
-            fixture.detectChanges();
-
-            const seriesGrid = fixture.nativeElement.querySelector('.series-grid');
-            expect(seriesGrid).toBeTruthy();
-        });
-
-        it('should hide series fields when collapsed', () => {
-            const fixture = createComponent();
-            fixture.componentInstance.seriesExpanded.set(false);
-            fixture.detectChanges();
-
-            const seriesGrid = fixture.nativeElement.querySelector('.series-grid');
-            expect(seriesGrid).toBeNull();
-        });
+        expect(seriesName()).toBeNull();
+        toggle.click();
+        fixture.detectChanges();
+        expect(seriesName()).toBeTruthy();
+        toggle.click();
+        fixture.detectChanges();
+        expect(seriesName()).toBeNull();
     });
 });

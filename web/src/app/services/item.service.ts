@@ -2,6 +2,11 @@ import { inject, Injectable } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { map, Observable } from 'rxjs';
 
+import {
+    normalizeDateOutput,
+    parseInteger,
+    parseNumber,
+} from '../components/item-form/item-form.utils';
 import { environment } from '../config/environment';
 import {
     BookStatus,
@@ -14,6 +19,15 @@ import {
     ShelfStatusFilters,
 } from '../models';
 import { CsvCommitResult, CsvCommitRow, CsvImportPreview } from '../models/import';
+
+const INTEGER_FIELDS = [
+    'releaseYear',
+    'pageCount',
+    'currentPage',
+    'rating',
+    'volumeNumber',
+    'totalVolumes',
+] as const satisfies readonly (keyof ItemForm)[];
 
 @Injectable({ providedIn: 'root' })
 export class ItemService {
@@ -130,115 +144,49 @@ export class ItemService {
             .pipe(map((response) => response.duplicates));
     }
 
-    private normalizeForm(form: Partial<ItemForm>): Record<string, unknown> {
-        const payload: Record<string, unknown> = { ...form };
-        const itemType = payload['itemType'] as ItemType | undefined;
+    private normalizeForm(form: Partial<ItemForm>): Partial<ItemForm> {
+        const payload = { ...form };
+        const { itemType } = form;
 
-        if ('releaseYear' in payload) {
-            const releaseYear = payload['releaseYear'];
-            if (releaseYear === '' || releaseYear === null) {
-                payload['releaseYear'] = null;
-            } else if (typeof releaseYear === 'string') {
-                payload['releaseYear'] = Number.parseInt(releaseYear, 10);
+        // Undefined fields stay omitted from JSON. Empty inputs explicitly clear the value.
+        for (const field of INTEGER_FIELDS) {
+            if (form[field] !== undefined) {
+                payload[field] = parseInteger(form[field]);
             }
         }
-
-        if ('pageCount' in payload) {
-            const pageCount = payload['pageCount'];
-            if (pageCount === '' || pageCount === null) {
-                payload['pageCount'] = null;
-            } else if (typeof pageCount === 'string') {
-                payload['pageCount'] = Number.parseInt(pageCount, 10);
-            }
+        if (form.retailPriceUsd !== undefined) {
+            payload.retailPriceUsd = parseNumber(form.retailPriceUsd);
         }
-
-        if ('currentPage' in payload) {
-            const currentPage = payload['currentPage'];
-            if (currentPage === '' || currentPage === null) {
-                payload['currentPage'] = null;
-            } else if (typeof currentPage === 'string') {
-                payload['currentPage'] = Number.parseInt(currentPage, 10);
-            }
+        if (form.readAt !== undefined) {
+            payload.readAt = normalizeDateOutput(form.readAt);
         }
-
-        if ('readAt' in payload) {
-            const readAt = payload['readAt'];
-            if (readAt === '' || readAt === null) {
-                payload['readAt'] = null;
-            } else if (readAt instanceof Date) {
-                payload['readAt'] = Number.isNaN(readAt.getTime()) ? null : readAt.toISOString();
-            } else if (typeof readAt === 'string') {
-                const dateValue = new Date(readAt);
-                payload['readAt'] = Number.isNaN(dateValue.getTime())
-                    ? null
-                    : dateValue.toISOString();
-            }
-        }
-
-        if ('readingStatus' in payload && payload['readingStatus'] === undefined) {
-            delete payload['readingStatus'];
-        }
-
-        if ('rating' in payload) {
-            const rating = payload['rating'];
-            if (rating === '' || rating === null) {
-                payload['rating'] = null;
-            } else if (typeof rating === 'string') {
-                payload['rating'] = Number.parseInt(rating, 10);
-            }
-        }
-
-        if ('retailPriceUsd' in payload) {
-            const price = payload['retailPriceUsd'];
-            if (price === '' || price === null) {
-                payload['retailPriceUsd'] = null;
-            } else if (typeof price === 'string') {
-                payload['retailPriceUsd'] = Number.parseFloat(price);
-            }
-        }
-
-        // Handle series fields
-        if ('volumeNumber' in payload) {
-            const volumeNumber = payload['volumeNumber'];
-            if (volumeNumber === '' || volumeNumber === null) {
-                payload['volumeNumber'] = null;
-            } else if (typeof volumeNumber === 'string') {
-                payload['volumeNumber'] = Number.parseInt(volumeNumber, 10);
-            }
-        }
-
-        if ('totalVolumes' in payload) {
-            const totalVolumes = payload['totalVolumes'];
-            if (totalVolumes === '' || totalVolumes === null) {
-                payload['totalVolumes'] = null;
-            } else if (typeof totalVolumes === 'string') {
-                payload['totalVolumes'] = Number.parseInt(totalVolumes, 10);
-            }
+        if (form.readingStatus === undefined) {
+            delete payload.readingStatus;
         }
 
         // Strip book-specific fields for non-books
         if (itemType && itemType !== 'book') {
-            delete payload['pageCount'];
-            delete payload['currentPage'];
-            delete payload['isbn13'];
-            delete payload['isbn10'];
-            delete payload['format'];
-            delete payload['genre'];
-            delete payload['rating'];
-            delete payload['retailPriceUsd'];
-            delete payload['googleVolumeId'];
-            delete payload['readingStatus'];
-            delete payload['readAt'];
-            delete payload['seriesName'];
-            delete payload['volumeNumber'];
-            delete payload['totalVolumes'];
+            delete payload.pageCount;
+            delete payload.currentPage;
+            delete payload.isbn13;
+            delete payload.isbn10;
+            delete payload.format;
+            delete payload.genre;
+            delete payload.rating;
+            delete payload.retailPriceUsd;
+            delete payload.googleVolumeId;
+            delete payload.readingStatus;
+            delete payload.readAt;
+            delete payload.seriesName;
+            delete payload.volumeNumber;
+            delete payload.totalVolumes;
         }
 
         // Strip game-specific fields for non-games
         if (itemType && itemType !== 'game') {
-            delete payload['platform'];
-            delete payload['ageGroup'];
-            delete payload['playerCount'];
+            delete payload.platform;
+            delete payload.ageGroup;
+            delete payload.playerCount;
         }
 
         return payload;

@@ -42,13 +42,7 @@
     </mat-form-field>
 
     @if (isBook) {
-        <app-book-details
-            [form]="form"
-            [bookStatusOptions]="bookStatusOptions"
-            [formatOptions]="formatOptions"
-            [genreOptions]="genreOptions"
-            [hasSeriesData]="hasSeriesData"
-        />
+        <app-book-details [form]="form" [hasSeriesData]="hasSeriesData" />
     }
 
     @if (isGame) {

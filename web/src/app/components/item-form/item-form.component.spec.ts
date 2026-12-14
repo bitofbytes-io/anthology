@@ -141,20 +141,22 @@ describe(ItemFormComponent.name, () => {
         expect(component.form.get('releaseYear')?.value).toBeNull();
     });
 
-    it('prevents current page from exceeding the total pages', () => {
-        const fixture = createComponent();
-        const component = fixture.componentInstance;
+    it.each([
+        ['currentPage', 'pageCount', 'maxPages', 150],
+        ['volumeNumber', 'totalVolumes', 'exceedsTotal', null],
+    ] as const)('revalidates %s when its total changes', (field, total, error, corrected) => {
+        const component = createComponent().componentInstance;
         component.form.patchValue({
             title: 'Test Book',
-            itemType: 'book',
-            pageCount: 100,
             readingStatus: BookStatus.Reading,
-            currentPage: 150,
+            [field]: 150,
+            [total]: 100,
         });
 
         component.submit();
-
-        expect(component.form.get('currentPage')?.hasError('maxPages')).toBe(true);
+        expect(component.form.get(field)?.hasError(error)).toBe(true);
+        component.form.patchValue({ [total]: corrected });
+        expect(component.form.valid).toBe(true);
     });
 
     it('sets cover error when onCoverErrorSet is called', () => {
