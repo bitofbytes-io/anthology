@@ -7,7 +7,7 @@ import { ItemService } from '../../services/item.service';
 import { NotificationService } from '../../services/notification.service';
 import { LibraryActionsService } from '../../services/library-actions.service';
 import { SeriesService } from '../../services/series.service';
-import { BookStatusFilters, ItemTypes, ShelfStatusFilters } from '../../models';
+import { BookStatusFilters, Item, ItemTypes, ShelfStatusFilters } from '../../models';
 
 class IntersectionObserverStub {
     constructor(_: IntersectionObserverCallback) {}
@@ -27,7 +27,6 @@ describe(ItemsPageComponent.name, () => {
     let fixture: ComponentFixture<ItemsPageComponent>;
     let itemServiceSpy: {
         list: ReturnType<typeof vi.fn>;
-        getHistogram: ReturnType<typeof vi.fn>;
         exportCsv: ReturnType<typeof vi.fn>;
     };
     let notificationSpy: {
@@ -41,11 +40,9 @@ describe(ItemsPageComponent.name, () => {
 
         itemServiceSpy = {
             list: vi.fn().mockName('ItemService.list'),
-            getHistogram: vi.fn().mockName('ItemService.getHistogram'),
             exportCsv: vi.fn().mockName('ItemService.exportCsv'),
         };
         itemServiceSpy.list.mockReturnValue(of([]));
-        itemServiceSpy.getHistogram.mockReturnValue(of({}));
         itemServiceSpy.exportCsv.mockReturnValue(of(new Blob(['test'])));
 
         notificationSpy = {
@@ -70,6 +67,20 @@ describe(ItemsPageComponent.name, () => {
         fixture = TestBed.createComponent(ItemsPageComponent);
         libraryActions = TestBed.inject(LibraryActionsService);
         fixture.detectChanges();
+    });
+
+    it('builds the alphabet rail from the shelf-filtered items', () => {
+        const component = fixture.componentInstance;
+        const item = (title: string) => ({ id: title, title }) as Item;
+        itemServiceSpy.list.mockReturnValue(of([item('Babel'), item('anathem'), item('1984')]));
+
+        component.setShelfStatusFilter(ShelfStatusFilters.On);
+        fixture.detectChanges();
+
+        expect(itemServiceSpy.list).toHaveBeenLastCalledWith({
+            shelfStatus: ShelfStatusFilters.On,
+        });
+        expect(component.histogram()).toEqual({ A: 1, B: 1, '#': 1 });
     });
 
     it('exports with current filters when export is requested', () => {

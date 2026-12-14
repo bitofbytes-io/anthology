@@ -101,7 +101,6 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
     readonly statusFilter = signal<BookStatusFilter>(BookStatusFilters.All);
     readonly shelfStatusFilter = signal<ShelfStatusFilter>(ShelfStatusFilters.All);
     readonly viewMode = signal<ViewMode>('table');
-    readonly histogram = signal<LetterHistogram>({});
     readonly activeLetter = signal<string | null>(null);
     readonly seriesData = signal<SeriesSummary[]>([]);
     readonly expandedSeries = signal<Set<string>>(new Set());
@@ -164,6 +163,11 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
             .map(([letter, items]) => ({ letter, items }));
     });
 
+    // Counted from the loaded items so the rail only offers sections that are rendered.
+    readonly histogram = computed<LetterHistogram>(() =>
+        Object.fromEntries(this.groupedItems().map(({ letter, items }) => [letter, items.length])),
+    );
+
     private observer: IntersectionObserver | null = null;
     private alphaRailUpdateHandler: (() => void) | null = null;
 
@@ -192,19 +196,6 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
                             this.notification.error('Unable to load your anthology right now.');
                             return EMPTY;
                         }),
-                    );
-                }),
-                takeUntilDestroyed(this.destroyRef),
-            )
-            .subscribe();
-
-        // Load histogram when filters change
-        filters$
-            .pipe(
-                switchMap((filters) => {
-                    return this.itemService.getHistogram(filters).pipe(
-                        tap((histogram) => this.histogram.set(histogram)),
-                        catchError(() => EMPTY),
                     );
                 }),
                 takeUntilDestroyed(this.destroyRef),
