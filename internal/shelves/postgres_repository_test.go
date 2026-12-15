@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
 	"testing"
 	"time"
 
@@ -21,47 +20,71 @@ func TestPostgresConcurrentAssignmentsKeepOnePlacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_, _ = db.Exec(`DELETE FROM items WHERE owner_id=$1`, owner)
-		_, _ = db.Exec(`DELETE FROM users WHERE id=$1`, owner)
+		for _, query := range []string{
+			`DELETE FROM items WHERE owner_id=$1`,
+			`DELETE FROM shelves WHERE owner_id=$1`,
+			`DELETE FROM users WHERE id=$1`,
+		} {
+			if _, err := db.Exec(query, owner); err != nil {
+				t.Error(err)
+			}
+		}
 	})
 	if _, err := db.Exec(`INSERT INTO items(id,title,item_type,owner_id,created_at,updated_at) VALUES($1,'Book','book',$2,now(),now())`, item, owner); err != nil {
 		t.Fatal(err)
 	}
 
-	// Give each assignment an established connection before racing the two writes.
-	repos := []Repository{NewPostgresRepository(db), NewPostgresRepository(testdb.Open(t))}
-	slots := make([]ShelfSlot, len(repos))
-	for i, repo := range repos {
-		service := NewService(repo, nil, nil, nil)
-		shelf, err := service.CreateShelf(t.Context(), CreateShelfInput{
-			Name:     fmt.Sprintf("Shelf %d", i),
-			PhotoURL: "https://example.com/shelf.jpg",
-		}, owner)
-		if err != nil {
-			t.Fatal(err)
-		}
-		slots[i] = shelf.Slots[0]
-	}
-
-	start := make(chan struct{})
-	var wg sync.WaitGroup
-	for i, slot := range slots {
-		wg.Go(func() {
-			<-start
-			if _, err := repos[i].AssignItemToSlot(t.Context(), slot.ShelfID, owner, slot.ID, item); err != nil {
-				t.Error(err)
-			}
-		})
-	}
-	close(start)
-	wg.Wait()
-
-	var count int
-	if err := db.Get(&count, `SELECT count(*) FROM item_shelf_locations WHERE item_id=$1`, item); err != nil {
+	repo := NewPostgresRepository(db)
+	service := NewService(repo, nil, nil, nil)
+	first := createTestShelf(t, service, owner)
+	second, err := service.CreateShelf(t.Context(), CreateShelfInput{Name: "Other", PhotoURL: "https://example.com/shelf.jpg"}, owner)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if count != 1 {
-		t.Fatalf("got %d placements for one item, want 1", count)
+
+	// Keep the first assignment uncommitted until PostgreSQL confirms that
+	// the second is waiting on it. A start signal alone can let them run serially.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	tx, err := db.BeginTxx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO item_shelf_locations(id,item_id,shelf_id,shelf_slot_id)
+		SELECT $1,id,$2,$3 FROM items WHERE id=$4 FOR UPDATE`, uuid.New(), first.Shelf.ID, first.Slots[0].ID, item); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := repo.AssignItemToSlot(ctx, second.Shelf.ID, owner, second.Slots[0].ID, item)
+		done <- err
+	}()
+	for waiting := false; !waiting; {
+		select {
+		case err := <-done:
+			t.Fatalf("second assignment finished before the first committed: %v", err)
+		case <-time.After(10 * time.Millisecond):
+		}
+		if err := tx.GetContext(ctx, &waiting, `SELECT EXISTS (
+			SELECT FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+
+	var slots []uuid.UUID
+	if err := db.Select(&slots, `SELECT shelf_slot_id FROM item_shelf_locations WHERE item_id=$1`, item); err != nil {
+		t.Fatal(err)
+	}
+	if len(slots) != 1 || slots[0] != second.Slots[0].ID {
+		t.Fatalf("got slots %v, want only %s", slots, second.Slots[0].ID)
 	}
 }
 
