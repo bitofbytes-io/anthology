@@ -61,8 +61,9 @@ describe(AuthService.name, () => {
         expect(service.isAuthenticated()).toBe(true);
         expect(service.getUser()?.email).toBe('user@example.com');
 
-        expect(await firstValueFrom(service.ensureSession())).toBe(true);
+        const cachedResult = firstValueFrom(service.ensureSession());
         httpMock.expectNone(`${environment.apiUrl}/session`);
+        expect(await cachedResult).toBe(true);
     });
 
     it('caches a 401 as unauthenticated', async () => {
@@ -72,8 +73,10 @@ describe(AuthService.name, () => {
 
         expect(await result).toBe(false);
         expect(service.isAuthenticated()).toBe(false);
-        expect(await firstValueFrom(service.ensureSession())).toBe(false);
+
+        const cachedResult = firstValueFrom(service.ensureSession());
         httpMock.expectNone(`${environment.apiUrl}/session`);
+        expect(await cachedResult).toBe(false);
     });
 
     it('clears session state on logout success', async () => {
