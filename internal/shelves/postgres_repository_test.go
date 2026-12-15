@@ -79,9 +79,19 @@ func TestPostgresLayoutRemovalPreservesSurvivors(t *testing.T) {
 						t.Fatalf("surviving slot %d changed identity", i)
 					}
 				}
+				slotByBook := make(map[uuid.UUID]*uuid.UUID, len(after.Placements))
 				for _, p := range after.Placements {
 					if p.Item.ID == books[removedIndex].ID {
 						t.Fatal("removed book still placed")
+					}
+					slotByBook[p.Item.ID] = p.Placement.ShelfSlotID
+				}
+				for i, slot := range before.Slots {
+					if i == removedIndex {
+						continue
+					}
+					if got := slotByBook[books[i].ID]; got == nil || *got != slot.ID {
+						t.Fatalf("book %d: got slot %v, want original slot %s", i, got, slot.ID)
 					}
 				}
 				book, err := itemRepo.Get(ctx, books[removedIndex].ID, owner)
