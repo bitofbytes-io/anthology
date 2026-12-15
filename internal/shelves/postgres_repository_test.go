@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,6 +13,57 @@ import (
 
 	"github.com/google/uuid"
 )
+
+func TestPostgresConcurrentAssignmentsKeepOnePlacement(t *testing.T) {
+	db := testdb.Open(t)
+	owner, item := uuid.New(), uuid.New()
+	if _, err := db.Exec(`INSERT INTO users(id,email,oauth_provider,oauth_provider_id) VALUES($1,$2,'test',$2)`, owner, owner.String()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = db.Exec(`DELETE FROM items WHERE owner_id=$1`, owner)
+		_, _ = db.Exec(`DELETE FROM users WHERE id=$1`, owner)
+	})
+	if _, err := db.Exec(`INSERT INTO items(id,title,item_type,owner_id,created_at,updated_at) VALUES($1,'Book','book',$2,now(),now())`, item, owner); err != nil {
+		t.Fatal(err)
+	}
+
+	// Give each assignment an established connection before racing the two writes.
+	repos := []Repository{NewPostgresRepository(db), NewPostgresRepository(testdb.Open(t))}
+	slots := make([]ShelfSlot, len(repos))
+	for i, repo := range repos {
+		service := NewService(repo, nil, nil, nil)
+		shelf, err := service.CreateShelf(t.Context(), CreateShelfInput{
+			Name:     fmt.Sprintf("Shelf %d", i),
+			PhotoURL: "https://example.com/shelf.jpg",
+		}, owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		slots[i] = shelf.Slots[0]
+	}
+
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i, slot := range slots {
+		wg.Go(func() {
+			<-start
+			if _, err := repos[i].AssignItemToSlot(t.Context(), slot.ShelfID, owner, slot.ID, item); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+
+	var count int
+	if err := db.Get(&count, `SELECT count(*) FROM item_shelf_locations WHERE item_id=$1`, item); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("got %d placements for one item, want 1", count)
+	}
+}
 
 // ANTHOLOGY_TEST_DATABASE_URL must name a dedicated, disposable test database.
 func TestPostgresLayoutRemovalPreservesSurvivors(t *testing.T) {
