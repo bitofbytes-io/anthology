@@ -146,6 +146,8 @@ describe(ItemFormComponent.name, () => {
         ['volumeNumber', 'totalVolumes', 'exceedsTotal', null],
     ] as const)('revalidates %s when its total changes', (field, total, error, corrected) => {
         const component = createComponent().componentInstance;
+        const saveSpy = vi.fn();
+        component.save.subscribe(saveSpy);
         component.form.patchValue({
             title: 'Test Book',
             readingStatus: BookStatus.Reading,
@@ -155,8 +157,13 @@ describe(ItemFormComponent.name, () => {
 
         component.submit();
         expect(component.form.get(field)?.hasError(error)).toBe(true);
+        expect(saveSpy).not.toHaveBeenCalled();
+
         component.form.patchValue({ [total]: corrected });
         expect(component.form.valid).toBe(true);
+
+        component.submit();
+        expect(saveSpy).toHaveBeenCalledTimes(1);
     });
 
     it('sets cover error when onCoverErrorSet is called', () => {
