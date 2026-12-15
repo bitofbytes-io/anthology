@@ -30,8 +30,11 @@ func (r *postgresRepository) AssignItemToSlot(ctx context.Context, shelfID uuid.
 		return ItemPlacement{}, ErrSlotNotFound
 	}
 
-	// Delete any existing placements for this item across ALL shelves (not just this shelf)
-	// to ensure an item can only be on one shelf at a time
+	// Lock the item even when it has no placement. The following DELETE then
+	// sees any placement committed by a concurrent assignment while we waited.
+	if _, err := tx.ExecContext(ctx, `SELECT 1 FROM items WHERE id=$1 FOR NO KEY UPDATE`, itemID); err != nil {
+		return ItemPlacement{}, err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM item_shelf_locations WHERE item_id=$1`, itemID); err != nil {
 		return ItemPlacement{}, err
 	}
