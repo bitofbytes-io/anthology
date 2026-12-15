@@ -34,18 +34,18 @@ func TestSessionHandlerStatus(t *testing.T) {
 			if rec.Code != http.StatusOK {
 				t.Fatalf("expected status 200, got %d", rec.Code)
 			}
-			var response struct {
-				Authenticated *bool
-				User          *struct{ Email string }
-			}
+			var response map[string]any
 			if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
 				t.Fatalf("decode session: %v", err)
 			}
-			if response.Authenticated == nil || *response.Authenticated != tt.authenticated {
-				t.Fatalf("expected authenticated=%t", tt.authenticated)
+			if got := response["authenticated"]; got != tt.authenticated {
+				t.Fatalf("expected authenticated=%t, got %v", tt.authenticated, got)
 			}
-			if tt.authenticated && (response.User == nil || response.User.Email != user.Email) {
-				t.Fatalf("expected user %q, got %+v", user.Email, response.User)
+			if tt.authenticated {
+				got, ok := response["user"].(map[string]any)
+				if !ok || got["email"] != user.Email {
+					t.Fatalf("expected user email %q, got %v", user.Email, response["user"])
+				}
 			}
 		})
 	}
