@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -221,9 +222,9 @@ func TestServiceValidateSession(t *testing.T) {
 	}{
 		{name: "empty token", session: valid, user: kept},
 		{name: "expired", token: "token", session: expired, user: kept, wantDeleted: expired.ID},
-		{name: "valid", token: "token", session: valid, user: kept, wantUser: kept},
+		{name: "valid", token: "token", session: valid, user: kept, wantUser: new(*kept)},
 		{name: "removed from allowlist", token: "token", session: valid, user: removed, allowed: allowed, wantDeleted: valid.ID},
-		{name: "still allowlisted", token: "token", session: valid, user: kept, allowed: allowed, wantUser: kept},
+		{name: "still allowlisted", token: "token", session: valid, user: kept, allowed: allowed, wantUser: new(*kept)},
 		{name: "lookup failed", token: "token", findErr: errors.New("boom")},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -237,7 +238,7 @@ func TestServiceValidateSession(t *testing.T) {
 			} else if err != nil {
 				t.Fatalf("ValidateSession returned error: %v", err)
 			}
-			if user != tt.wantUser {
+			if !reflect.DeepEqual(user, tt.wantUser) {
 				t.Errorf("user = %+v, want %+v", user, tt.wantUser)
 			}
 			if repo.deletedID != tt.wantDeleted {
