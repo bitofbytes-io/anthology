@@ -7,7 +7,7 @@ import { ItemService } from '../../services/item.service';
 import { NotificationService } from '../../services/notification.service';
 import { LibraryActionsService } from '../../services/library-actions.service';
 import { SeriesService } from '../../services/series.service';
-import { BookStatus, Item, ItemTypes, ShelfStatusFilters } from '../../models';
+import { BookStatus, Item, ItemTypes, SeriesSummary, ShelfStatusFilters } from '../../models';
 
 const book: Item = {
     id: '1',
@@ -125,6 +125,37 @@ describe(ItemsPageComponent.name, () => {
             }
         },
     );
+
+    it('shows the series summary and its volumes when switching to series view', async () => {
+        const series: SeriesSummary = {
+            seriesName: 'Test Series',
+            ownedCount: 1,
+            status: 'complete',
+            items: [book],
+        };
+        const listSeries = vi
+            .spyOn(TestBed.inject(SeriesService), 'list')
+            .mockReturnValue(of({ series: [series] }));
+        const toggle = page.querySelector<HTMLButtonElement>(
+            '[aria-label="Switch to series view"]',
+        )!;
+        expect(toggle.getAttribute('aria-pressed')).toBe('false');
+
+        toggle.click();
+        await fixture.whenStable();
+
+        expect(toggle.getAttribute('aria-pressed')).toBe('true');
+        expect(listSeries).toHaveBeenCalledWith({ includeItems: true });
+        expect(page.querySelector('app-items-table-view')).toBeNull();
+        const header = page.querySelector<HTMLElement>('mat-expansion-panel-header')!;
+        expect(header.textContent).toContain('Test Series');
+        expect(header.textContent).toContain('1 owned');
+
+        header.click();
+        await fixture.whenStable();
+        expect(header.getAttribute('aria-expanded')).toBe('true');
+        expect(page.querySelector('.volumes-grid .item-card')?.textContent).toContain('Anathem');
+    });
 
     it('renders a cover or placeholder and only offers series navigation for a series', () => {
         page.querySelector<HTMLButtonElement>('[aria-label="Switch to grid view"]')!.click();
