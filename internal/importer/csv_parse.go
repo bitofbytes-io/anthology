@@ -194,6 +194,7 @@ func parseRow(values map[string]string) (rowDraft, error) {
 	}
 
 	draft.input = items.CreateItemInput{
+		FromCSV:        true,
 		Title:          title,
 		Creator:        strings.TrimSpace(values["creator"]),
 		ItemType:       itemType,
@@ -224,21 +225,24 @@ func parseRow(values map[string]string) (rowDraft, error) {
 	return draft, nil
 }
 
-func normalizeHeader(header []string) (map[int]string, error) {
-	columns := make(map[int]string, len(header))
-	seen := map[string]bool{}
+func normalizeHeader(header []string) ([]string, error) {
+	columns := make([]string, len(header))
+	seen := map[string]int{}
 	for idx, raw := range header {
 		cleaned := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(raw, "\ufeff")))
 		if cleaned == "" {
 			continue
 		}
 		columns[idx] = cleaned
-		seen[cleaned] = true
+		if first := seen[cleaned]; first != 0 {
+			return nil, fmt.Errorf("%w: duplicate column %q at positions %d and %d", ErrInvalidCSV, cleaned, first, idx+1)
+		}
+		seen[cleaned] = idx + 1
 	}
 
 	missing := make([]string, 0)
 	for _, column := range requiredColumns {
-		if !seen[column] {
+		if seen[column] == 0 {
 			missing = append(missing, column)
 		}
 	}
@@ -256,9 +260,12 @@ const reversibleEscapeSchemaVersion = 2
 // are removed only for rows exported by Anthology with schemaVersion 2 or
 // later: version 1 exports did not escape values already starting with an
 // apostrophe, and third-party files carry no guard, so both stay verbatim.
-func mapRecord(columns map[int]string, record []string) map[string]string {
+func mapRecord(columns []string, record []string) map[string]string {
 	values := make(map[string]string, len(columns))
 	for idx, column := range columns {
+		if column == "" {
+			continue
+		}
 		if idx >= len(record) {
 			values[column] = ""
 			continue

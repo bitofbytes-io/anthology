@@ -648,7 +648,8 @@ func TestReviewedImportMatchesLegacyImport(t *testing.T) {
 	csv := reviewHeader +
 		"Book,Author,book,2020,300,978-0-00-000000-1,,Desc,https://example.com/c.jpg,Note,FICTION,want_to_read\n" +
 		"Game,Studio,game,2019,,,,,,,,\n" +
-		"Movie,,movie,,,,,,,,,\n" +
+		"Movie,,movie,,,9780306406157,,,,,,\n" +
+		"New book,,book,,,9780306406157,,,,,,\n" +
 		"book,,book,,,,,,,,,\n"
 
 	legacy := newLibraryStore(t)
@@ -674,8 +675,8 @@ func TestReviewedImportMatchesLegacyImport(t *testing.T) {
 		return out
 	}
 	want, got := strip(legacy.owned(t, testOwnerID)), strip(reviewed.owned(t, testOwnerID))
-	if len(want) != 3 || len(got) != 3 {
-		t.Fatalf("expected 3 items each (the lowercase repeat is a duplicate), got %d and %d", len(want), len(got))
+	if len(want) != 4 || len(got) != 4 {
+		t.Fatalf("expected 4 items each (the lowercase repeat is a duplicate), got %d and %d", len(want), len(got))
 	}
 	for title, wantItem := range want {
 		// Without CSV timestamps both imports stamp the current time.

@@ -219,6 +219,7 @@ func (h *ItemHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 
 	// Remove limit for export - we want all matching items
 	opts.Limit = nil
+	opts.ForExport = true
 
 	itemList, err := h.service.List(r.Context(), opts)
 	if err != nil {

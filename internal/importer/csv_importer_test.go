@@ -3,9 +3,13 @@ package importer
 import (
 	"bytes"
 	"context"
+	"encoding/csv"
+	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -158,8 +162,8 @@ func TestCSVImporter_ImportsExtendedFields(t *testing.T) {
 	if input.OwnerID != testOwnerID {
 		t.Fatalf("expected ownerID to be %s, got %s", testOwnerID, input.OwnerID)
 	}
-	if input.CurrentPage == nil || *input.CurrentPage != 42 {
-		t.Fatalf("expected currentPage to be 42")
+	if input.CurrentPage != nil {
+		t.Fatal("finished books must not retain currentPage")
 	}
 	if input.Format != items.FormatHardcover {
 		t.Fatalf("expected format to be HARDCOVER, got %s", input.Format)
@@ -267,33 +271,52 @@ func TestCSVImporter_CapsCatalogLookupsPerImport(t *testing.T) {
 }
 
 func TestCSVImporter_StopsLookupsWhenTimeBudgetIsSpent(t *testing.T) {
-	store := &stubStore{}
-	lookups := &countingCatalog{block: true}
-	importer := NewCSVImporter(store, lookups)
-	importer.lookupBudget = 20 * time.Millisecond
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		store := &stubStore{}
+		lookups := &countingCatalog{block: true}
+		importer := NewCSVImporter(store, lookups)
 
-	csv := "title,creator,itemType,releaseYear,pageCount,isbn13,isbn10,description,coverImage,notes\n" +
-		",,book,,,9780000000001,,,,\n" +
-		",,book,,,9780000000002,,,,\n" +
-		"Titled Book,Author,book,,,,,,,\n"
+		csv := "title,creator,itemType,releaseYear,pageCount,isbn13,isbn10,description,coverImage,notes\n" +
+			"Complete,Author,book,,,,,,,\n" +
+			",,book,,,9780000000001,,,,\n" +
+			",,book,,,9780000000002,,,,\n" +
+			"Titled Book,Author,book,,,,,,,\n"
 
-	summary, err := importer.Import(context.Background(), strings.NewReader(csv), testOwnerID)
-	if err != nil {
-		t.Fatalf("import failed: %v", err)
-	}
-	if lookups.calls != 1 {
-		t.Fatalf("expected a single lookup before the budget ran out, got %d", lookups.calls)
-	}
-	if summary.Imported != 1 {
-		t.Fatalf("expected titled row to import, got %d", summary.Imported)
-	}
-	if len(summary.Failed) != 2 {
-		t.Fatalf("expected 2 failed rows, got %d", len(summary.Failed))
-	}
-	for _, failed := range summary.Failed {
-		if failed.Error != errLookupBudgetExhausted.Error() {
-			t.Fatalf("unexpected failure message: %q", failed.Error)
+		summary, err := importer.Import(ctx, strings.NewReader(csv), testOwnerID)
+		if err != nil {
+			t.Fatalf("import failed: %v", err)
 		}
+		if lookups.calls != 1 {
+			t.Fatalf("expected a single lookup before the budget ran out, got %d", lookups.calls)
+		}
+		if summary.Interrupted || summary.Imported != 2 {
+			t.Fatalf("expected both titled rows to import, got %d", summary.Imported)
+		}
+		if len(summary.Failed) != 2 {
+			t.Fatalf("expected 2 failed rows, got %d", len(summary.Failed))
+		}
+		for _, failed := range summary.Failed {
+			if failed.Error != errLookupBudgetExhausted.Error() {
+				t.Fatalf("unexpected failure message: %q", failed.Error)
+			}
+		}
+	})
+}
+
+func TestDirectImportReportsUnconfirmedSaveAndStops(t *testing.T) {
+	store := newLibraryStore(t)
+	store.repo.fault = func(_ context.Context, _ int32, _ func() (items.Item, error)) (items.Item, error) {
+		return items.Item{}, fmt.Errorf("connection lost: %w", items.ErrSaveOutcomeUnknown)
+	}
+	input := reviewHeader + "First,,book,,,,,,,,,\nSecond,,book,,,,,,,,,\n"
+	summary, err := NewCSVImporter(store, nil).Import(t.Context(), strings.NewReader(input), testOwnerID)
+	if err != nil || !summary.Interrupted || store.creates.Load() != 1 || len(summary.Failed) != 2 {
+		t.Fatalf("unexpected import: %+v, %v", summary, err)
+	}
+	if summary.Failed[0].Error != msgCommitInterrupted || summary.Failed[1].Error != msgCommitAfterUnknown {
+		t.Fatalf("expected distinct unknown and unattempted outcomes: %+v", summary.Failed)
 	}
 }
 
@@ -406,5 +429,27 @@ func TestCSVImporter_UnescapesFormulaGuardOnlyForSchemaV2Exports(t *testing.T) {
 				t.Fatalf("got title %q notes %q; want %q, %q", input.Title, input.Notes, tc.wantTitle, tc.wantNotes)
 			}
 		})
+	}
+}
+
+func TestShippedCSVTemplateAndAmbiguousHeaders(t *testing.T) {
+	data, err := os.ReadFile("../../web/public/csv-import-template.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := readRows(bytes.NewReader(data)); err != nil || len(rows) == 0 {
+		t.Fatalf("template rows: %d, %v", len(rows), err)
+	}
+	header, err := csv.NewReader(bytes.NewReader(data)).Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := normalizeHeader(header); err != nil {
+		t.Fatalf("template rejected: %v", err)
+	}
+	for _, extra := range []string{" TITLE ", "\ufefftitle", "title"} {
+		if _, err := normalizeHeader(append(header, extra)); !errors.Is(err, ErrInvalidCSV) || !strings.Contains(err.Error(), "positions 1 and 11") {
+			t.Fatalf("ambiguous header %q: %v", extra, err)
+		}
 	}
 }

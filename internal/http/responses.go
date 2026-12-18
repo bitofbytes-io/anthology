@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 
@@ -51,14 +52,22 @@ func decodeJSONBodyLimit(w http.ResponseWriter, r *http.Request, dst any, limit 
 
 	decoder := json.NewDecoder(limited)
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(dst); err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			return fmt.Errorf("%w (max %d bytes)", errPayloadTooLarge, maxErr.Limit)
+	err := decoder.Decode(dst)
+	if err == nil {
+		err = decoder.Decode(new(json.RawMessage))
+		if errors.Is(err, io.EOF) {
+			return nil
 		}
-		return err
+		if err == nil {
+			return errors.New("multiple JSON values")
+		}
 	}
-	return nil
+
+	var maxErr *http.MaxBytesError
+	if errors.As(err, &maxErr) {
+		return fmt.Errorf("%w (max %d bytes)", errPayloadTooLarge, maxErr.Limit)
+	}
+	return err
 }
 
 func writeJSONError(w http.ResponseWriter, err error) {

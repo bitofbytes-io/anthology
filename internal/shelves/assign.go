@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -18,19 +19,17 @@ func (s *Service) AssignItem(ctx context.Context, shelfID, slotID, itemID uuid.U
 		return ShelfWithLayout{}, err
 	}
 
-	return s.assignToSlot(ctx, shelfID, slotID, itemID, ownerID)
-}
-
-func (s *Service) assignToSlot(ctx context.Context, shelfID, slotID, itemID, ownerID uuid.UUID) (ShelfWithLayout, error) {
-	if _, err := s.repo.AssignItemToSlot(ctx, shelfID, ownerID, slotID, itemID); err != nil {
+	defer s.lockPlacementCache()()
+	if _, err := s.repo.AssignItemToSlot(ctx, shelfID, ownerID, slotID, itemID, MoveToSlot); err != nil {
 		return ShelfWithLayout{}, err
 	}
 	return s.refreshPlacement(ctx, shelfID, itemID, ownerID)
 }
 
 // RemoveItem removes an item from a slot, leaving it unplaced on the shelf.
-func (s *Service) RemoveItem(ctx context.Context, shelfID, slotID, itemID uuid.UUID, ownerID uuid.UUID) (ShelfWithLayout, error) {
-	if err := s.repo.RemoveItemFromSlot(ctx, shelfID, ownerID, slotID, itemID); err != nil {
+func (s *Service) RemoveItem(ctx context.Context, shelfID, slotID, itemID, ownerID uuid.UUID, expected *uuid.UUID) (ShelfWithLayout, error) {
+	defer s.lockPlacementCache()()
+	if err := s.repo.RemoveItemFromSlot(ctx, shelfID, ownerID, slotID, itemID, expected); err != nil {
 		return ShelfWithLayout{}, err
 	}
 
@@ -55,71 +54,42 @@ func (s *Service) ScanAndAssign(ctx context.Context, shelfID, slotID uuid.UUID, 
 	if isbn == "" {
 		return ScanAndAssignResult{}, fmt.Errorf("%w: isbn is required", ErrValidation)
 	}
-	if !items.IsISBN(isbn) {
+	isbn = catalog.NormalizeISBN(isbn)
+	if isbn == "" {
 		return ScanAndAssignResult{}, fmt.Errorf("%w: isbn must be an ISBN-10 or ISBN-13", ErrValidation)
 	}
 
-	// Verify shelf and slot exist
-	shelf, err := s.repo.GetShelf(ctx, shelfID, ownerID)
-	if err != nil {
+	if err := s.repo.CheckSlot(ctx, shelfID, ownerID, slotID); err != nil {
 		return ScanAndAssignResult{}, err
 	}
 
-	slotExists := false
-	for _, slot := range shelf.Slots {
-		if slot.ID == slotID {
-			slotExists = true
-			break
-		}
-	}
-	if !slotExists {
-		return ScanAndAssignResult{}, ErrSlotNotFound
-	}
-
-	// Check if item already exists with this ISBN
-	var existingItem *items.Item
-	found, err := s.itemsRepo.FindByISBN(ctx, isbn, ownerID)
-	switch {
-	case err == nil:
-		existingItem = &found
-	case !errors.Is(err, items.ErrNotFound):
-		return ScanAndAssignResult{}, err
-	}
-
-	var itemID uuid.UUID
-	status := ScanStatusCreated
-
-	if existingItem != nil {
-		// Item exists - check if it's already in this slot
-		itemID = existingItem.ID
-		if existingItem.ShelfPlacement != nil &&
-			existingItem.ShelfPlacement.ShelfID == shelfID &&
-			existingItem.ShelfPlacement.SlotID == slotID {
-			status = ScanStatusPresent
-			return ScanAndAssignResult{
-				Item:   *existingItem,
-				Status: status,
-			}, nil
-		}
-		status = ScanStatusMoved
-	} else {
-		// Item doesn't exist - lookup metadata and create it
-		metadata, err := s.catalogSvc.Lookup(ctx, isbn, catalog.CategoryBook)
-		if err != nil {
-			if errors.Is(err, catalog.ErrNotFound) || errors.Is(err, catalog.ErrInvalidQuery) {
+	book, err := s.itemsRepo.FindByISBN(ctx, isbn, ownerID)
+	mode := MoveToSlot
+	created := false
+	if errors.Is(err, items.ErrNotFound) {
+		metadata, lookupErr := s.catalogSvc.Lookup(ctx, isbn, catalog.CategoryBook)
+		if lookupErr != nil {
+			if errors.Is(lookupErr, catalog.ErrNotFound) || errors.Is(lookupErr, catalog.ErrInvalidQuery) {
 				return ScanAndAssignResult{}, ErrISBNNotFound
 			}
-			return ScanAndAssignResult{}, fmt.Errorf("failed to lookup ISBN: %w", err)
+			return ScanAndAssignResult{}, fmt.Errorf("failed to lookup ISBN: %w", lookupErr)
 		}
 
-		if len(metadata) == 0 {
+		// Exact lookups supply the scanned ISBN. Keyword fallbacks must
+		// independently identify the edition before we save a match.
+		match := slices.IndexFunc(metadata, func(m catalog.Metadata) bool {
+			return items.MatchesScannedISBN(isbn, m.ISBN13, m.ISBN10)
+		})
+		if match < 0 {
 			return ScanAndAssignResult{}, ErrISBNNotFound
 		}
+		meta := metadata[match]
+		if len(isbn) == 10 {
+			meta.ISBN10 = isbn
+		} else {
+			meta.ISBN13 = isbn
+		}
 
-		// Use the first result
-		meta := metadata[0]
-
-		// Create the item
 		createInput := items.CreateItemInput{
 			OwnerID:        ownerID,
 			Title:          meta.Title,
@@ -137,26 +107,55 @@ func (s *Service) ScanAndAssign(ctx context.Context, shelfID, slotID uuid.UUID, 
 			GoogleVolumeId: meta.GoogleVolumeId,
 		}
 
-		newItem, err := s.itemService.Create(ctx, createInput)
-		if err != nil {
-			return ScanAndAssignResult{}, fmt.Errorf("failed to create item: %w", err)
+		book, created, err = s.itemService.FindOrCreateScannedBook(ctx, isbn, createInput)
+		// A book added by someone else during lookup may have been displaced
+		// by a layout edit. An empty placement is not permission to move it.
+		mode = ConfirmSlot
+		if created {
+			mode = PlaceIfUnassigned
 		}
-
-		itemID = newItem.ID
+	} else if inSlot(book, shelfID, slotID) {
+		mode = ConfirmSlot
 	}
-
-	if _, err := s.assignToSlot(ctx, shelfID, slotID, itemID, ownerID); err != nil {
+	if err != nil {
 		return ScanAndAssignResult{}, err
 	}
+	itemID := book.ID
+	defer s.lockPlacementCache()()
+	changed, err := s.repo.AssignItemToSlot(ctx, shelfID, ownerID, slotID, itemID, mode)
+	if err != nil {
+		return ScanAndAssignResult{}, err
+	}
+	status := ScanStatusMoved
+	if !changed {
+		status = ScanStatusPresent
+	} else if created {
+		status = ScanStatusCreated
+	}
+	// PostgreSQL reads placements directly. Only the in-memory cache needs a refresh.
+	if _, ok := s.itemsRepo.(placementCacheUpdater); ok && mode != ConfirmSlot {
+		layout, err := s.repo.GetShelf(ctx, shelfID, ownerID)
+		if err != nil {
+			return ScanAndAssignResult{}, err
+		}
+		if err := s.updateItemPlacementCache(ctx, layout, []uuid.UUID{itemID}); err != nil {
+			return ScanAndAssignResult{}, err
+		}
+	}
 
-	// Get the final item to return
+	// A later move can commit between assignment and loading the response.
 	finalItem, err := s.itemsRepo.Get(ctx, itemID, ownerID)
 	if err != nil {
 		return ScanAndAssignResult{}, err
 	}
 
-	return ScanAndAssignResult{
-		Item:   finalItem,
-		Status: status,
-	}, nil
+	if !inSlot(finalItem, shelfID, slotID) {
+		return ScanAndAssignResult{}, ErrPlacementChanged
+	}
+	return ScanAndAssignResult{Item: finalItem, Status: status}, nil
+}
+
+func inSlot(book items.Item, shelfID, slotID uuid.UUID) bool {
+	place := book.ShelfPlacement
+	return place != nil && place.ShelfID == shelfID && place.SlotID == slotID
 }

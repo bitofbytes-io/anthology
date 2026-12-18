@@ -5,16 +5,15 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"io"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 	"time"
-
-	"log/slog"
 
 	"github.com/google/uuid"
 
@@ -128,25 +127,27 @@ func TestItemHandlerImportCSVUnavailable(t *testing.T) {
 func TestItemHandlerExportCSV(t *testing.T) {
 	now := time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)
 	itemOld := items.Item{
-		ID:        uuid.New(),
-		Title:     "Old Title",
-		Creator:   "Old Creator",
-		ItemType:  items.ItemTypeBook,
-		OwnerID:   testOwnerID,
+		ID:            uuid.New(),
+		Title:         "Old Title",
+		Creator:       "Old Creator",
+		ItemType:      items.ItemTypeBook,
+		OwnerID:       testOwnerID,
+		ReadingStatus: items.BookStatusReading, ShelfPlacement: &items.ShelfPlacement{},
 		CreatedAt: now.Add(-24 * time.Hour),
 		UpdatedAt: now.Add(-24 * time.Hour),
 	}
 	itemNew := items.Item{
-		ID:        uuid.New(),
-		Title:     "New Title",
-		Creator:   "New Creator",
-		ItemType:  items.ItemTypeBook,
-		OwnerID:   testOwnerID,
+		ID:            uuid.New(),
+		Title:         "New Title",
+		Creator:       "New Creator",
+		ItemType:      items.ItemTypeBook,
+		OwnerID:       testOwnerID,
+		ReadingStatus: items.BookStatusReading, ShelfPlacement: &items.ShelfPlacement{},
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
 	repo := &exportRepoStub{
-		items: []items.Item{itemOld, itemNew},
+		Repository: items.NewInMemoryRepository([]items.Item{itemOld, itemNew}),
 	}
 	service := items.NewService(repo)
 	handler := NewItemHandler(service, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -256,13 +257,12 @@ func (s *csvStoreStub) List(ctx context.Context, opts items.ListOptions) ([]item
 
 type exportRepoStub struct {
 	items.Repository
-	items    []items.Item
 	lastOpts items.ListOptions
 }
 
 func (s *exportRepoStub) List(ctx context.Context, opts items.ListOptions) ([]items.Item, error) {
 	s.lastOpts = opts
-	return slices.Clone(s.items), nil
+	return s.Repository.List(ctx, opts)
 }
 
 type slowCatalogStub struct {
@@ -276,4 +276,17 @@ func (s slowCatalogStub) Lookup(ctx context.Context, query string, category cata
 		return nil, ctx.Err()
 	}
 	return []catalog.Metadata{{Title: "Looked Up " + query, ItemType: string(items.ItemTypeBook)}}, nil
+}
+
+func TestDecodeJSONBodyRequiresEOF(t *testing.T) {
+	for _, tc := range []struct {
+		body     string
+		tooLarge bool
+	}{{"{}{}", false}, {"{}x", false}, {"{}   ", true}} {
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.body))
+		err := decodeJSONBodyLimit(httptest.NewRecorder(), req, &struct{}{}, 4)
+		if err == nil || errors.Is(err, errPayloadTooLarge) != tc.tooLarge {
+			t.Errorf("body %q: %v", tc.body, err)
+		}
+	}
 }

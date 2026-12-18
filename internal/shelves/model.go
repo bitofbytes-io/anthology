@@ -25,6 +25,30 @@ var ErrDuplicateName = errors.New("a shelf with this name already exists")
 // ErrISBNNotFound is returned when a scanned barcode cannot be found in the catalog.
 var ErrISBNNotFound = errors.New("no results found for scanned barcode")
 
+// ErrPlacementChanged indicates another request changed the expected placement.
+var ErrPlacementChanged = errors.New("the placement changed. Check the shelf before trying again")
+
+// PlacementMode limits what a scan may change after its initial read.
+type PlacementMode int
+
+const (
+	ConfirmSlot       PlacementMode = iota // Report a match, never write.
+	PlaceIfUnassigned                      // Only the scan that created this book can place it.
+	MoveToSlot                             // The owner deliberately selected an existing book.
+)
+
+// shouldAssign runs under the placement lock in both repositories.
+// A record with a NULL slot is a removal, distinct from no record at all.
+func (mode PlacementMode) shouldAssign(current *ItemPlacement, slotID uuid.UUID) (bool, error) {
+	if current != nil && current.ShelfSlotID != nil && *current.ShelfSlotID == slotID {
+		return false, nil
+	}
+	if mode == MoveToSlot || (mode == PlaceIfUnassigned && current == nil) {
+		return true, nil
+	}
+	return false, ErrPlacementChanged
+}
+
 // ScanStatus indicates the result of a scan operation.
 type ScanStatus string
 
@@ -142,7 +166,9 @@ type Repository interface {
 	CreateShelf(ctx context.Context, shelf Shelf, rows []ShelfRow, columns []ShelfColumn, slots []ShelfSlot) (ShelfWithLayout, error)
 	ListShelves(ctx context.Context, ownerID uuid.UUID) ([]ShelfSummary, error)
 	GetShelf(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID) (ShelfWithLayout, error)
+	CheckSlot(ctx context.Context, shelfID, ownerID, slotID uuid.UUID) error
 	SaveLayout(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID, rows []ShelfRow, columns []ShelfColumn, slots []ShelfSlot, removedSlotIDs []uuid.UUID) error
-	AssignItemToSlot(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID, slotID uuid.UUID, itemID uuid.UUID) (ItemPlacement, error)
-	RemoveItemFromSlot(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID, slotID uuid.UUID, itemID uuid.UUID) error
+	// AssignItemToSlot reports false without rewriting a matching placement.
+	AssignItemToSlot(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID, slotID uuid.UUID, itemID uuid.UUID, mode PlacementMode) (changed bool, err error)
+	RemoveItemFromSlot(ctx context.Context, shelfID, ownerID, slotID, itemID uuid.UUID, expected *uuid.UUID) error
 }

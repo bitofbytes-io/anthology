@@ -171,10 +171,14 @@ type postgresInsertSession struct {
 
 func (s *postgresInsertSession) List(ctx context.Context) ([]Item, error) {
 	var rows itemRows
-	if err := s.conn.SelectContext(ctx, &rows, baseSelect+" WHERE i.owner_id = $1", s.ownerID); err != nil {
+	if err := s.conn.SelectContext(ctx, &rows, duplicateSelect+" WHERE i.owner_id = $1"+newestFirst, s.ownerID); err != nil {
 		return nil, fmt.Errorf("list items: %w", err)
 	}
 	return rows.toItems(), nil
+}
+
+func (s *postgresInsertSession) FindByISBN(ctx context.Context, isbn string) (Item, error) {
+	return findByISBN(ctx, s.conn, isbn, s.ownerID)
 }
 
 func (s *postgresInsertSession) Insert(ctx context.Context, item Item) (Item, error) {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -32,7 +33,7 @@ func (h *ShelfHandler) handleShelfError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, items.ErrValidation):
 		writeError(w, http.StatusBadRequest, itemValidationMessage(err))
-	case errors.Is(err, shelves.ErrDuplicateName):
+	case errors.Is(err, shelves.ErrDuplicateName), errors.Is(err, shelves.ErrPlacementChanged):
 		writeError(w, http.StatusConflict, err.Error())
 	default:
 		h.logger.Error("shelf operation failed", "error", err)
@@ -141,14 +142,8 @@ func (h *ShelfHandler) UpdateLayout(w http.ResponseWriter, r *http.Request) {
 func (h *ShelfHandler) AssignItem(w http.ResponseWriter, r *http.Request) {
 	user := UserFromContext(r.Context())
 
-	shelfID, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid shelf id")
-		return
-	}
-	slotID, err := uuid.Parse(chi.URLParam(r, "slotId"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid slot id")
+	shelfID, slotID, ok := shelfSlotIDs(w, r)
+	if !ok {
 		return
 	}
 
@@ -183,14 +178,8 @@ func (h *ShelfHandler) AssignItem(w http.ResponseWriter, r *http.Request) {
 func (h *ShelfHandler) RemoveItem(w http.ResponseWriter, r *http.Request) {
 	user := UserFromContext(r.Context())
 
-	shelfID, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid shelf id")
-		return
-	}
-	slotID, err := uuid.Parse(chi.URLParam(r, "slotId"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid slot id")
+	shelfID, slotID, ok := shelfSlotIDs(w, r)
+	if !ok {
 		return
 	}
 	itemID, err := uuid.Parse(chi.URLParam(r, "itemId"))
@@ -199,7 +188,22 @@ func (h *ShelfHandler) RemoveItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	shelf, err := h.svc.RemoveItem(r.Context(), shelfID, slotID, itemID, user.ID)
+	// Older clients did not include the placement seen when removal was requested.
+	var expected *uuid.UUID
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid placement query")
+		return
+	}
+	if query.Has("placementId") {
+		id, err := uuid.Parse(query.Get("placementId"))
+		if err != nil || len(query["placementId"]) != 1 {
+			writeError(w, http.StatusBadRequest, "invalid placement id")
+			return
+		}
+		expected = &id
+	}
+	shelf, err := h.svc.RemoveItem(r.Context(), shelfID, slotID, itemID, user.ID, expected)
 	if err != nil {
 		h.handleShelfError(w, err)
 		return
@@ -213,14 +217,8 @@ func (h *ShelfHandler) RemoveItem(w http.ResponseWriter, r *http.Request) {
 func (h *ShelfHandler) ScanAndAssign(w http.ResponseWriter, r *http.Request) {
 	user := UserFromContext(r.Context())
 
-	shelfID, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid shelf id")
-		return
-	}
-	slotID, err := uuid.Parse(chi.URLParam(r, "slotId"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid slot id")
+	shelfID, slotID, ok := shelfSlotIDs(w, r)
+	if !ok {
 		return
 	}
 
@@ -244,4 +242,18 @@ func (h *ShelfHandler) ScanAndAssign(w http.ResponseWriter, r *http.Request) {
 
 	h.logger.Info("shelf scan completed", "user_id", user.ID, "shelf_id", shelfID, "slot_id", slotID, "item_id", result.Item.ID, "status", result.Status)
 	writeJSON(w, http.StatusOK, result)
+}
+
+func shelfSlotIDs(w http.ResponseWriter, r *http.Request) (uuid.UUID, uuid.UUID, bool) {
+	shelfID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid shelf id")
+		return uuid.Nil, uuid.Nil, false
+	}
+	slotID, err := uuid.Parse(chi.URLParam(r, "slotId"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid slot id")
+		return uuid.Nil, uuid.Nil, false
+	}
+	return shelfID, slotID, true
 }

@@ -4,11 +4,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
-
-	"log/slog"
 
 	"anthology/internal/catalog"
 )
@@ -16,13 +15,13 @@ import (
 type mockCatalogService struct {
 	metadata     []catalog.Metadata
 	err          error
-	lastCtx      context.Context
+	called       bool
 	lastQuery    string
 	lastCategory catalog.Category
 }
 
-func (m *mockCatalogService) Lookup(ctx context.Context, query string, category catalog.Category) ([]catalog.Metadata, error) {
-	m.lastCtx = ctx
+func (m *mockCatalogService) Lookup(_ context.Context, query string, category catalog.Category) ([]catalog.Metadata, error) {
+	m.called = true
 	m.lastQuery = query
 	m.lastCategory = category
 	return m.metadata, m.err
@@ -52,67 +51,30 @@ func TestCatalogHandlerLookupSuccess(t *testing.T) {
 	}
 }
 
-func TestCatalogHandlerLookupMissingQuery(t *testing.T) {
-	handler := NewCatalogHandler(&mockCatalogService{}, newTestLogger())
-
-	req := httptest.NewRequest(http.MethodGet, "/api/catalog/lookup?category=book", nil)
-	rr := httptest.NewRecorder()
-
-	handler.Lookup(rr, req)
-
-	if rr.Code != http.StatusBadRequest {
-		t.Fatalf("expected status 400, got %d", rr.Code)
-	}
-}
-
-func TestCatalogHandlerLookupMissingCategory(t *testing.T) {
-	handler := NewCatalogHandler(&mockCatalogService{}, newTestLogger())
-
-	req := httptest.NewRequest(http.MethodGet, "/api/catalog/lookup?query=test", nil)
-	rr := httptest.NewRecorder()
-
-	handler.Lookup(rr, req)
-
-	if rr.Code != http.StatusBadRequest {
-		t.Fatalf("expected status 400, got %d", rr.Code)
-	}
-}
-
-func TestCatalogHandlerLookupNotFound(t *testing.T) {
-	handler := NewCatalogHandler(&mockCatalogService{err: catalog.ErrNotFound}, newTestLogger())
-
-	req := httptest.NewRequest(http.MethodGet, "/api/catalog/lookup?query=test&category=book", nil)
-	rr := httptest.NewRecorder()
-
-	handler.Lookup(rr, req)
-
-	if rr.Code != http.StatusNotFound {
-		t.Fatalf("expected status 404, got %d", rr.Code)
-	}
-}
-
-func TestCatalogHandlerLookupUnsupported(t *testing.T) {
-	handler := NewCatalogHandler(&mockCatalogService{err: catalog.ErrUnsupportedCategory}, newTestLogger())
-
-	req := httptest.NewRequest(http.MethodGet, "/api/catalog/lookup?query=test&category=game", nil)
-	rr := httptest.NewRecorder()
-
-	handler.Lookup(rr, req)
-
-	if rr.Code != http.StatusBadRequest {
-		t.Fatalf("expected status 400, got %d", rr.Code)
-	}
-}
-
-func TestCatalogHandlerLookupServerError(t *testing.T) {
-	handler := NewCatalogHandler(&mockCatalogService{err: errors.New("boom")}, newTestLogger())
-
-	req := httptest.NewRequest(http.MethodGet, "/api/catalog/lookup?query=test&category=book", nil)
-	rr := httptest.NewRecorder()
-
-	handler.Lookup(rr, req)
-
-	if rr.Code != http.StatusBadGateway {
-		t.Fatalf("expected status 502, got %d", rr.Code)
+func TestCatalogHandlerLookupErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name, params string
+		err          error
+		status       int
+	}{
+		{"missing query", "category=book", nil, http.StatusBadRequest},
+		{"missing category", "query=test", nil, http.StatusBadRequest},
+		{"invalid query", "query=test&category=book", catalog.ErrInvalidQuery, http.StatusBadRequest},
+		{"not found", "query=test&category=book", catalog.ErrNotFound, http.StatusNotFound},
+		{"unsupported", "query=test&category=game", catalog.ErrUnsupportedCategory, http.StatusBadRequest},
+		{"server error", "query=test&category=book", errors.New("boom"), http.StatusBadGateway},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lookup := &mockCatalogService{err: tc.err}
+			req := httptest.NewRequest(http.MethodGet, "/api/catalog/lookup?"+tc.params, nil)
+			rr := httptest.NewRecorder()
+			NewCatalogHandler(lookup, newTestLogger()).Lookup(rr, req)
+			if rr.Code != tc.status {
+				t.Fatalf("status = %d, want %d", rr.Code, tc.status)
+			}
+			if want := tc.err != nil; lookup.called != want {
+				t.Fatalf("lookup called = %v, want %v", lookup.called, want)
+			}
+		})
 	}
 }

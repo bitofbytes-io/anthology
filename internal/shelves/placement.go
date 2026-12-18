@@ -9,14 +9,20 @@ import (
 )
 
 type placementCacheUpdater interface {
+	LockShelfPlacements() func()
 	UpdateShelfPlacement(ctx context.Context, itemID uuid.UUID, placement *items.ShelfPlacement) error
 }
 
-func (s *Service) attachItems(ctx context.Context, layout ShelfWithLayout, ownerID uuid.UUID) (ShelfWithLayout, error) {
-	itemIDs := make([]uuid.UUID, 0, len(layout.Placements))
-	for _, placement := range layout.Placements {
-		itemIDs = append(itemIDs, placement.Placement.ItemID)
+// PostgreSQL reads the current placement directly and needs no cache lock.
+func (s *Service) lockPlacementCache() func() {
+	if cache, ok := s.itemsRepo.(placementCacheUpdater); ok {
+		return cache.LockShelfPlacements()
 	}
+	return func() {}
+}
+
+func (s *Service) attachItems(ctx context.Context, layout ShelfWithLayout, ownerID uuid.UUID) (ShelfWithLayout, error) {
+	itemIDs := itemIDsFromLayout(layout)
 	itemsList, err := s.itemsRepo.ListByIDs(ctx, itemIDs, ownerID)
 	if err != nil {
 		return ShelfWithLayout{}, err
@@ -93,23 +99,11 @@ func (s *Service) updateItemPlacementCache(ctx context.Context, layout ShelfWith
 }
 
 func itemIDsFromLayout(layout ShelfWithLayout) []uuid.UUID {
-	seen := make(map[uuid.UUID]struct{})
-	var ids []uuid.UUID
-	for _, placement := range layout.Placements {
-		itemID := placement.Placement.ItemID
-		if _, ok := seen[itemID]; ok {
-			continue
+	ids := make([]uuid.UUID, 0, len(layout.Placements)+len(layout.Unplaced))
+	for _, entries := range [][]PlacementWithItem{layout.Placements, layout.Unplaced} {
+		for _, entry := range entries {
+			ids = append(ids, entry.Placement.ItemID)
 		}
-		seen[itemID] = struct{}{}
-		ids = append(ids, itemID)
-	}
-	for _, placement := range layout.Unplaced {
-		itemID := placement.Placement.ItemID
-		if _, ok := seen[itemID]; ok {
-			continue
-		}
-		seen[itemID] = struct{}{}
-		ids = append(ids, itemID)
 	}
 	return ids
 }

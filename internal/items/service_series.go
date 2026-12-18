@@ -40,7 +40,7 @@ func summarizeSeries(name string, items []Item) SeriesSummary {
 
 // ListSeries returns all series with aggregated statistics and missing volume detection.
 func (s *Service) ListSeries(ctx context.Context, opts SeriesListOptions, ownerID uuid.UUID) (SeriesListResponse, error) {
-	summaries, err := s.repo.ListSeries(ctx, ownerID)
+	summaries, err := s.repo.ListSeries(ctx, ownerID, opts.IncludeItems)
 	if err != nil {
 		return SeriesListResponse{}, err
 	}
@@ -91,34 +91,14 @@ func (s *Service) UpdateSeriesName(ctx context.Context, oldName, newName string,
 	if newName == "" {
 		return SeriesSummary{}, validationErr("new series name is required")
 	}
-	if len(newName) > 200 {
-		return SeriesSummary{}, validationErr("series name must be 200 characters or less")
+	if err := validateSeriesName(newName); err != nil {
+		return SeriesSummary{}, err
 	}
-
-	// Verify series exists
-	_, err := s.repo.GetSeriesByName(ctx, oldName, ownerID)
+	summary, err := s.repo.RenameSeries(ctx, oldName, newName, ownerID)
 	if err != nil {
 		return SeriesSummary{}, err
 	}
-
-	// Check if target name already exists (case-insensitive).
-	existingNames, err := s.repo.ListSeriesNamesByNameCI(ctx, newName, ownerID)
-	if err != nil {
-		return SeriesSummary{}, err
-	}
-	for _, seriesName := range existingNames {
-		if seriesName != oldName {
-			return SeriesSummary{}, validationErr("a series with this name already exists")
-		}
-	}
-
-	_, err = s.repo.UpdateSeriesName(ctx, oldName, newName, ownerID)
-	if err != nil {
-		return SeriesSummary{}, err
-	}
-
-	// Return the updated series
-	return s.GetSeriesByName(ctx, newName, ownerID)
+	return s.enrichSeriesSummary(summary), nil
 }
 
 // DeleteSeries removes series association from all items in a series.
@@ -129,13 +109,11 @@ func (s *Service) DeleteSeries(ctx context.Context, seriesName string, ownerID u
 		return 0, validationErr("series name is required")
 	}
 
-	// Verify series exists
-	_, err := s.repo.GetSeriesByName(ctx, seriesName, ownerID)
-	if err != nil {
-		return 0, err
+	count, err := s.repo.ClearSeriesName(ctx, seriesName, ownerID)
+	if err == nil && count == 0 {
+		return 0, ErrNotFound
 	}
-
-	return s.repo.ClearSeriesName(ctx, seriesName, ownerID)
+	return count, err
 }
 
 // enrichSeriesSummary calculates missing volumes and status for a series.

@@ -6,24 +6,10 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/jmoiron/sqlx"
 
 	"anthology/internal/items"
 	"anthology/internal/platform/testdb"
 )
-
-func createImportTestUser(t *testing.T, db *sqlx.DB) uuid.UUID {
-	t.Helper()
-	owner := uuid.New()
-	if _, err := db.Exec(`INSERT INTO users(id,email,oauth_provider,oauth_provider_id) VALUES($1,$2,'test',$2)`, owner, owner.String()); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_, _ = db.Exec(`DELETE FROM items WHERE owner_id=$1`, owner)
-		_, _ = db.Exec(`DELETE FROM users WHERE id=$1`, owner)
-	})
-	return owner
-}
 
 // TestPostgresOverlappingCommitsAcrossPoolsSaveOnce commits the same reviewed
 // row many times at once through two importers with separate connection
@@ -35,7 +21,7 @@ func TestPostgresOverlappingCommitsAcrossPoolsSaveOnce(t *testing.T) {
 		NewCSVImporter(items.NewService(items.NewPostgresRepository(first)), nil),
 		NewCSVImporter(items.NewService(items.NewPostgresRepository(second)), nil),
 	}
-	owners := []uuid.UUID{createImportTestUser(t, first), createImportTestUser(t, first), createImportTestUser(t, first)}
+	owners := []uuid.UUID{testdb.CreateOwner(t, first), testdb.CreateOwner(t, first), testdb.CreateOwner(t, first)}
 	const commitsPerOwner = 6
 
 	type outcome struct {

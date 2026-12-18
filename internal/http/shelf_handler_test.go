@@ -96,7 +96,7 @@ func TestShelfScanValidationErrorsReturnBadRequest(t *testing.T) {
 		message  string
 	}{
 		{"not an ISBN", "012345678905", nil, "isbn must be an ISBN-10 or ISBN-13"},
-		{"catalog result fails item validation", "9780306406157", []catalog.Metadata{{ItemType: "book"}}, "title is required"},
+		{"catalog result fails item validation", "9780306406157", []catalog.Metadata{{ItemType: "book", ISBN13: "9780306406157"}}, "title is required"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

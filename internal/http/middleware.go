@@ -73,7 +73,7 @@ func newAuthMiddleware(authService *auth.Service, logger *slog.Logger) func(http
 			user, err := authService.ValidateSession(r.Context(), cookie.Value)
 			if err != nil {
 				logger.Error("session validation error", "error", err)
-				unauthorized(w)
+				writeError(w, http.StatusServiceUnavailable, "session temporarily unavailable")
 				return
 			}
 
