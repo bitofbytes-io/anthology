@@ -27,9 +27,9 @@ func (s *Service) AssignItem(ctx context.Context, shelfID, slotID, itemID uuid.U
 }
 
 // RemoveItem removes an item from a slot, leaving it unplaced on the shelf.
-func (s *Service) RemoveItem(ctx context.Context, shelfID, slotID, itemID uuid.UUID, ownerID uuid.UUID) (ShelfWithLayout, error) {
+func (s *Service) RemoveItem(ctx context.Context, shelfID, slotID, itemID, ownerID uuid.UUID, expected *uuid.UUID) (ShelfWithLayout, error) {
 	defer s.lockPlacementCache()()
-	if err := s.repo.RemoveItemFromSlot(ctx, shelfID, ownerID, slotID, itemID); err != nil {
+	if err := s.repo.RemoveItemFromSlot(ctx, shelfID, ownerID, slotID, itemID, expected); err != nil {
 		return ShelfWithLayout{}, err
 	}
 

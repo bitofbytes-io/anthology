@@ -25,8 +25,8 @@ var ErrDuplicateName = errors.New("a shelf with this name already exists")
 // ErrISBNNotFound is returned when a scanned barcode cannot be found in the catalog.
 var ErrISBNNotFound = errors.New("no results found for scanned barcode")
 
-// ErrPlacementChanged indicates another request changed placement during lookup.
-var ErrPlacementChanged = errors.New("the library changed during the scan. Check the current placement before scanning again")
+// ErrPlacementChanged indicates another request changed the expected placement.
+var ErrPlacementChanged = errors.New("the placement changed. Check the shelf before trying again")
 
 // PlacementMode limits what a scan may change after its initial read.
 type PlacementMode int
@@ -170,5 +170,5 @@ type Repository interface {
 	SaveLayout(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID, rows []ShelfRow, columns []ShelfColumn, slots []ShelfSlot, removedSlotIDs []uuid.UUID) error
 	// AssignItemToSlot reports false without rewriting a matching placement.
 	AssignItemToSlot(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID, slotID uuid.UUID, itemID uuid.UUID, mode PlacementMode) (changed bool, err error)
-	RemoveItemFromSlot(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID, slotID uuid.UUID, itemID uuid.UUID) error
+	RemoveItemFromSlot(ctx context.Context, shelfID, ownerID, slotID, itemID uuid.UUID, expected *uuid.UUID) error
 }

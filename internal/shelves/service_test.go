@@ -35,7 +35,7 @@ func seedUnplaced(t *testing.T, svc *Service, slot ShelfSlot, book items.Item) {
 	if _, err := svc.AssignItem(t.Context(), slot.ShelfID, slot.ID, book.ID, book.OwnerID); err != nil {
 		t.Fatalf("assign item: %v", err)
 	}
-	if _, err := svc.RemoveItem(t.Context(), slot.ShelfID, slot.ID, book.ID, book.OwnerID); err != nil {
+	if _, err := svc.RemoveItem(t.Context(), slot.ShelfID, slot.ID, book.ID, book.OwnerID, nil); err != nil {
 		t.Fatalf("remove item: %v", err)
 	}
 }
@@ -90,7 +90,8 @@ func TestAssignItemUpdatesItemPlacementInMemoryRepo(t *testing.T) {
 	svc, shelf := newShelfFixture(t, itemsRepo, nil)
 	shelfID, slot := shelf.Shelf.ID, shelf.Slots[0]
 
-	if _, err := svc.AssignItem(ctx, shelfID, slot.ID, item.ID, testOwnerID); err != nil {
+	assigned, err := svc.AssignItem(ctx, shelfID, slot.ID, item.ID, testOwnerID)
+	if err != nil {
 		t.Fatalf("assign item: %v", err)
 	}
 
@@ -108,7 +109,7 @@ func TestAssignItemUpdatesItemPlacementInMemoryRepo(t *testing.T) {
 		t.Fatalf("expected row/col to match slot")
 	}
 
-	if _, err := svc.RemoveItem(ctx, shelfID, slot.ID, item.ID, testOwnerID); err != nil {
+	if _, err := svc.RemoveItem(ctx, shelfID, slot.ID, item.ID, testOwnerID, &assigned.Placements[0].Placement.ID); err != nil {
 		t.Fatalf("remove item: %v", err)
 	}
 	stored, err = itemsRepo.Get(ctx, item.ID, testOwnerID)

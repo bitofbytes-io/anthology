@@ -59,7 +59,7 @@ func TestScanAndAssignMatchesExistingBookAcrossISBNForms(t *testing.T) {
 		t.Fatalf("read-only confirmation: %+v, %v", confirmed, err)
 	}
 	// The opposite stale read must not re-shelve a removed book.
-	if err := svc.repo.RemoveItemFromSlot(t.Context(), shelf.Shelf.ID, testOwnerID, shelf.Slots[0].ID, book.ID); err != nil {
+	if err := svc.repo.RemoveItemFromSlot(t.Context(), shelf.Shelf.ID, testOwnerID, shelf.Slots[0].ID, book.ID, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.ScanAndAssign(t.Context(), shelf.Shelf.ID, shelf.Slots[0].ID, book.ISBN13, testOwnerID); !errors.Is(err, ErrPlacementChanged) {

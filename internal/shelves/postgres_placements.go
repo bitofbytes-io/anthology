@@ -52,7 +52,7 @@ func (r *postgresRepository) AssignItemToSlot(ctx context.Context, shelfID uuid.
 	return true, nil
 }
 
-func (r *postgresRepository) RemoveItemFromSlot(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID, slotID uuid.UUID, itemID uuid.UUID) error {
+func (r *postgresRepository) RemoveItemFromSlot(ctx context.Context, shelfID, ownerID, slotID, itemID uuid.UUID, expected *uuid.UUID) error {
 	// First verify shelf belongs to owner
 	var shelfExists bool
 	if err := r.db.GetContext(ctx, &shelfExists, `SELECT EXISTS(SELECT 1 FROM shelves WHERE id=$1 AND owner_id=$2)`, shelfID, ownerID); err != nil {
@@ -65,13 +65,19 @@ func (r *postgresRepository) RemoveItemFromSlot(ctx context.Context, shelfID uui
 	result, err := r.db.ExecContext(ctx, `
         UPDATE item_shelf_locations
         SET shelf_slot_id = NULL
-        WHERE shelf_id=$1 AND item_id=$2 AND shelf_slot_id=$3
-    `, shelfID, itemID, slotID)
+        WHERE shelf_id=$1 AND item_id=$2 AND shelf_slot_id=$3 AND ($4::uuid IS NULL OR id=$4)
+    `, shelfID, itemID, slotID, expected)
 	if err != nil {
 		return err
 	}
-	rowsAffected, _ := result.RowsAffected()
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
 	if rowsAffected == 0 {
+		if expected != nil {
+			return ErrPlacementChanged
+		}
 		return ErrSlotNotFound
 	}
 	return nil

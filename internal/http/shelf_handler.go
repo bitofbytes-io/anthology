@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -187,7 +188,22 @@ func (h *ShelfHandler) RemoveItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	shelf, err := h.svc.RemoveItem(r.Context(), shelfID, slotID, itemID, user.ID)
+	// Older clients did not include the placement seen when removal was requested.
+	var expected *uuid.UUID
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid placement query")
+		return
+	}
+	if query.Has("placementId") {
+		id, err := uuid.Parse(query.Get("placementId"))
+		if err != nil || len(query["placementId"]) != 1 {
+			writeError(w, http.StatusBadRequest, "invalid placement id")
+			return
+		}
+		expected = &id
+	}
+	shelf, err := h.svc.RemoveItem(r.Context(), shelfID, slotID, itemID, user.ID, expected)
 	if err != nil {
 		h.handleShelfError(w, err)
 		return

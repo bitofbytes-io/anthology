@@ -190,7 +190,7 @@ func (m *inMemoryRepository) AssignItemToSlot(ctx context.Context, shelfID uuid.
 	return true, nil
 }
 
-func (m *inMemoryRepository) RemoveItemFromSlot(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID, slotID uuid.UUID, itemID uuid.UUID) error {
+func (m *inMemoryRepository) RemoveItemFromSlot(ctx context.Context, shelfID, ownerID, slotID, itemID uuid.UUID, expected *uuid.UUID) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -204,10 +204,10 @@ func (m *inMemoryRepository) RemoveItemFromSlot(ctx context.Context, shelfID uui
 	}
 
 	placement, ok := m.placements[shelfID][itemID]
-	if !ok {
-		return ErrSlotNotFound
-	}
-	if placement.ShelfSlotID == nil || *placement.ShelfSlotID != slotID {
+	if !ok || placement.ShelfSlotID == nil || *placement.ShelfSlotID != slotID || (expected != nil && placement.ID != *expected) {
+		if expected != nil {
+			return ErrPlacementChanged
+		}
 		return ErrSlotNotFound
 	}
 

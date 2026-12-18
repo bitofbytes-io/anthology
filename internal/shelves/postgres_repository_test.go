@@ -73,6 +73,25 @@ func TestPostgresConcurrentAssignmentsKeepOnePlacement(t *testing.T) {
 	if len(slots) != 1 || slots[0] != second.Slots[0].ID {
 		t.Fatalf("got slots %v, want only %s", slots, second.Slots[0].ID)
 	}
+
+	// A queued removal must not detach a replacement in the very same slot.
+	slot := second.Slots[0]
+	var original uuid.UUID
+	if err := db.Get(&original, `SELECT id FROM item_shelf_locations WHERE item_id=$1`, item); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.RemoveItemFromSlot(ctx, slot.ShelfID, owner, slot.ID, item, &original); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.AssignItemToSlot(ctx, slot.ShelfID, owner, slot.ID, item, MoveToSlot); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.RemoveItemFromSlot(ctx, slot.ShelfID, owner, slot.ID, item, &original); !errors.Is(err, ErrPlacementChanged) {
+		t.Fatalf("stale removal: %v, want conflict", err)
+	}
+	if changed, err := repo.AssignItemToSlot(ctx, slot.ShelfID, owner, slot.ID, item, ConfirmSlot); err != nil || changed {
+		t.Fatalf("replacement lost: changed=%t, err=%v", changed, err)
+	}
 }
 
 // ANTHOLOGY_TEST_DATABASE_URL must name a dedicated, disposable test database.
@@ -345,7 +364,7 @@ func TestDelayedScanPreservesInterveningPlacement(t *testing.T) {
 					t.Fatalf("same slot should be unchanged: changed=%t, err=%v", changed, err)
 				}
 			case "remove":
-				if _, err := svc.RemoveItem(ctx, slot.ShelfID, slot.ID, book.ID, owner); err != nil {
+				if _, err := svc.RemoveItem(ctx, slot.ShelfID, slot.ID, book.ID, owner, nil); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := svc.repo.AssignItemToSlot(ctx, first.Shelf.ID, owner, first.Slots[0].ID, book.ID, PlaceIfUnassigned); !errors.Is(err, ErrPlacementChanged) {
