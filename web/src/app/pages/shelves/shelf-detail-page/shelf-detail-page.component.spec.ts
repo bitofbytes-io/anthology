@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { MatDialog } from '@angular/material/dialog';
-import { of, Subject } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { ShelfDetailPageComponent } from './shelf-detail-page.component';
 import { NotificationService } from '../../../services/notification.service';
 import { ShelfService } from '../../../services/shelf.service';
@@ -75,6 +75,7 @@ describe('Shelf layout removal confirmation', () => {
         get: vi.fn(),
         assignItem: vi.fn(),
         removeItem: vi.fn(),
+        scanAndAssign: vi.fn(),
     };
     let decision: Subject<'confirm' | 'cancel'>;
 
@@ -139,6 +140,26 @@ describe('Shelf layout removal confirmation', () => {
         expect(page.shelf()).toBe(final);
         expect(page.pendingWrites()).toBe(0);
         expect(page.canDeactivate()).toBe(true);
+    });
+
+    it('reloads a conflicting scan before permitting the next shelf change', () => {
+        const page = component();
+        const warn = vi.spyOn(TestBed.inject(NotificationService), 'warn');
+        const refresh = new Subject<ShelfWithLayout>();
+        service.scanAndAssign.mockReturnValueOnce(throwError(() => ({ status: 409 })));
+        service.get.mockReturnValueOnce(refresh);
+        page.onBarcodeScanned('9780306406157');
+        expect(service.get).toHaveBeenCalledWith('shelf');
+        expect(page.pendingWrites()).toBe(1);
+        expect(warn).not.toHaveBeenCalled();
+        const current = layout();
+        current.placements = [];
+        refresh.next(current);
+        refresh.complete();
+        expect(page.shelf()).toBe(current);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('current placement'));
+        expect(page.pendingWrites()).toBe(0);
+        expect(service.scanAndAssign).toHaveBeenCalledTimes(1);
     });
 
     it('reports discarded work when sign-out closes the page with a queued action', () => {

@@ -14,7 +14,17 @@ import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { EMPTY, Observable, Subject, catchError, concatMap, finalize, switchMap } from 'rxjs';
+import {
+    EMPTY,
+    Observable,
+    Subject,
+    catchError,
+    concatMap,
+    finalize,
+    of,
+    switchMap,
+    tap,
+} from 'rxjs';
 import { MatDialog } from '@angular/material/dialog';
 import {
     ConfirmDeleteDialogComponent,
@@ -442,6 +452,7 @@ export class ShelfDetailPageComponent {
         this.enqueue(() =>
             this.shelfService.scanAndAssign(slot.shelfId, slot.id, isbn).pipe(
                 catchError((err) => {
+                    if (err.status === 409) return of(null);
                     this.notification.error(
                         err.error?.error || 'Could not scan item. Please try again.',
                     );
@@ -449,10 +460,28 @@ export class ShelfDetailPageComponent {
                 }),
                 switchMap((result) => {
                     if (this.shelf()?.shelf.id !== slot.shelfId) return EMPTY;
-                    this.handleScanSuccess(result.item.id, result.item.title, result.status, slot);
+                    if (result) {
+                        this.handleScanSuccess(
+                            result.item.id,
+                            result.item.title,
+                            result.status,
+                            slot,
+                        );
+                    }
                     return this.shelfService.get(slot.shelfId).pipe(
+                        tap(() => {
+                            if (!result && this.shelf()?.shelf.id === slot.shelfId) {
+                                this.notification.warn(
+                                    'The shelf changed. Check the current placement before scanning again.',
+                                );
+                            }
+                        }),
                         catchError(() => {
-                            this.notification.error('Scan saved. Reload to see the updated shelf.');
+                            this.notification.error(
+                                result
+                                    ? 'Scan saved. Reload to see the updated shelf.'
+                                    : 'The shelf changed. Reload before scanning again.',
+                            );
                             return EMPTY;
                         }),
                     );
