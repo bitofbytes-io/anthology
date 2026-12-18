@@ -32,7 +32,7 @@ func (h *ShelfHandler) handleShelfError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, items.ErrValidation):
 		writeError(w, http.StatusBadRequest, itemValidationMessage(err))
-	case errors.Is(err, shelves.ErrDuplicateName):
+	case errors.Is(err, shelves.ErrDuplicateName), errors.Is(err, shelves.ErrPlacementChanged):
 		writeError(w, http.StatusConflict, err.Error())
 	default:
 		h.logger.Error("shelf operation failed", "error", err)

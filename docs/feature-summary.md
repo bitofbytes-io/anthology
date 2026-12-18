@@ -44,7 +44,7 @@ This document summarizes application features based on the current API and UI co
 - Shelf layouts modeled as rows, columns, and slots with normalized coordinates for visual placement on photos.
 - Edit shelf layouts, save updates, and surface displaced items after layout changes.
 - Assign items to slots, remove items, and track unplaced items.
-- Scan ISBNs to create or move items into shelf slots, with status feedback (created, moved, present).
+- Scan ISBNs to create or move items into shelf slots, with status feedback (created, moved, present). If another device places a newly found book during lookup, the first placement is kept. Scan again to move it.
 
 ## Authentication and sessions
 - Google OAuth is required in all environments; OAuth sets an HttpOnly session cookie for API access.

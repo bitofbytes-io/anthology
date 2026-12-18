@@ -45,7 +45,7 @@ func TestPostgresConcurrentAssignmentsKeepOnePlacement(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := repo.AssignItemToSlot(ctx, second.Shelf.ID, owner, second.Slots[0].ID, item)
+		_, err := repo.AssignItemToSlot(ctx, second.Shelf.ID, owner, second.Slots[0].ID, item, MoveToSlot)
 		done <- err
 	}()
 	for waiting := false; !waiting; {
@@ -281,5 +281,51 @@ func TestConcurrentScansCreateOneBook(t *testing.T) {
 	books, err := ir.List(ctx, items.ListOptions{OwnerID: owner})
 	if err != nil || len(books) != 1 || books[0].ShelfPlacement == nil || books[0].ShelfPlacement.SlotID != shelf.Slots[0].ID {
 		t.Fatalf("expected one placed book, got %+v, %v", books, err)
+	}
+}
+
+func TestDelayedScanPreservesInterveningPlacement(t *testing.T) {
+	db := testdb.Open(t)
+	owner := testdb.CreateOwner(t, db)
+	ir := items.NewPostgresRepository(db)
+	lookup := simultaneousCatalog{make(chan struct{}, 1), make(chan struct{})}
+	library := items.NewService(ir)
+	svc := NewService(NewPostgresRepository(db), ir, lookup, library)
+	first := createTestShelf(t, svc, owner)
+	second, err := svc.CreateShelf(t.Context(), CreateShelfInput{Name: "Second", PhotoURL: "https://example.com/shelf.jpg"}, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	const isbn = "9780306406157"
+	done := make(chan error, 1)
+	go func() {
+		_, err := svc.ScanAndAssign(ctx, first.Shelf.ID, first.Slots[0].ID, isbn, owner)
+		done <- err
+	}()
+	select {
+	case <-lookup.ready:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	book, err := library.Create(ctx, items.CreateItemInput{OwnerID: owner, ItemType: items.ItemTypeBook, Title: "Owned", ISBN13: isbn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.AssignItem(ctx, second.Shelf.ID, second.Slots[0].ID, book.ID, owner); err != nil {
+		t.Fatal(err)
+	}
+	close(lookup.release)
+	if err := <-done; !errors.Is(err, ErrPlacementChanged) {
+		t.Fatalf("delayed scan: %v, want placement conflict", err)
+	}
+	got, err := library.Get(ctx, book.ID, owner)
+	if err != nil || got.ShelfPlacement == nil || got.ShelfPlacement.SlotID != second.Slots[0].ID {
+		t.Fatalf("intervening placement lost: %+v, %v", got.ShelfPlacement, err)
+	}
+	moved, err := svc.ScanAndAssign(ctx, first.Shelf.ID, first.Slots[0].ID, isbn, owner)
+	if err != nil || moved.Status != ScanStatusMoved || moved.Item.ID != book.ID {
+		t.Fatalf("deliberate rescan: %+v, %v", moved, err)
 	}
 }

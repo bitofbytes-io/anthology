@@ -107,6 +107,15 @@ func TestCSVExportImportRoundTrip(t *testing.T) {
 
 	csvBytes := buf.Bytes()
 
+	t.Run("legacy timestamp rounded to zero", func(t *testing.T) {
+		old := bytes.Replace(csvBytes, []byte("00:00:00.001Z"), []byte("00:00:00Z"), 1)
+		target := items.NewService(items.NewInMemoryRepository(nil))
+		summary, err := NewCSVImporter(target, nil).Import(ctx, bytes.NewReader(old), targetOwner)
+		if bytes.Equal(old, csvBytes) || err != nil || summary.Imported != len(inputs) {
+			t.Fatalf("restore with rounded timestamp: %+v, %v", summary, err)
+		}
+	})
+
 	t.Run("import", func(t *testing.T) {
 		target := items.NewService(items.NewInMemoryRepository(nil))
 		summary, err := NewCSVImporter(target, nil).Import(ctx, bytes.NewReader(csvBytes), targetOwner)

@@ -136,7 +136,7 @@ func (m *inMemoryRepository) SaveLayout(ctx context.Context, shelfID uuid.UUID, 
 	return nil
 }
 
-func (m *inMemoryRepository) AssignItemToSlot(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID, slotID uuid.UUID, itemID uuid.UUID) (ItemPlacement, error) {
+func (m *inMemoryRepository) AssignItemToSlot(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID, slotID uuid.UUID, itemID uuid.UUID, mode PlacementMode) (ItemPlacement, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -160,6 +160,13 @@ func (m *inMemoryRepository) AssignItemToSlot(ctx context.Context, shelfID uuid.
 		return ItemPlacement{}, ErrSlotNotFound
 	}
 
+	if mode == PlaceIfUnassigned {
+		for _, placements := range m.placements {
+			if id := placements[itemID].ShelfSlotID; id != nil && *id != slotID {
+				return ItemPlacement{}, ErrPlacementChanged
+			}
+		}
+	}
 	// Delete any existing placements for this item across ALL shelves (not just this shelf)
 	// to ensure an item can only be on one shelf at a time
 	for sid := range m.placements {

@@ -22,7 +22,7 @@ func (s *Service) AssignItem(ctx context.Context, shelfID, slotID, itemID uuid.U
 }
 
 func (s *Service) assignToSlot(ctx context.Context, shelfID, slotID, itemID, ownerID uuid.UUID) (ShelfWithLayout, error) {
-	if _, err := s.repo.AssignItemToSlot(ctx, shelfID, ownerID, slotID, itemID); err != nil {
+	if _, err := s.repo.AssignItemToSlot(ctx, shelfID, ownerID, slotID, itemID, MoveToSlot); err != nil {
 		return ShelfWithLayout{}, err
 	}
 	return s.refreshPlacement(ctx, shelfID, itemID, ownerID)
@@ -65,8 +65,10 @@ func (s *Service) ScanAndAssign(ctx context.Context, shelfID, slotID uuid.UUID, 
 	}
 
 	book, err := s.itemsRepo.FindByISBN(ctx, isbn, ownerID)
+	mode := MoveToSlot
 	created := false
 	if errors.Is(err, items.ErrNotFound) {
+		mode = PlaceIfUnassigned
 		metadata, lookupErr := s.catalogSvc.Lookup(ctx, isbn, catalog.CategoryBook)
 		if lookupErr != nil {
 			if errors.Is(lookupErr, catalog.ErrNotFound) || errors.Is(lookupErr, catalog.ErrInvalidQuery) {
@@ -121,7 +123,7 @@ func (s *Service) ScanAndAssign(ctx context.Context, shelfID, slotID uuid.UUID, 
 		status = ScanStatusCreated
 	}
 	itemID := book.ID
-	if _, err := s.repo.AssignItemToSlot(ctx, shelfID, ownerID, slotID, itemID); err != nil {
+	if _, err := s.repo.AssignItemToSlot(ctx, shelfID, ownerID, slotID, itemID, mode); err != nil {
 		return ScanAndAssignResult{}, err
 	}
 	// PostgreSQL reads placements directly. Only the in-memory cache needs a refresh.

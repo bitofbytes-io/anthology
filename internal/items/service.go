@@ -101,9 +101,9 @@ func newItem(input CreateItemInput) (Item, error) {
 		VolumeNumber:   input.VolumeNumber,
 		TotalVolumes:   input.TotalVolumes,
 	}
-	// Both timestamps are import-only fields supplied on exported records.
-	// Preserve legacy series names on restore, as on edits that leave them alone.
-	restore := input.CreatedAt != nil && !input.CreatedAt.IsZero() && input.UpdatedAt != nil && !input.UpdatedAt.IsZero()
+	// Export timestamps are import-only. Check for their presence: old exports
+	// could round a fractional timestamp down to Go's zero time.
+	restore := input.CreatedAt != nil && input.UpdatedAt != nil
 	if err := normalizeItem(&item, true, !restore); err != nil {
 		return Item{}, err
 	}

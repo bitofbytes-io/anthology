@@ -10,7 +10,7 @@ import (
 	"github.com/jmoiron/sqlx"
 )
 
-func (r *postgresRepository) AssignItemToSlot(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID, slotID uuid.UUID, itemID uuid.UUID) (ItemPlacement, error) {
+func (r *postgresRepository) AssignItemToSlot(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID, slotID uuid.UUID, itemID uuid.UUID, mode PlacementMode) (ItemPlacement, error) {
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return ItemPlacement{}, err
@@ -25,6 +25,17 @@ func (r *postgresRepository) AssignItemToSlot(ctx context.Context, shelfID uuid.
 	// sees any placement committed by a concurrent assignment while we waited.
 	if _, err := tx.ExecContext(ctx, `SELECT 1 FROM items WHERE id=$1 FOR NO KEY UPDATE`, itemID); err != nil {
 		return ItemPlacement{}, err
+	}
+	if mode == PlaceIfUnassigned {
+		var placedElsewhere bool
+		if err := tx.GetContext(ctx, &placedElsewhere, `SELECT EXISTS(
+			SELECT 1 FROM item_shelf_locations WHERE item_id=$1 AND shelf_slot_id<>$2
+		)`, itemID, slotID); err != nil {
+			return ItemPlacement{}, err
+		}
+		if placedElsewhere {
+			return ItemPlacement{}, ErrPlacementChanged
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM item_shelf_locations WHERE item_id=$1`, itemID); err != nil {
 		return ItemPlacement{}, err
