@@ -115,7 +115,7 @@ export function toFormValue(item: Item | null, draft: Partial<ItemForm> | null):
             isbn10: item.isbn10 ?? '',
             description: item.description ?? '',
             coverImage: item.coverImage ?? '',
-            format: item.format ?? Formats.Unknown,
+            format: item.format || Formats.Unknown,
             genre: item.genre ?? '',
             rating: item.rating ?? null,
             retailPriceUsd: item.retailPriceUsd ?? null,
@@ -200,9 +200,16 @@ export function itemChanges(item: Item, form: ItemForm): Partial<ItemForm> {
 // The server normalizes dependent fields against the latest stored item. A
 // concurrent status or type change can make a requested field inapplicable.
 export function editConflict(item: Item, changes: Partial<ItemForm>): boolean {
+    const saved = toFormValue(item, null);
+    const discarded = (key: keyof ItemForm) => {
+        const value = changes[key];
+        return (
+            value !== undefined && (typeof value === 'string' ? value.trim() : value) !== saved[key]
+        );
+    };
     return (
-        (item.itemType !== 'book' && BOOK_FIELDS.some((key) => key in changes)) ||
-        (item.itemType !== 'game' && GAME_FIELDS.some((key) => key in changes)) ||
+        (item.itemType !== 'book' && BOOK_FIELDS.some(discarded)) ||
+        (item.itemType !== 'game' && GAME_FIELDS.some(discarded)) ||
         (changes.currentPage != null && item.readingStatus !== BookStatus.Reading) ||
         (changes.readAt != null && item.readingStatus !== BookStatus.Read)
     );

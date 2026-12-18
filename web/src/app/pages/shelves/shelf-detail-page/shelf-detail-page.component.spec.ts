@@ -127,16 +127,23 @@ describe('Shelf layout removal confirmation', () => {
         const response = new Subject<ShelfWithLayout>();
         service.assignItem.mockReturnValueOnce(response);
         const final = layout();
-        service.removeItem.mockReturnValueOnce(of(final));
+        service.removeItem.mockReturnValueOnce(throwError(() => ({ status: 409 })));
+        service.get.mockReturnValueOnce(of(final));
         page.onItemSelected('book');
-        page.onItemRemoved('book');
+        page.onItemRemoved('book0');
         expect(service.removeItem).not.toHaveBeenCalled();
         expect(page.canDeactivate()).toBe(false);
         const leave = new Event('beforeunload', { cancelable: true });
         page.handleBeforeUnload(leave as BeforeUnloadEvent);
         expect(leave.defaultPrevented).toBe(true);
-        response.next(layout());
+        const replaced = layout();
+        replaced.placements[0].placement.id = 'replacement';
+        response.next(replaced);
         response.complete();
+        expect(service.removeItem).toHaveBeenCalledWith(
+            expect.objectContaining({ id: 'p0', itemId: 'book0' }),
+        );
+        expect(service.get).toHaveBeenCalledWith('shelf');
         expect(page.shelf()).toBe(final);
         expect(page.pendingWrites()).toBe(0);
         expect(page.canDeactivate()).toBe(true);
@@ -169,7 +176,7 @@ describe('Shelf layout removal confirmation', () => {
         page.shelf.set(layout());
         service.assignItem.mockReturnValueOnce(new Subject<ShelfWithLayout>());
         page.onItemSelected('first');
-        page.onItemRemoved('other');
+        page.onItemRemoved('book0');
         fixture.destroy();
         expect(service.removeItem).not.toHaveBeenCalled();
         expect(warn).toHaveBeenCalledWith(expect.stringContaining('Queued shelf changes'));

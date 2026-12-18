@@ -25,7 +25,19 @@ describe('toFormValue', () => {
         const read = { ...item, readingStatus: BookStatus.Read, currentPage: null };
         expect(editConflict(read, { currentPage: 30 })).toBe(true);
         expect(editConflict(read, { title: 'New title' })).toBe(false);
-        expect(editConflict({ ...item, itemType: 'game' }, { isbn13: '9780306406157' })).toBe(true);
+        const game: Item = {
+            ...item,
+            itemType: 'game',
+            pageCount: null,
+            readingStatus: BookStatus.None,
+            currentPage: null,
+        };
+        expect(editConflict(game, { isbn13: '9780306406157' })).toBe(true);
+        expect(
+            editConflict(game, { isbn13: '', pageCount: null, readingStatus: BookStatus.None }),
+        ).toBe(false);
+        expect(editConflict(item, { platform: '', ageGroup: '  ' })).toBe(false);
+        expect(editConflict(item, { platform: 'PC' })).toBe(true);
         expect(editConflict(item, { currentPage: 30 })).toBe(false);
     });
 

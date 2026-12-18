@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 import { MatDialog } from '@angular/material/dialog';
 import { BehaviorSubject, of, Subject } from 'rxjs';
 
@@ -7,13 +7,20 @@ import { SeriesDetailPageComponent } from './series-detail-page.component';
 import { SeriesService } from '../../services/series.service';
 
 describe(SeriesDetailPageComponent.name, () => {
-    it.each(['Earthsea', 'Dune'])('handles a pending rename after returning to %s', (current) => {
+    it.each([
+        ['Earthsea', 'New name'],
+        [' Earthsea ', 'Earthsea'],
+        ['Dune', 'New name'],
+    ])('handles a pending rename after returning to %s with result %s', (current, renamed) => {
+        const sameSeries = current.trim() === 'Earthsea';
         const navigate = vi.fn();
         const update = new Subject<{ seriesName: string }>();
-        const queryParams = new BehaviorSubject({ name: 'Earthsea' });
+        const queryParamMap = new BehaviorSubject(convertToParamMap({ name: ' Earthsea ' }));
         const route = {
-            queryParams,
-            snapshot: { queryParamMap: { get: () => queryParams.value.name } },
+            queryParamMap,
+            get snapshot() {
+                return { queryParamMap: queryParamMap.value };
+            },
         };
         const pending = new Subject<{ seriesName: string }>();
         const get = vi
@@ -29,7 +36,7 @@ describe(SeriesDetailPageComponent.name, () => {
                     provide: MatDialog,
                     useValue: {
                         open: () => ({
-                            afterClosed: () => of({ action: 'save', newName: 'New name' }),
+                            afterClosed: () => of({ action: 'save', newName: renamed }),
                         }),
                     },
                 },
@@ -39,21 +46,23 @@ describe(SeriesDetailPageComponent.name, () => {
         const page = TestBed.createComponent(SeriesDetailPageComponent).componentInstance;
         page.ngOnInit();
         page.openEditDialog();
-        queryParams.next({ name: 'Dune' });
-        if (current === 'Earthsea') {
-            queryParams.next({ name: current });
+        expect(get).toHaveBeenCalledWith('Earthsea');
+        queryParamMap.next(convertToParamMap({ name: 'Dune' }));
+        if (sameSeries) {
+            queryParamMap.next(convertToParamMap({ name: current }));
             expect(page.loading()).toBe(true);
         }
-        update.next({ seriesName: 'New name' });
+        update.next({ seriesName: renamed });
         update.complete();
-        if (current === 'Earthsea') {
-            queryParams.next({ name: 'New name' });
-            pending.next({ seriesName: 'Earthsea' });
+        if (sameSeries) {
+            pending.next({ seriesName: 'Stale' });
+            if (renamed !== current.trim())
+                queryParamMap.next(convertToParamMap({ name: renamed }));
             expect(get).toHaveBeenCalledTimes(3);
         }
         expect(page.loading()).toBe(false);
-        expect(page.series()?.seriesName).toBe(current === 'Earthsea' ? 'New name' : current);
-        expect(navigate).toHaveBeenCalledTimes(current === 'Earthsea' ? 1 : 0);
+        expect(page.series()?.seriesName).toBe(sameSeries ? renamed : current);
+        expect(navigate).toHaveBeenCalledTimes(sameSeries ? 1 : 0);
     });
 
     it('renders the series status and opens the add form for the missing volume', () => {
@@ -66,7 +75,10 @@ describe(SeriesDetailPageComponent.name, () => {
         };
         TestBed.configureTestingModule({
             providers: [
-                { provide: ActivatedRoute, useValue: { queryParams: of({ name: 'Earthsea' }) } },
+                {
+                    provide: ActivatedRoute,
+                    useValue: { queryParamMap: of(convertToParamMap({ name: 'Earthsea' })) },
+                },
                 { provide: Router, useValue: { navigate } },
                 { provide: SeriesService, useValue: { get: () => of(series) } },
             ],

@@ -6,6 +6,7 @@ import { environment } from '../config/environment';
 import {
     LayoutSlotInput,
     LayoutUpdateResponse,
+    PlacementRecord,
     ScanAndAssignResult,
     ShelfSummary,
     ShelfWithLayout,
@@ -44,9 +45,11 @@ export class ShelfService {
         });
     }
 
-    removeItem(shelfId: string, slotId: string, itemId: string): Observable<ShelfWithLayout> {
+    removeItem(placement: PlacementRecord): Observable<ShelfWithLayout> {
+        const { shelfId, shelfSlotId, itemId, id } = placement;
         return this.http.delete<ShelfWithLayout>(
-            `${this.baseUrl}/${shelfId}/slots/${slotId}/items/${itemId}`,
+            `${this.baseUrl}/${shelfId}/slots/${shelfSlotId}/items/${itemId}`,
+            { params: { placementId: id } },
         );
     }
 

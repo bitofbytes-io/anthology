@@ -431,8 +431,17 @@ export class ShelfDetailPageComponent {
     });
 
     onItemRemoved(itemId: string): void {
-        const slot = this.selectedSlot();
-        if (slot) this.enqueue(() => this.shelfService.removeItem(slot.shelfId, slot.id, itemId));
+        // Keep the identity the owner saw, even if the queue refreshes the shelf first.
+        const placement = this.assignedItems().find((p) => p.item.id === itemId)?.placement;
+        if (!placement) return;
+        this.enqueue(() =>
+            this.shelfService.removeItem(placement).pipe(
+                catchError((err) => {
+                    if (err.status === 409) return this.reloadShelf(placement.shelfId, 'conflict');
+                    throw err;
+                }),
+            ),
+        );
     }
 
     onItemSelected(itemId: string): void {
@@ -468,26 +477,35 @@ export class ShelfDetailPageComponent {
                             slot,
                         );
                     }
-                    return this.shelfService.get(slot.shelfId).pipe(
-                        tap(() => {
-                            if (!result && this.shelf()?.shelf.id === slot.shelfId) {
-                                this.notification.warn(
-                                    'The shelf changed. Check the current placement before scanning again.',
-                                );
-                            }
-                        }),
-                        catchError(() => {
-                            this.notification.error(
-                                result
-                                    ? 'Scan saved. Reload to see the updated shelf.'
-                                    : 'The shelf changed. Reload before scanning again.',
-                            );
-                            return EMPTY;
-                        }),
-                    );
+                    return this.reloadShelf(slot.shelfId, result ? 'saved' : 'conflict');
                 }),
                 finalize(() => sidebar?.reportScanComplete()),
             ),
+        );
+    }
+
+    private reloadShelf(
+        shelfId: string,
+        outcome: 'saved' | 'conflict',
+    ): Observable<ShelfWithLayout> {
+        return this.shelfService.get(shelfId).pipe(
+            tap(() => {
+                if (outcome === 'conflict' && this.shelf()?.shelf.id === shelfId) {
+                    this.notification.warn(
+                        'The shelf changed. Check the current placement before trying again.',
+                    );
+                }
+            }),
+            catchError(() => {
+                if (this.shelf()?.shelf.id === shelfId) {
+                    this.notification.error(
+                        outcome === 'saved'
+                            ? 'Scan saved. Reload to see the updated shelf.'
+                            : 'The shelf changed. Reload before trying again.',
+                    );
+                }
+                return EMPTY;
+            }),
         );
     }
 
