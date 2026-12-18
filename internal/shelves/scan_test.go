@@ -26,7 +26,8 @@ func TestScanAndAssignMatchesExistingBookAcrossISBNForms(t *testing.T) {
 	now := time.Now().UTC()
 	book := items.Item{ID: uuid.New(), OwnerID: testOwnerID, Title: "Owned", ItemType: items.ItemTypeBook, ISBN13: "9780306406157", CreatedAt: now, UpdatedAt: now}
 	lookup := &catalogStub{}
-	svc, shelf := newShelfFixture(t, items.NewInMemoryRepository([]items.Item{book}), lookup)
+	repo := items.NewInMemoryRepository([]items.Item{book})
+	svc, shelf := newShelfFixture(t, repo, lookup)
 
 	result, err := svc.ScanAndAssign(t.Context(), shelf.Shelf.ID, shelf.Slots[0].ID, "0-306-40615-2", testOwnerID)
 	if err != nil {
@@ -37,6 +38,14 @@ func TestScanAndAssignMatchesExistingBookAcrossISBNForms(t *testing.T) {
 	}
 	if placement := result.Item.ShelfPlacement; placement == nil || placement.SlotID != shelf.Slots[0].ID {
 		t.Fatalf("scanned book missing placement in target slot: %+v", placement)
+	}
+	// Simulate a stale initial read while the destination already contains the book.
+	if err := repo.UpdateShelfPlacement(t.Context(), book.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	again, err := svc.ScanAndAssign(t.Context(), shelf.Shelf.ID, shelf.Slots[0].ID, book.ISBN13, testOwnerID)
+	if err != nil || again.Status != ScanStatusPresent || again.Item.ShelfPlacement == nil {
+		t.Fatalf("repeat scan: %+v, %v", again, err)
 	}
 	if lookup.calls != 0 {
 		t.Fatalf("expected no catalog lookup for an owned book, got %d", lookup.calls)

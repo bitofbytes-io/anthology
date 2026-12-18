@@ -118,13 +118,21 @@ func (s *Service) ScanAndAssign(ctx context.Context, shelfID, slotID uuid.UUID, 
 	if place := book.ShelfPlacement; place != nil && place.ShelfID == shelfID && place.SlotID == slotID {
 		return ScanAndAssignResult{Item: book, Status: ScanStatusPresent}, nil
 	}
-	status := ScanStatusMoved
-	if created {
-		status = ScanStatusCreated
+	// A book added by someone else during lookup may have been displaced
+	// by a layout edit. Even an empty placement is not permission to move it.
+	if mode == PlaceIfUnassigned && !created {
+		return ScanAndAssignResult{}, ErrPlacementChanged
 	}
 	itemID := book.ID
-	if _, err := s.repo.AssignItemToSlot(ctx, shelfID, ownerID, slotID, itemID, mode); err != nil {
+	changed, err := s.repo.AssignItemToSlot(ctx, shelfID, ownerID, slotID, itemID, mode)
+	if err != nil {
 		return ScanAndAssignResult{}, err
+	}
+	status := ScanStatusMoved
+	if !changed {
+		status = ScanStatusPresent
+	} else if created {
+		status = ScanStatusCreated
 	}
 	// PostgreSQL reads placements directly. Only the in-memory cache needs a refresh.
 	if _, ok := s.itemsRepo.(placementCacheUpdater); ok {

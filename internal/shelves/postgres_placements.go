@@ -4,65 +4,54 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 )
 
-func (r *postgresRepository) AssignItemToSlot(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID, slotID uuid.UUID, itemID uuid.UUID, mode PlacementMode) (ItemPlacement, error) {
+func (r *postgresRepository) AssignItemToSlot(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID, slotID uuid.UUID, itemID uuid.UUID, mode PlacementMode) (bool, error) {
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
-		return ItemPlacement{}, err
+		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
 	if err := checkSlot(ctx, tx, shelfID, ownerID, slotID); err != nil {
-		return ItemPlacement{}, err
+		return false, err
 	}
 
 	// Lock the item even when it has no placement. The following query then
 	// sees any placement committed by a concurrent assignment while we waited.
 	if _, err := tx.ExecContext(ctx, `SELECT 1 FROM items WHERE id=$1 FOR NO KEY UPDATE`, itemID); err != nil {
-		return ItemPlacement{}, err
+		return false, err
 	}
-	if mode == PlaceIfUnassigned {
-		// Never rewrite an intervening placement, including a removal (NULL slot).
-		var current ItemPlacement
-		err := tx.GetContext(ctx, &current, `SELECT * FROM item_shelf_locations WHERE item_id=$1`, itemID)
-		if err == nil {
-			if current.ShelfSlotID == nil || *current.ShelfSlotID != slotID {
-				return ItemPlacement{}, ErrPlacementChanged
-			}
-			return current, nil
+	var current uuid.NullUUID
+	err = tx.GetContext(ctx, &current, `SELECT shelf_slot_id FROM item_shelf_locations WHERE item_id=$1`, itemID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	if err == nil {
+		if current.Valid && current.UUID == slotID {
+			return false, nil
 		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return ItemPlacement{}, err
+		// A NULL slot also records an intervening removal.
+		if mode == PlaceIfUnassigned {
+			return false, ErrPlacementChanged
 		}
-	} else if _, err := tx.ExecContext(ctx, `DELETE FROM item_shelf_locations WHERE item_id=$1`, itemID); err != nil {
-		return ItemPlacement{}, err
+		if _, err := tx.ExecContext(ctx, `DELETE FROM item_shelf_locations WHERE item_id=$1`, itemID); err != nil {
+			return false, err
+		}
 	}
 
-	placement := ItemPlacement{
-		ID:          uuid.New(),
-		ItemID:      itemID,
-		ShelfID:     shelfID,
-		ShelfSlotID: &slotID,
-		CreatedAt:   time.Now().UTC(),
+	if _, err := tx.ExecContext(ctx, `INSERT INTO item_shelf_locations (id, item_id, shelf_id, shelf_slot_id)
+		VALUES ($1, $2, $3, $4)`, uuid.New(), itemID, shelfID, slotID); err != nil {
+		return false, err
 	}
-
-	if _, err := tx.NamedExecContext(ctx, `
-        INSERT INTO item_shelf_locations (id, item_id, shelf_id, shelf_slot_id, created_at)
-        VALUES (:id, :item_id, :shelf_id, :shelf_slot_id, :created_at)
-    `, placement); err != nil {
-		return ItemPlacement{}, err
-	}
-
 	if err := tx.Commit(); err != nil {
-		return ItemPlacement{}, err
+		return false, err
 	}
 
-	return placement, nil
+	return true, nil
 }
 
 func (r *postgresRepository) RemoveItemFromSlot(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID, slotID uuid.UUID, itemID uuid.UUID) error {
