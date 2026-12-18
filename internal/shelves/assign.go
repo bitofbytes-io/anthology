@@ -19,10 +19,7 @@ func (s *Service) AssignItem(ctx context.Context, shelfID, slotID, itemID uuid.U
 		return ShelfWithLayout{}, err
 	}
 
-	return s.assignToSlot(ctx, shelfID, slotID, itemID, ownerID)
-}
-
-func (s *Service) assignToSlot(ctx context.Context, shelfID, slotID, itemID, ownerID uuid.UUID) (ShelfWithLayout, error) {
+	defer s.lockPlacementCache()()
 	if _, err := s.repo.AssignItemToSlot(ctx, shelfID, ownerID, slotID, itemID, MoveToSlot); err != nil {
 		return ShelfWithLayout{}, err
 	}
@@ -31,6 +28,7 @@ func (s *Service) assignToSlot(ctx context.Context, shelfID, slotID, itemID, own
 
 // RemoveItem removes an item from a slot, leaving it unplaced on the shelf.
 func (s *Service) RemoveItem(ctx context.Context, shelfID, slotID, itemID uuid.UUID, ownerID uuid.UUID) (ShelfWithLayout, error) {
+	defer s.lockPlacementCache()()
 	if err := s.repo.RemoveItemFromSlot(ctx, shelfID, ownerID, slotID, itemID); err != nil {
 		return ShelfWithLayout{}, err
 	}
@@ -123,6 +121,7 @@ func (s *Service) ScanAndAssign(ctx context.Context, shelfID, slotID uuid.UUID, 
 		return ScanAndAssignResult{}, err
 	}
 	itemID := book.ID
+	defer s.lockPlacementCache()()
 	changed, err := s.repo.AssignItemToSlot(ctx, shelfID, ownerID, slotID, itemID, mode)
 	if err != nil {
 		return ScanAndAssignResult{}, err
@@ -134,7 +133,7 @@ func (s *Service) ScanAndAssign(ctx context.Context, shelfID, slotID uuid.UUID, 
 		status = ScanStatusCreated
 	}
 	// PostgreSQL reads placements directly. Only the in-memory cache needs a refresh.
-	if _, ok := s.itemsRepo.(placementCacheUpdater); ok {
+	if _, ok := s.itemsRepo.(placementCacheUpdater); ok && mode != ConfirmSlot {
 		layout, err := s.repo.GetShelf(ctx, shelfID, ownerID)
 		if err != nil {
 			return ScanAndAssignResult{}, err

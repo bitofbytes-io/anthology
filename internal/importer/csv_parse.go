@@ -194,6 +194,7 @@ func parseRow(values map[string]string) (rowDraft, error) {
 	}
 
 	draft.input = items.CreateItemInput{
+		FromCSV:        true,
 		Title:          title,
 		Creator:        strings.TrimSpace(values["creator"]),
 		ItemType:       itemType,

@@ -26,7 +26,7 @@ var ErrDuplicateName = errors.New("a shelf with this name already exists")
 var ErrISBNNotFound = errors.New("no results found for scanned barcode")
 
 // ErrPlacementChanged indicates another request changed placement during lookup.
-var ErrPlacementChanged = errors.New("the library changed during lookup. Scan again to place this book")
+var ErrPlacementChanged = errors.New("the library changed during the scan. Check the current placement before scanning again")
 
 // PlacementMode limits what a scan may change after its initial read.
 type PlacementMode int

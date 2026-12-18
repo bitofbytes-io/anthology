@@ -48,6 +48,7 @@ func newReviewedItem(input items.CreateItemInput) ReviewedItem {
 func (r ReviewedItem) createInput(ownerID uuid.UUID) items.CreateItemInput {
 	input := r.CreateItemInput
 	input.OwnerID = ownerID
+	input.FromCSV = true
 	input.CreatedAt = r.CreatedAt
 	input.UpdatedAt = r.UpdatedAt
 	return input

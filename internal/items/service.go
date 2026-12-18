@@ -34,7 +34,7 @@ func (s *Service) Create(ctx context.Context, input CreateItemInput) (Item, erro
 // NormalizeCreateInput applies the validation and normalization Create would
 // apply to input, without persisting anything, and returns the input Create
 // would store. Normalizing the result again returns it unchanged. OwnerID and
-// the timestamps are passed through as given.
+// CSV import fields are passed through as given.
 func NormalizeCreateInput(input CreateItemInput) (CreateItemInput, error) {
 	item, err := newItem(input)
 	if err != nil {
@@ -66,6 +66,7 @@ func NormalizeCreateInput(input CreateItemInput) (CreateItemInput, error) {
 		SeriesName:     item.SeriesName,
 		VolumeNumber:   item.VolumeNumber,
 		TotalVolumes:   item.TotalVolumes,
+		FromCSV:        input.FromCSV,
 		CreatedAt:      input.CreatedAt,
 		UpdatedAt:      input.UpdatedAt,
 	}, nil
@@ -101,10 +102,8 @@ func newItem(input CreateItemInput) (Item, error) {
 		VolumeNumber:   input.VolumeNumber,
 		TotalVolumes:   input.TotalVolumes,
 	}
-	// Export timestamps are import-only. Check for their presence: old exports
-	// could round a fractional timestamp down to Go's zero time.
-	restore := input.CreatedAt != nil && input.UpdatedAt != nil
-	if err := normalizeItem(&item, true, !restore); err != nil {
+	// Legacy CSVs may include longer names, even when timestamps are absent.
+	if err := normalizeItem(&item, true, !input.FromCSV); err != nil {
 		return Item{}, err
 	}
 	return item, nil

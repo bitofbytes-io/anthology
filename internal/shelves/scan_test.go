@@ -22,6 +22,12 @@ func (c *catalogStub) Lookup(context.Context, string, catalog.Category) ([]catal
 	return c.metadata, nil
 }
 
+type readOnlyPlacementCache struct{ *items.InMemoryRepository }
+
+func (readOnlyPlacementCache) UpdateShelfPlacement(context.Context, uuid.UUID, *items.ShelfPlacement) error {
+	return errors.New("a confirmation must not publish another placement snapshot")
+}
+
 func TestScanAndAssignMatchesExistingBookAcrossISBNForms(t *testing.T) {
 	now := time.Now().UTC()
 	book := items.Item{ID: uuid.New(), OwnerID: testOwnerID, Title: "Owned", ItemType: items.ItemTypeBook, ISBN13: "9780306406157", CreatedAt: now, UpdatedAt: now}
@@ -46,6 +52,11 @@ func TestScanAndAssignMatchesExistingBookAcrossISBNForms(t *testing.T) {
 	again, err := svc.ScanAndAssign(t.Context(), shelf.Shelf.ID, shelf.Slots[0].ID, book.ISBN13, testOwnerID)
 	if err != nil || again.Status != ScanStatusPresent || again.Item.ShelfPlacement == nil {
 		t.Fatalf("repeat scan: %+v, %v", again, err)
+	}
+	svc.itemsRepo = readOnlyPlacementCache{repo}
+	confirmed, err := svc.ScanAndAssign(t.Context(), shelf.Shelf.ID, shelf.Slots[0].ID, book.ISBN13, testOwnerID)
+	if err != nil || confirmed.Status != ScanStatusPresent {
+		t.Fatalf("read-only confirmation: %+v, %v", confirmed, err)
 	}
 	// The opposite stale read must not re-shelve a removed book.
 	if err := svc.repo.RemoveItemFromSlot(t.Context(), shelf.Shelf.ID, testOwnerID, shelf.Slots[0].ID, book.ID); err != nil {

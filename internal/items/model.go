@@ -119,8 +119,7 @@ type ShelfPlacement struct {
 }
 
 // CreateItemInput captures the data needed to create a new Item. The JSON
-// tags define the create request body; OwnerID and the timestamps are set by
-// the server, never by the client.
+// tags define the create request body. The server sets OwnerID and CSV fields.
 type CreateItemInput struct {
 	OwnerID        uuid.UUID  `json:"-"`
 	Title          string     `json:"title"`
@@ -147,6 +146,7 @@ type CreateItemInput struct {
 	SeriesName     string     `json:"seriesName"`
 	VolumeNumber   *int       `json:"volumeNumber"`
 	TotalVolumes   *int       `json:"totalVolumes"`
+	FromCSV        bool       `json:"-"`
 	CreatedAt      *time.Time `json:"-"`
 	UpdatedAt      *time.Time `json:"-"`
 }

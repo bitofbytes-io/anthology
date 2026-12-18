@@ -9,7 +9,16 @@ import (
 )
 
 type placementCacheUpdater interface {
+	LockShelfPlacements() func()
 	UpdateShelfPlacement(ctx context.Context, itemID uuid.UUID, placement *items.ShelfPlacement) error
+}
+
+// PostgreSQL reads the current placement directly and needs no cache lock.
+func (s *Service) lockPlacementCache() func() {
+	if cache, ok := s.itemsRepo.(placementCacheUpdater); ok {
+		return cache.LockShelfPlacements()
+	}
+	return func() {}
 }
 
 func (s *Service) attachItems(ctx context.Context, layout ShelfWithLayout, ownerID uuid.UUID) (ShelfWithLayout, error) {

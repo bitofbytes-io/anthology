@@ -120,6 +120,7 @@ func (s *Service) UpdateLayout(ctx context.Context, shelfID uuid.UUID, ownerID u
 		return ShelfWithLayout{}, nil, fmt.Errorf("%w: slots must be an array", ErrValidation)
 	}
 
+	defer s.lockPlacementCache()()
 	existing, err := s.repo.GetShelf(ctx, shelfID, ownerID)
 	if err != nil {
 		return ShelfWithLayout{}, nil, err

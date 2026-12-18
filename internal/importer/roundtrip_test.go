@@ -108,41 +108,45 @@ func TestCSVExportImportRoundTrip(t *testing.T) {
 	}
 
 	csvBytes := buf.Bytes()
+	legacy := bytes.Replace(csvBytes, []byte("0001-01-01T00:00:00Z,0001-01-01T00:00:00.001Z"), []byte(","), 1)
+	if bytes.Equal(legacy, csvBytes) {
+		t.Fatal("missing legacy timestamp fixture")
+	}
 
-	t.Run("import", func(t *testing.T) {
-		target := items.NewService(items.NewInMemoryRepository(nil))
-		summary, err := NewCSVImporter(target, nil).Import(ctx, bytes.NewReader(csvBytes), targetOwner)
-		if err != nil {
-			t.Fatalf("import: %v", err)
-		}
-		if summary.Imported != len(inputs) || len(summary.Failed) != 0 || len(summary.SkippedDuplicates) != 0 {
-			t.Fatalf("unexpected import summary: %+v", summary)
-		}
-		assertRoundTrip(t, target, targetOwner, exported)
-	})
+	for _, file := range []struct {
+		name       string
+		data       []byte
+		blankTimes bool
+	}{
+		{"current", csvBytes, false},
+		{"legacy blank timestamps", legacy, true},
+	} {
+		t.Run(file.name+"/import", func(t *testing.T) {
+			target := items.NewService(items.NewInMemoryRepository(nil))
+			summary, err := NewCSVImporter(target, nil).Import(ctx, bytes.NewReader(file.data), targetOwner)
+			if err != nil || summary.Imported != len(inputs) || len(summary.Failed) != 0 || len(summary.SkippedDuplicates) != 0 {
+				t.Fatalf("import summary: %+v, %v", summary, err)
+			}
+			assertRoundTrip(t, target, targetOwner, exported, file.blankTimes)
+		})
 
-	t.Run("preview and commit", func(t *testing.T) {
-		target := items.NewService(items.NewInMemoryRepository(nil))
-		importer := NewCSVImporter(target, nil)
-		preview, err := importer.Preview(ctx, bytes.NewReader(csvBytes), targetOwner)
-		if err != nil {
-			t.Fatalf("preview: %v", err)
-		}
-		if preview.Ready != len(inputs) {
-			t.Fatalf("expected every exported row to be ready, got %+v", preview)
-		}
-		result, err := importer.Commit(ctx, reviewedRows(t, preview, nil), targetOwner)
-		if err != nil {
-			t.Fatalf("commit: %v", err)
-		}
-		if result.Added != len(inputs) {
-			t.Fatalf("unexpected commit result: %+v", result)
-		}
-		assertRoundTrip(t, target, targetOwner, exported)
-	})
+		t.Run(file.name+"/preview and commit", func(t *testing.T) {
+			target := items.NewService(items.NewInMemoryRepository(nil))
+			importer := NewCSVImporter(target, nil)
+			preview, err := importer.Preview(ctx, bytes.NewReader(file.data), targetOwner)
+			if err != nil || preview.Ready != len(inputs) {
+				t.Fatalf("preview: %+v, %v", preview, err)
+			}
+			result, err := importer.Commit(ctx, reviewedRows(t, preview, nil), targetOwner)
+			if err != nil || result.Added != len(inputs) {
+				t.Fatalf("commit: %+v, %v", result, err)
+			}
+			assertRoundTrip(t, target, targetOwner, exported, file.blankTimes)
+		})
+	}
 }
 
-func assertRoundTrip(t *testing.T, target *items.Service, targetOwner uuid.UUID, exported []items.Item) {
+func assertRoundTrip(t *testing.T, target *items.Service, targetOwner uuid.UUID, exported []items.Item, blankTimes bool) {
 	t.Helper()
 	imported, err := target.List(context.Background(), items.ListOptions{OwnerID: targetOwner})
 	if err != nil {
@@ -167,6 +171,12 @@ func assertRoundTrip(t *testing.T, target *items.Service, targetOwner uuid.UUID,
 				t.Fatalf("expected data URI cover to be omitted, got %q", got.CoverImage)
 			}
 			want.CoverImage = ""
+		}
+		if blankTimes && want.Title == "Finished Book" {
+			if got.CreatedAt.IsZero() || !got.UpdatedAt.Equal(got.CreatedAt) {
+				t.Fatalf("missing timestamps should default to creation time: %+v", got)
+			}
+			want.CreatedAt, want.UpdatedAt = got.CreatedAt, got.UpdatedAt
 		}
 		if !reflect.DeepEqual(want, got) {
 			t.Fatalf("round trip mismatch for %q:\nwant %+v\ngot  %+v", want.Title, want, got)

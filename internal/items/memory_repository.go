@@ -18,6 +18,10 @@ type InMemoryRepository struct {
 	data  map[uuid.UUID]Item
 	order []uuid.UUID
 
+	// Serialize shelf writes with publication to the item cache, even when
+	// more than one shelf service shares this item repository.
+	placementMu sync.Mutex
+
 	// insertLocks holds one single-slot channel per owner; every insert for
 	// the owner holds it, and an insert session holds it until Close.
 	insertLocksMu sync.Mutex
@@ -344,6 +348,12 @@ func (r *InMemoryRepository) Delete(_ context.Context, id uuid.UUID, ownerID uui
 		}
 	}
 	return nil
+}
+
+// LockShelfPlacements keeps a shelf change and its cache refresh in order.
+func (r *InMemoryRepository) LockShelfPlacements() func() {
+	r.placementMu.Lock()
+	return r.placementMu.Unlock
 }
 
 // UpdateShelfPlacement updates the cached placement for an item.
