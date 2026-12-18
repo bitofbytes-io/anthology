@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MatDialog } from '@angular/material/dialog';
-import { of, Subject } from 'rxjs';
+import { BehaviorSubject, of, Subject } from 'rxjs';
 
 import { SeriesDetailPageComponent } from './series-detail-page.component';
 import { SeriesService } from '../../services/series.service';
@@ -10,7 +10,17 @@ describe(SeriesDetailPageComponent.name, () => {
     it.each(['Earthsea', 'Dune'])('handles a pending rename after returning to %s', (current) => {
         const navigate = vi.fn();
         const update = new Subject<{ seriesName: string }>();
-        const route = { snapshot: { queryParamMap: { get: () => current } } };
+        const queryParams = new BehaviorSubject({ name: 'Earthsea' });
+        const route = {
+            queryParams,
+            snapshot: { queryParamMap: { get: () => queryParams.value.name } },
+        };
+        const pending = new Subject<{ seriesName: string }>();
+        const get = vi
+            .fn()
+            .mockReturnValueOnce(of({ seriesName: 'Earthsea' }))
+            .mockReturnValueOnce(of({ seriesName: 'Dune' }))
+            .mockReturnValue(pending);
         TestBed.configureTestingModule({
             providers: [
                 { provide: ActivatedRoute, useValue: route },
@@ -23,16 +33,25 @@ describe(SeriesDetailPageComponent.name, () => {
                         }),
                     },
                 },
-                { provide: SeriesService, useValue: { update: () => update } },
+                { provide: SeriesService, useValue: { get, update: () => update } },
             ],
         });
         const page = TestBed.createComponent(SeriesDetailPageComponent).componentInstance;
-        const original = { seriesName: 'Earthsea', status: 'unknown' as const, ownedCount: 1 };
-        page.series.set(original);
+        page.ngOnInit();
         page.openEditDialog();
-        page.series.set({ ...original, seriesName: current });
+        queryParams.next({ name: 'Dune' });
+        if (current === 'Earthsea') {
+            queryParams.next({ name: current });
+            expect(page.loading()).toBe(true);
+        }
         update.next({ seriesName: 'New name' });
         update.complete();
+        if (current === 'Earthsea') {
+            queryParams.next({ name: 'New name' });
+            pending.next({ seriesName: 'Earthsea' });
+            expect(get).toHaveBeenCalledTimes(3);
+        }
+        expect(page.loading()).toBe(false);
         expect(page.series()?.seriesName).toBe(current === 'Earthsea' ? 'New name' : current);
         expect(navigate).toHaveBeenCalledTimes(current === 'Earthsea' ? 1 : 0);
     });

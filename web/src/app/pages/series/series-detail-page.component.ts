@@ -73,10 +73,7 @@ export class SeriesDetailPageComponent implements OnInit {
                     this.series.set(null);
                     this.loading.set(true);
                     return this.seriesService.get(name).pipe(
-                        tap((series) => {
-                            this.series.set(series);
-                            this.loading.set(false);
-                        }),
+                        tap((series) => this.showSeries(series)),
                         catchError(() => {
                             this.notification.error('Unable to load series details.');
                             this.loading.set(false);
@@ -114,6 +111,11 @@ export class SeriesDetailPageComponent implements OnInit {
         });
     }
 
+    private showSeries(series: SeriesSummary): void {
+        this.series.set(series);
+        this.loading.set(false);
+    }
+
     private isCurrentSeries(series: SeriesSummary): boolean {
         return this.route.snapshot.queryParamMap.get('name') === series.seriesName;
     }
@@ -143,7 +145,7 @@ export class SeriesDetailPageComponent implements OnInit {
                     this.seriesService.update(currentSeries.seriesName, result.newName).pipe(
                         tap((updated) => {
                             if (!this.isCurrentSeries(currentSeries)) return;
-                            this.series.set(updated);
+                            this.showSeries(updated);
                             this.notification.success('Series renamed successfully.');
                             // Update URL without reloading
                             this.router.navigate([], {
