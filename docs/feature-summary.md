@@ -34,10 +34,10 @@ This document summarizes application features based on the current API and UI co
 - Add Item UI prompts with a duplicate dialog before creating an item.
 
 ## CSV import and export
-- CSV importer accepts bulk uploads up to 5 MB.
-- Import workflow detects duplicates, tracks skipped and failed rows, and enriches missing book data via Google Books when possible.
-- UI provides a downloadable CSV template, a read-only preview of every row (ready, possible duplicate, needs match), explicit catalog edition choice for titleless books, and a per-row result with exact counts.
-- CSV export includes every matching catalog row. Inline cover images and shelf placements are omitted. To import a large export, split it with a CSV-aware tool, repeating the header in each file and preserving quoted multiline fields. Keep each file within 1,000 data rows and 5 MiB. The importer skips duplicates. Keep both export timestamps when restoring older series names over 200 characters. New entries and renames use a 200-character limit.
+- Imports accept up to 1,000 data rows and 5 MiB per file. The importer skips duplicates and can look up missing book titles through Google Books.
+- The UI offers a template, a preview, a choice of catalog editions and a result for each row. After an interruption, preview the file again to see which rows were saved.
+- An export includes all matching catalog rows. It omits inline cover images and shelf placements. Keep both timestamps to restore legacy series names longer than the 200-character limit for new entries and renames.
+- For large exports, use a CSV-aware tool to split the file between records. Repeat the header and keep quoted multiline fields intact. If a single record plus its header exceeds 5 MiB, splitting cannot make it fit. Keep the original as a backup and shorten the oversized field in a copy before importing.
 
 ## Shelf management
 - Create shelves with a name, description, and photo (stored as a data URL in the UI flow).

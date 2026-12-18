@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -27,7 +28,13 @@ func (i *CSVImporter) Import(ctx context.Context, reader io.Reader, ownerID uuid
 
 	summary := Summary{TotalRows: len(rows)}
 
-	lookupCtx, cancelLookups := context.WithTimeout(ctx, i.lookupBudget)
+	// Even on a shortened request deadline, leave time to store complete
+	// rows after the catalog budget expires.
+	budget := i.lookupBudget
+	if deadline, ok := ctx.Deadline(); ok {
+		budget = min(budget, time.Until(deadline)/2)
+	}
+	lookupCtx, cancelLookups := context.WithTimeout(ctx, budget)
 	defer cancelLookups()
 	allowance := &lookupAllowance{ctx: lookupCtx, remaining: i.maxLookups}
 

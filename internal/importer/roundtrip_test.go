@@ -95,6 +95,8 @@ func TestCSVExportImportRoundTrip(t *testing.T) {
 	for i := range exported {
 		if exported[i].Title == "Finished Book" {
 			exported[i].SeriesName = strings.Repeat("📚", 201)
+			// Truncating subsecond precision here would produce a zero timestamp.
+			exported[i].CreatedAt = time.Time{}.Add(time.Millisecond)
 		}
 	}
 

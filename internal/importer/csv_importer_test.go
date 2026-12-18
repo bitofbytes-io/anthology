@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -270,34 +271,38 @@ func TestCSVImporter_CapsCatalogLookupsPerImport(t *testing.T) {
 }
 
 func TestCSVImporter_StopsLookupsWhenTimeBudgetIsSpent(t *testing.T) {
-	store := &stubStore{}
-	lookups := &countingCatalog{block: true}
-	importer := NewCSVImporter(store, lookups)
-	importer.lookupBudget = 20 * time.Millisecond
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		store := &stubStore{}
+		lookups := &countingCatalog{block: true}
+		importer := NewCSVImporter(store, lookups)
 
-	csv := "title,creator,itemType,releaseYear,pageCount,isbn13,isbn10,description,coverImage,notes\n" +
-		",,book,,,9780000000001,,,,\n" +
-		",,book,,,9780000000002,,,,\n" +
-		"Titled Book,Author,book,,,,,,,\n"
+		csv := "title,creator,itemType,releaseYear,pageCount,isbn13,isbn10,description,coverImage,notes\n" +
+			"Complete,Author,book,,,,,,,\n" +
+			",,book,,,9780000000001,,,,\n" +
+			",,book,,,9780000000002,,,,\n" +
+			"Titled Book,Author,book,,,,,,,\n"
 
-	summary, err := importer.Import(context.Background(), strings.NewReader(csv), testOwnerID)
-	if err != nil {
-		t.Fatalf("import failed: %v", err)
-	}
-	if lookups.calls != 1 {
-		t.Fatalf("expected a single lookup before the budget ran out, got %d", lookups.calls)
-	}
-	if summary.Imported != 1 {
-		t.Fatalf("expected titled row to import, got %d", summary.Imported)
-	}
-	if len(summary.Failed) != 2 {
-		t.Fatalf("expected 2 failed rows, got %d", len(summary.Failed))
-	}
-	for _, failed := range summary.Failed {
-		if failed.Error != errLookupBudgetExhausted.Error() {
-			t.Fatalf("unexpected failure message: %q", failed.Error)
+		summary, err := importer.Import(ctx, strings.NewReader(csv), testOwnerID)
+		if err != nil {
+			t.Fatalf("import failed: %v", err)
 		}
-	}
+		if lookups.calls != 1 {
+			t.Fatalf("expected a single lookup before the budget ran out, got %d", lookups.calls)
+		}
+		if summary.Interrupted || summary.Imported != 2 {
+			t.Fatalf("expected both titled rows to import, got %d", summary.Imported)
+		}
+		if len(summary.Failed) != 2 {
+			t.Fatalf("expected 2 failed rows, got %d", len(summary.Failed))
+		}
+		for _, failed := range summary.Failed {
+			if failed.Error != errLookupBudgetExhausted.Error() {
+				t.Fatalf("unexpected failure message: %q", failed.Error)
+			}
+		}
+	})
 }
 
 func TestDirectImportReportsUnconfirmedSaveAndStops(t *testing.T) {

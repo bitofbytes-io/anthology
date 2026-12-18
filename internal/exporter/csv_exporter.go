@@ -195,7 +195,7 @@ func formatOptionalTime(value *time.Time) string {
 	if value == nil {
 		return ""
 	}
-	return value.Format(time.RFC3339)
+	return value.Format(time.RFC3339Nano)
 }
 
 // formatTime formats a time to RFC3339 string.
@@ -203,5 +203,5 @@ func formatTime(value time.Time) string {
 	if value.IsZero() {
 		return ""
 	}
-	return value.Format(time.RFC3339)
+	return value.Format(time.RFC3339Nano)
 }
