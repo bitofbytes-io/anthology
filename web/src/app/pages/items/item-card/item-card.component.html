@@ -27,27 +27,20 @@
         @if (item.releaseYear) {
             <p class="card-sub">Released {{ item.releaseYear }}</p>
         }
-        @if (item.shelfPlacement || item.seriesName) {
+        @if (item.shelfPlacement || (showSeries && item.seriesName)) {
             <div class="card-actions">
                 @if (item.shelfPlacement) {
                     <button
                         type="button"
                         mat-icon-button
                         class="shelf-location-button shelf-location-button--card"
-                        (click)="shelfLocationClicked.emit({ item, event: $event })"
-                        [attr.aria-label]="
-                            'View shelf slot ' +
-                            (item.shelfPlacement.rowIndex + 1) +
-                            '/' +
-                            (item.shelfPlacement.colIndex + 1) +
-                            ' on ' +
-                            item.shelfPlacement.shelfName
-                        "
+                        (click)="$event.stopPropagation(); shelfLocationClicked.emit(item)"
+                        [attr.aria-label]="shelfLabel(item.shelfPlacement)"
                     >
                         <mat-icon aria-hidden="true">visibility</mat-icon>
                     </button>
                 }
-                @if (item.seriesName) {
+                @if (showSeries && item.seriesName) {
                     <button
                         type="button"
                         mat-icon-button
@@ -68,14 +61,7 @@
                 }
                 @if (readingProgress(item); as progress) {
                     •
-                    @if (progress.percent !== undefined) {
-                        {{ progress.percent }}% complete ({{ progress.current }}/{{
-                            progress.total
-                        }}
-                        pages)
-                    } @else {
-                        On page {{ progress.current }}
-                    }
+                    {{ progressLabel(progress) }}
                 }
             </p>
         }

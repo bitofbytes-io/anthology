@@ -52,9 +52,6 @@ const CSV_FIELDS = [
     'description',
     'coverImage',
     'notes',
-    'platform',
-    'ageGroup',
-    'playerCount',
 ];
 const DEFAULT_PREVIEW_ERROR = 'We could not check this file. Confirm the CSV matches the template.';
 const SIGNED_OUT_WHILE_SAVING =

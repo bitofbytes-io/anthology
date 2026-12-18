@@ -15,8 +15,8 @@
         <div class="csv-instructions">
             <h4>Required columns</h4>
             <p>
-                Make sure your CSV includes this header row. Keep the column names lowercase to
-                avoid validation errors.
+                Include each column once. Capitalization does not matter. Each file can contain up
+                to 1,000 rows and 5 MB.
             </p>
             <div class="field-list">
                 @for (field of csvFields; track field) {
@@ -24,8 +24,10 @@
                 }
             </div>
             <p class="hint">
-                For books, you can leave the title blank if you include an ISBN; you'll pick the
-                matching catalog edition before anything is imported. Use the
+                Game fields (platform, ageGroup and playerCount) and series fields (seriesName,
+                volumeNumber and totalVolumes) are optional. For books, you can leave the title
+                blank if you include an ISBN. You'll pick the matching catalog edition before
+                anything is imported. Use the
                 <code>coverImage</code> column for an HTTPS image URL (or leave it blank to add one
                 later). Rows with the same title or ISBN as an item in your library are skipped.
             </p>

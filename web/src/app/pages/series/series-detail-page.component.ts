@@ -1,3 +1,4 @@
+import { openShelf } from '../items/items.utils';
 import {
     Component,
     DestroyRef,
@@ -65,9 +66,11 @@ export class SeriesDetailPageComponent implements OnInit {
                 switchMap((params) => {
                     const name = params['name'];
                     if (!name) {
-                        this.router.navigate(['/items']);
+                        this.router.navigate(['/']);
                         return EMPTY;
                     }
+                    if (this.series()?.seriesName === name) return EMPTY;
+                    this.series.set(null);
                     this.loading.set(true);
                     return this.seriesService.get(name).pipe(
                         tap((series) => {
@@ -87,9 +90,12 @@ export class SeriesDetailPageComponent implements OnInit {
     }
 
     goBack(): void {
-        this.router.navigate(['/items']);
+        this.router.navigate(['/']);
     }
 
+    viewShelf(item: Item): void {
+        openShelf(this.router, item);
+    }
     editItem(item: Item): void {
         this.router.navigate(['/items', item.id, 'edit']);
     }
@@ -131,6 +137,7 @@ export class SeriesDetailPageComponent implements OnInit {
                 switchMap((result) =>
                     this.seriesService.update(currentSeries.seriesName, result.newName).pipe(
                         tap((updated) => {
+                            if (this.series() !== currentSeries) return;
                             this.series.set(updated);
                             this.notification.success('Series renamed successfully.');
                             // Update URL without reloading
@@ -181,7 +188,7 @@ export class SeriesDetailPageComponent implements OnInit {
                             this.notification.success(
                                 `Series deleted. ${response.itemsUpdated} item${response.itemsUpdated === 1 ? '' : 's'} updated.`,
                             );
-                            this.router.navigate(['/items']);
+                            this.router.navigate(['/']);
                         }),
                         catchError(() => {
                             this.notification.error('Unable to delete series.');

@@ -38,7 +38,7 @@
     @if (uploadError()) {
         <p class="error">{{ uploadError() }}</p>
     }
-    @if (showRequiredError) {
+    @if (hasError) {
         <p class="error">A photo is required.</p>
     }
 </div>

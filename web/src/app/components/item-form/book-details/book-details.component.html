@@ -53,6 +53,9 @@
                 @if (form.get('currentPage')?.hasError('maxPages')) {
                     <mat-error> Current page cannot exceed the total page count. </mat-error>
                 }
+                @if (form.get('currentPage')?.hasError('integer')) {
+                    <mat-error>Enter a whole number.</mat-error>
+                }
             </mat-form-field>
         }
 
@@ -71,6 +74,9 @@
             <mat-hint>Total printed pages for the edition you own.</mat-hint>
             @if (form.get('pageCount')?.hasError('min')) {
                 <mat-error>Use at least one page.</mat-error>
+            }
+            @if (form.get('pageCount')?.hasError('integer')) {
+                <mat-error>Enter a whole number.</mat-error>
             }
         </mat-form-field>
 
@@ -131,6 +137,9 @@
             @if (form.get('rating')?.hasError('max')) {
                 <mat-error>Rating cannot exceed 10.</mat-error>
             }
+            @if (form.get('rating')?.hasError('integer')) {
+                <mat-error>Enter a whole number.</mat-error>
+            }
         </mat-form-field>
 
         <mat-form-field appearance="fill">
@@ -177,7 +186,7 @@
                 <h4>Series</h4>
                 <mat-slide-toggle
                     [checked]="seriesExpanded()"
-                    (change)="seriesExpanded.set($event.checked)"
+                    (change)="expandSeries($event.checked)"
                     aria-label="Toggle series information"
                 >
                     <span class="toggle-label">
@@ -193,7 +202,6 @@
                     <input
                         matInput
                         formControlName="seriesName"
-                        maxlength="200"
                         [matAutocomplete]="seriesAutocomplete"
                     />
                     <mat-autocomplete #seriesAutocomplete="matAutocomplete">
@@ -228,8 +236,11 @@
                     }
                     <mat-hint>Name of the book series (e.g., "Harry Potter").</mat-hint>
                     <mat-hint align="end">
-                        {{ form.get('seriesName')?.value?.length || 0 }}/200
+                        {{ seriesLength(form.get('seriesName')?.value) }}/200
                     </mat-hint>
+                    @if (form.get('seriesName')?.hasError('maxlength')) {
+                        <mat-error>Use at most 200 characters.</mat-error>
+                    }
                 </mat-form-field>
 
                 <mat-form-field appearance="fill">
@@ -262,6 +273,9 @@
                     @if (form.get('volumeNumber')?.hasError('exceedsTotal')) {
                         <mat-error> Volume number cannot exceed total volumes. </mat-error>
                     }
+                    @if (form.get('volumeNumber')?.hasError('integer')) {
+                        <mat-error>Enter a whole number.</mat-error>
+                    }
                 </mat-form-field>
 
                 <mat-form-field appearance="fill">
@@ -290,6 +304,9 @@
                     }
                     @if (form.get('totalVolumes')?.hasError('min')) {
                         <mat-error> Total volumes must be at least 1. </mat-error>
+                    }
+                    @if (form.get('totalVolumes')?.hasError('integer')) {
+                        <mat-error>Enter a whole number.</mat-error>
                     }
                 </mat-form-field>
             </div>
