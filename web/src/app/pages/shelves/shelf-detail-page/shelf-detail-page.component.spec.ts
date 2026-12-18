@@ -4,6 +4,7 @@ import { provideHttpClient, withXhr } from '@angular/common/http';
 import { MatDialog } from '@angular/material/dialog';
 import { of, Subject } from 'rxjs';
 import { ShelfDetailPageComponent } from './shelf-detail-page.component';
+import { NotificationService } from '../../../services/notification.service';
 import { ShelfService } from '../../../services/shelf.service';
 import { ShelfWithLayout } from '../../../models/shelf';
 
@@ -138,6 +139,19 @@ describe('Shelf layout removal confirmation', () => {
         expect(page.shelf()).toBe(final);
         expect(page.pendingWrites()).toBe(0);
         expect(page.canDeactivate()).toBe(true);
+    });
+
+    it('reports discarded work when sign-out closes the page with a queued action', () => {
+        const warn = vi.spyOn(TestBed.inject(NotificationService), 'warn');
+        const fixture = TestBed.createComponent(ShelfDetailPageComponent);
+        const page = fixture.componentInstance;
+        page.shelf.set(layout());
+        service.assignItem.mockReturnValueOnce(new Subject<ShelfWithLayout>());
+        page.onItemSelected('first');
+        page.onItemRemoved('other');
+        fixture.destroy();
+        expect(service.removeItem).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('Queued shelf changes'));
     });
 
     it('counts distinct books across staged row removals and waits for confirmation', () => {

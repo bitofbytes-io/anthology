@@ -1,4 +1,4 @@
-import { validateImageFile } from '../../image-file';
+import { ImageFileReader, validateImageFile } from '../../image-file';
 import {
     Component,
     ElementRef,
@@ -29,6 +29,7 @@ import { MatInputModule } from '@angular/material/input';
     styleUrl: './cover-section.component.scss',
 })
 export class CoverSectionComponent {
+    private readonly reader = new ImageFileReader();
     private static readonly MAX_COVER_BYTES = 500 * 1024;
     @ViewChild('coverInput') coverInput?: ElementRef<HTMLInputElement>;
 
@@ -45,6 +46,7 @@ export class CoverSectionComponent {
     }
 
     clearCoverError(): void {
+        this.reader.cancel();
         this.coverErrorCleared.emit();
     }
 
@@ -71,20 +73,21 @@ export class CoverSectionComponent {
             return;
         }
 
-        const reader = new FileReader();
-        reader.onerror = () => {
-            this.coverErrorSet.emit('Could not read the cover image.');
-            this.resetCoverInput();
-        };
-        reader.onload = () => {
-            const result = reader.result as string;
-            this.form.patchValue({ coverImage: result });
-            this.coverErrorCleared.emit();
-        };
-        reader.readAsDataURL(file);
+        this.reader.read(
+            file,
+            (coverImage) => {
+                this.form.patchValue({ coverImage });
+                this.coverErrorCleared.emit();
+            },
+            () => {
+                this.coverErrorSet.emit('Could not read the cover image.');
+                this.resetCoverInput();
+            },
+        );
     }
 
     private resetCoverInput(): void {
+        this.reader.cancel();
         if (this.coverInput?.nativeElement) {
             this.coverInput.nativeElement.value = '';
         }

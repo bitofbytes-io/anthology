@@ -163,7 +163,16 @@ export class ShelfDetailPageComponent {
             .subscribe((updated) => {
                 if (this.shelf()?.shelf.id === updated.shelf.id) this.shelf.set(updated);
             });
-        this.destroyRef.onDestroy(() => this.clearHighlights());
+        this.destroyRef.onDestroy(() => {
+            this.clearHighlights();
+            // The navigation guard always permits sign-out. After teardown the
+            // active request has finalized and only unsent actions remain.
+            if (this.pendingWrites() > 0) {
+                this.notification.warn(
+                    'Queued shelf changes were canceled. Check the shelf after signing in again.',
+                );
+            }
+        });
         this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
             this.pendingSlotId = params.get('slot');
             this.highlightSlotFromQuery();

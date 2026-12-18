@@ -114,6 +114,10 @@ export class SeriesDetailPageComponent implements OnInit {
         });
     }
 
+    private isCurrentSeries(series: SeriesSummary): boolean {
+        return this.route.snapshot.queryParamMap.get('name') === series.seriesName;
+    }
+
     openEditDialog(): void {
         const currentSeries = this.series();
         if (!currentSeries) return;
@@ -138,7 +142,7 @@ export class SeriesDetailPageComponent implements OnInit {
                 switchMap((result) =>
                     this.seriesService.update(currentSeries.seriesName, result.newName).pipe(
                         tap((updated) => {
-                            if (this.series() !== currentSeries) return;
+                            if (!this.isCurrentSeries(currentSeries)) return;
                             this.series.set(updated);
                             this.notification.success('Series renamed successfully.');
                             // Update URL without reloading
@@ -186,7 +190,7 @@ export class SeriesDetailPageComponent implements OnInit {
                 switchMap(() =>
                     this.seriesService.delete(currentSeries.seriesName).pipe(
                         tap((response) => {
-                            if (this.series() !== currentSeries) return;
+                            if (!this.isCurrentSeries(currentSeries)) return;
                             this.notification.success(
                                 `Series deleted. ${response.itemsUpdated} item${response.itemsUpdated === 1 ? '' : 's'} updated.`,
                             );

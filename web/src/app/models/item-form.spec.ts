@@ -1,5 +1,5 @@
 import { BookStatus, Formats, Item } from './index';
-import { toFormValue } from './item-form';
+import { editConflict, seriesLength, toFormValue } from './item-form';
 
 describe('toFormValue', () => {
     const item: Item = {
@@ -15,6 +15,19 @@ describe('toFormValue', () => {
         createdAt: '2024-01-01T00:00:00Z',
         updatedAt: '2024-01-01T00:00:00Z',
     };
+
+    it('counts trimmed series names in Unicode code points like the API', () => {
+        expect(seriesLength('  ' + '📚'.repeat(200) + '  ')).toBe(200);
+        expect(seriesLength('📚'.repeat(201))).toBe(201);
+    });
+
+    it('recognizes edits discarded by concurrent type or status changes', () => {
+        const read = { ...item, readingStatus: BookStatus.Read, currentPage: null };
+        expect(editConflict(read, { currentPage: 30 })).toBe(true);
+        expect(editConflict(read, { title: 'New title' })).toBe(false);
+        expect(editConflict({ ...item, itemType: 'game' }, { isbn13: '9780306406157' })).toBe(true);
+        expect(editConflict(item, { currentPage: 30 })).toBe(false);
+    });
 
     it('returns empty defaults when neither item nor draft is given', () => {
         expect(toFormValue(null, null)).toEqual(

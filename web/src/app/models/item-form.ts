@@ -197,6 +197,17 @@ export function itemChanges(item: Item, form: ItemForm): Partial<ItemForm> {
     return changes;
 }
 
+// The server normalizes dependent fields against the latest stored item. A
+// concurrent status or type change can make a requested field inapplicable.
+export function editConflict(item: Item, changes: Partial<ItemForm>): boolean {
+    return (
+        (item.itemType !== 'book' && BOOK_FIELDS.some((key) => key in changes)) ||
+        (item.itemType !== 'game' && GAME_FIELDS.some((key) => key in changes)) ||
+        (changes.currentPage != null && item.readingStatus !== BookStatus.Reading) ||
+        (changes.readAt != null && item.readingStatus !== BookStatus.Read)
+    );
+}
+
 export function seriesLength(name: string | null): number {
     return Array.from(name?.trim() ?? '').length;
 }

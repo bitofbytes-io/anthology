@@ -1,4 +1,4 @@
-import { validateImageFile } from '../../image-file';
+import { ImageFileReader, validateImageFile } from '../../image-file';
 import {
     Component,
     EventEmitter,
@@ -25,6 +25,7 @@ export interface PhotoUploadResult {
     styleUrl: './photo-upload.component.scss',
 })
 export class PhotoUploadComponent {
+    private readonly reader = new ImageFileReader();
     private static readonly MAX_PHOTO_BYTES = 5 * 1024 * 1024;
     @Input() label = 'Photo';
     @Input() hint = 'Upload a JPG or PNG up to 5MB.';
@@ -64,21 +65,22 @@ export class PhotoUploadComponent {
             return;
         }
 
-        const reader = new FileReader();
-        reader.onerror = () => {
-            this.clearSelection(false, input);
-            this.uploadError.set('Could not read the photo.');
-        };
-        reader.onload = () => {
-            const result = reader.result as string;
-            this.uploadError.set(null);
-            this.selectedFileName.set(file.name);
-            this.photoSelected.emit({ dataUrl: result, fileName: file.name });
-        };
-        reader.readAsDataURL(file);
+        this.reader.read(
+            file,
+            (dataUrl) => {
+                this.uploadError.set(null);
+                this.selectedFileName.set(file.name);
+                this.photoSelected.emit({ dataUrl, fileName: file.name });
+            },
+            () => {
+                this.clearSelection(false, input);
+                this.uploadError.set('Could not read the photo.');
+            },
+        );
     }
 
     clearSelection(clearError = true, input?: HTMLInputElement): void {
+        this.reader.cancel();
         if (clearError) {
             this.uploadError.set(null);
         }

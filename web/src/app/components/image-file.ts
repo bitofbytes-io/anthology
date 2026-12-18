@@ -14,3 +14,30 @@ export function validateImageFile(file: File, maxBytes: number, sizeError: strin
 
     return null;
 }
+
+/** Keep a single active selection, including when a file is replaced or cleared. */
+export class ImageFileReader {
+    private current?: FileReader;
+
+    cancel(): void {
+        this.current?.abort();
+        this.current = undefined;
+    }
+
+    read(file: File, onLoad: (dataUrl: string) => void, onError: () => void): void {
+        this.cancel();
+        const reader = new FileReader();
+        this.current = reader;
+        reader.onload = () => {
+            if (reader !== this.current) return;
+            this.current = undefined;
+            onLoad(reader.result as string);
+        };
+        reader.onerror = () => {
+            if (reader !== this.current) return;
+            this.current = undefined;
+            onError();
+        };
+        reader.readAsDataURL(file);
+    }
+}

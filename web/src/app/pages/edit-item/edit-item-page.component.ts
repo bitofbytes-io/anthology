@@ -1,4 +1,4 @@
-import { itemChanges } from '../../models/item-form';
+import { editConflict, itemChanges } from '../../models/item-form';
 import { Component, DestroyRef, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -70,6 +70,13 @@ export class EditItemPageComponent {
             .subscribe({
                 next: (item) => {
                     this.busy.set(false);
+                    if (editConflict(item, changes)) {
+                        this.item.set(item);
+                        this.notification.warn(
+                            'The item type or reading status changed. Some details were not saved. Review them before saving again.',
+                        );
+                        return;
+                    }
                     this.notification.success(`Updated "${item.title}"`);
                     this.navigateBack();
                 },
