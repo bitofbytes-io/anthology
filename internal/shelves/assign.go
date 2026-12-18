@@ -55,71 +55,42 @@ func (s *Service) ScanAndAssign(ctx context.Context, shelfID, slotID uuid.UUID, 
 	if isbn == "" {
 		return ScanAndAssignResult{}, fmt.Errorf("%w: isbn is required", ErrValidation)
 	}
-	if !items.IsISBN(isbn) {
+	isbn = catalog.NormalizeISBN(isbn)
+	if isbn == "" {
 		return ScanAndAssignResult{}, fmt.Errorf("%w: isbn must be an ISBN-10 or ISBN-13", ErrValidation)
 	}
 
-	// Verify shelf and slot exist
-	shelf, err := s.repo.GetShelf(ctx, shelfID, ownerID)
-	if err != nil {
+	if err := s.repo.CheckSlot(ctx, shelfID, ownerID, slotID); err != nil {
 		return ScanAndAssignResult{}, err
 	}
 
-	slotExists := false
-	for _, slot := range shelf.Slots {
-		if slot.ID == slotID {
-			slotExists = true
-			break
-		}
-	}
-	if !slotExists {
-		return ScanAndAssignResult{}, ErrSlotNotFound
-	}
-
-	// Check if item already exists with this ISBN
-	var existingItem *items.Item
-	found, err := s.itemsRepo.FindByISBN(ctx, isbn, ownerID)
-	switch {
-	case err == nil:
-		existingItem = &found
-	case !errors.Is(err, items.ErrNotFound):
-		return ScanAndAssignResult{}, err
-	}
-
-	var itemID uuid.UUID
-	status := ScanStatusCreated
-
-	if existingItem != nil {
-		// Item exists - check if it's already in this slot
-		itemID = existingItem.ID
-		if existingItem.ShelfPlacement != nil &&
-			existingItem.ShelfPlacement.ShelfID == shelfID &&
-			existingItem.ShelfPlacement.SlotID == slotID {
-			status = ScanStatusPresent
-			return ScanAndAssignResult{
-				Item:   *existingItem,
-				Status: status,
-			}, nil
-		}
-		status = ScanStatusMoved
-	} else {
-		// Item doesn't exist - lookup metadata and create it
-		metadata, err := s.catalogSvc.Lookup(ctx, isbn, catalog.CategoryBook)
-		if err != nil {
-			if errors.Is(err, catalog.ErrNotFound) || errors.Is(err, catalog.ErrInvalidQuery) {
+	book, err := s.itemsRepo.FindByISBN(ctx, isbn, ownerID)
+	created := false
+	if errors.Is(err, items.ErrNotFound) {
+		metadata, lookupErr := s.catalogSvc.Lookup(ctx, isbn, catalog.CategoryBook)
+		if lookupErr != nil {
+			if errors.Is(lookupErr, catalog.ErrNotFound) || errors.Is(lookupErr, catalog.ErrInvalidQuery) {
 				return ScanAndAssignResult{}, ErrISBNNotFound
 			}
-			return ScanAndAssignResult{}, fmt.Errorf("failed to lookup ISBN: %w", err)
+			return ScanAndAssignResult{}, fmt.Errorf("failed to lookup ISBN: %w", lookupErr)
 		}
 
 		if len(metadata) == 0 {
 			return ScanAndAssignResult{}, ErrISBNNotFound
 		}
 
-		// Use the first result
+		// A fallback catalog search can omit the scanned identifier. Keep the
+		// scan searchable and never assign a conflicting edition.
 		meta := metadata[0]
+		identifier := &meta.ISBN13
+		if len(isbn) == 10 {
+			identifier = &meta.ISBN10
+		}
+		if *identifier != "" && catalog.NormalizeISBN(*identifier) != isbn {
+			return ScanAndAssignResult{}, ErrISBNNotFound
+		}
+		*identifier = isbn
 
-		// Create the item
 		createInput := items.CreateItemInput{
 			OwnerID:        ownerID,
 			Title:          meta.Title,
@@ -137,16 +108,31 @@ func (s *Service) ScanAndAssign(ctx context.Context, shelfID, slotID uuid.UUID, 
 			GoogleVolumeId: meta.GoogleVolumeId,
 		}
 
-		newItem, err := s.itemService.Create(ctx, createInput)
-		if err != nil {
-			return ScanAndAssignResult{}, fmt.Errorf("failed to create item: %w", err)
-		}
-
-		itemID = newItem.ID
+		book, created, err = s.itemService.FindOrCreateScannedBook(ctx, isbn, createInput)
 	}
-
-	if _, err := s.assignToSlot(ctx, shelfID, slotID, itemID, ownerID); err != nil {
+	if err != nil {
 		return ScanAndAssignResult{}, err
+	}
+	if place := book.ShelfPlacement; place != nil && place.ShelfID == shelfID && place.SlotID == slotID {
+		return ScanAndAssignResult{Item: book, Status: ScanStatusPresent}, nil
+	}
+	status := ScanStatusMoved
+	if created {
+		status = ScanStatusCreated
+	}
+	itemID := book.ID
+	if _, err := s.repo.AssignItemToSlot(ctx, shelfID, ownerID, slotID, itemID); err != nil {
+		return ScanAndAssignResult{}, err
+	}
+	// PostgreSQL reads placements directly. Only the in-memory cache needs a refresh.
+	if _, ok := s.itemsRepo.(placementCacheUpdater); ok {
+		layout, err := s.repo.GetShelf(ctx, shelfID, ownerID)
+		if err != nil {
+			return ScanAndAssignResult{}, err
+		}
+		if err := s.updateItemPlacementCache(ctx, layout, []uuid.UUID{itemID}); err != nil {
+			return ScanAndAssignResult{}, err
+		}
 	}
 
 	// Get the final item to return

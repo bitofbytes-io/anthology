@@ -20,16 +20,25 @@ type CatalogService interface {
 	Lookup(ctx context.Context, query string, category catalog.Category) ([]catalog.Metadata, error)
 }
 
+type ItemReader interface {
+	Get(context.Context, uuid.UUID, uuid.UUID) (items.Item, error)
+	FindByISBN(context.Context, string, uuid.UUID) (items.Item, error)
+	ListByIDs(context.Context, []uuid.UUID, uuid.UUID) ([]items.Item, error)
+}
+type ScannedBookStore interface {
+	FindOrCreateScannedBook(context.Context, string, items.CreateItemInput) (items.Item, bool, error)
+}
+
 // Service coordinates layout validation and persistence.
 type Service struct {
 	repo        Repository
-	itemsRepo   items.Repository
+	itemsRepo   ItemReader
 	catalogSvc  CatalogService
-	itemService *items.Service
+	itemService ScannedBookStore
 }
 
 // NewService wires a shelf service.
-func NewService(repo Repository, itemsRepo items.Repository, catalogSvc CatalogService, itemService *items.Service) *Service {
+func NewService(repo Repository, itemsRepo ItemReader, catalogSvc CatalogService, itemService ScannedBookStore) *Service {
 	return &Service{
 		repo:        repo,
 		itemsRepo:   itemsRepo,
@@ -122,19 +131,14 @@ func (s *Service) UpdateLayout(ctx context.Context, shelfID uuid.UUID, ownerID u
 	}
 
 	removedSlotIDs := removedSlots(existing.Slots, normalizedSlots)
-	displacedItemIDs := make(map[uuid.UUID]struct{})
-	if len(removedSlotIDs) > 0 {
-		removedSet := make(map[uuid.UUID]struct{}, len(removedSlotIDs))
-		for _, id := range removedSlotIDs {
-			removedSet[id] = struct{}{}
-		}
-		for _, placement := range existing.Placements {
-			if placement.Placement.ShelfSlotID == nil {
-				continue
-			}
-			if _, removed := removedSet[*placement.Placement.ShelfSlotID]; removed {
-				displacedItemIDs[placement.Placement.ItemID] = struct{}{}
-			}
+	removedIDs := make(map[uuid.UUID]bool, len(removedSlotIDs))
+	for _, id := range removedSlotIDs {
+		removedIDs[id] = true
+	}
+	var removed ShelfWithLayout
+	for _, placement := range existing.Placements {
+		if id := placement.Placement.ShelfSlotID; id != nil && removedIDs[*id] {
+			removed.Placements = append(removed.Placements, placement)
 		}
 	}
 	if err := s.repo.SaveLayout(ctx, shelfID, ownerID, slices.Clone(normalizedRows), slices.Clone(normalizedColumns), normalizedSlots, removedSlotIDs); err != nil {
@@ -146,27 +150,20 @@ func (s *Service) UpdateLayout(ctx context.Context, shelfID uuid.UUID, ownerID u
 		return ShelfWithLayout{}, nil, err
 	}
 
-	cacheItemIDs := itemIDsFromLayout(hydrated)
-	for id := range displacedItemIDs {
-		cacheItemIDs = append(cacheItemIDs, id)
-	}
+	cacheItemIDs := append(itemIDsFromLayout(hydrated), itemIDsFromLayout(removed)...)
 	if err := s.updateItemPlacementCache(ctx, hydrated, cacheItemIDs); err != nil {
 		return ShelfWithLayout{}, nil, err
 	}
 
-	var displaced []PlacementWithItem
-	if len(displacedItemIDs) > 0 {
-		original, err := s.attachItems(ctx, existing, ownerID)
-		if err != nil {
-			return ShelfWithLayout{}, nil, err
-		}
-		for _, placement := range original.Placements {
-			if _, removed := displacedItemIDs[placement.Placement.ItemID]; removed {
-				placement.Placement.ShelfSlotID = nil
-				displaced = append(displaced, placement)
-			}
-		}
+	if len(removed.Placements) == 0 {
+		return hydrated, nil, nil
 	}
-
-	return hydrated, displaced, nil
+	displaced, err := s.attachItems(ctx, removed, ownerID)
+	if err != nil {
+		return ShelfWithLayout{}, nil, err
+	}
+	for i := range displaced.Placements {
+		displaced.Placements[i].Placement.ShelfSlotID = nil
+	}
+	return hydrated, displaced.Placements, nil
 }

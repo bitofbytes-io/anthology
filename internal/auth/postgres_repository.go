@@ -39,25 +39,6 @@ func (r *PostgresRepository) FindUserByOAuth(ctx context.Context, provider, prov
 	return row.toUser(), nil
 }
 
-// FindUserByEmail looks up a user by their email address.
-func (r *PostgresRepository) FindUserByEmail(ctx context.Context, email string) (*User, error) {
-	const query = `
-		SELECT id, email, name, avatar_url, oauth_provider, oauth_provider_id, created_at, updated_at, last_login_at
-		FROM users
-		WHERE email = $1
-	`
-
-	var row userRow
-	if err := r.db.GetContext(ctx, &row, query, email); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, nil
-		}
-		return nil, err
-	}
-
-	return row.toUser(), nil
-}
-
 // CreateUser inserts a new user into the database.
 func (r *PostgresRepository) CreateUser(ctx context.Context, user User) (User, error) {
 	const query = `

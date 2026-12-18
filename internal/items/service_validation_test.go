@@ -102,11 +102,7 @@ func TestServiceAllowsDataURIsLongerThanURLLimitWhenUnderByteCap(t *testing.T) {
 	repo := NewInMemoryRepository(nil)
 	svc := NewService(repo)
 
-	payload := makeDataURICoverBytes(4000)
-	if len(payload) <= maxCoverImageURLLength {
-		t.Fatalf("expected payload length to exceed url limit")
-	}
-
+	payload := makeDataURICoverBytes(maxCoverImageBytes)
 	item, err := svc.Create(context.Background(), CreateItemInput{
 		OwnerID:    testOwnerID,
 		Title:      "Large data URI",

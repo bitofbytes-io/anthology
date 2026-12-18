@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"anthology/internal/catalog"
@@ -32,66 +33,68 @@ func sameBookRequest(rows ...int) CommitRequest {
 // second must not read the library until the first is done, so it skips the
 // row instead of saving it again. Another owner's commit is not held up.
 func TestCommitOverlappingSameOwnerSavesOnce(t *testing.T) {
-	store := newLibraryStore(t)
-	importer := NewCSVImporter(store, nil)
-	var lists atomic.Int32
-	firstListed, release := make(chan struct{}), make(chan struct{})
-	store.repo.onList = func() {
-		if lists.Add(1) == 1 {
-			close(firstListed)
-			<-release
+	synctest.Test(t, func(t *testing.T) {
+		store := newLibraryStore(t)
+		importer := NewCSVImporter(store, nil)
+		var lists atomic.Int32
+		firstListed, release := make(chan struct{}), make(chan struct{})
+		store.repo.onList = func() {
+			if lists.Add(1) == 1 {
+				close(firstListed)
+				<-release
+			}
 		}
-	}
 
-	var results [2]CommitResult
-	var wg sync.WaitGroup
-	commit := func(n int) {
-		defer wg.Done()
-		result, err := importer.Commit(context.Background(), sameBookRequest(2), testOwnerID)
-		if err != nil {
-			t.Errorf("commit %d: %v", n, err)
+		var results [2]CommitResult
+		var wg sync.WaitGroup
+		commit := func(n int) {
+			defer wg.Done()
+			result, err := importer.Commit(context.Background(), sameBookRequest(2), testOwnerID)
+			if err != nil {
+				t.Errorf("commit %d: %v", n, err)
+			}
+			results[n] = result
 		}
-		results[n] = result
-	}
-	wg.Add(1)
-	go commit(0)
-	<-firstListed
+		wg.Add(1)
+		go commit(0)
+		<-firstListed
 
-	otherDone := make(chan CommitResult, 1)
-	go func() {
-		result, err := importer.Commit(context.Background(), sameBookRequest(2), otherOwnerID)
-		if err != nil {
-			t.Errorf("other owner commit: %v", err)
+		otherDone := make(chan CommitResult, 1)
+		go func() {
+			result, err := importer.Commit(context.Background(), sameBookRequest(2), otherOwnerID)
+			if err != nil {
+				t.Errorf("other owner commit: %v", err)
+			}
+			otherDone <- result
+		}()
+		select {
+		case result := <-otherDone:
+			if result.Added != 1 {
+				t.Fatalf("another owner's commit must save its row, got %+v", result)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("another owner's commit waited for this owner's import")
 		}
-		otherDone <- result
-	}()
-	select {
-	case result := <-otherDone:
-		if result.Added != 1 {
-			t.Fatalf("another owner's commit must save its row, got %+v", result)
+
+		wg.Add(1)
+		go commit(1)
+		synctest.Wait()
+		if got := lists.Load(); got != 2 {
+			t.Fatalf("the overlapping commit read the library while the first held the owner's insert right (%d reads)", got)
 		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("another owner's commit waited for this owner's import")
-	}
+		close(release)
+		wg.Wait()
 
-	wg.Add(1)
-	go commit(1)
-	time.Sleep(100 * time.Millisecond)
-	if got := lists.Load(); got != 2 {
-		t.Fatalf("the overlapping commit read the library while the first held the owner's insert right (%d reads)", got)
-	}
-	close(release)
-	wg.Wait()
-
-	if results[0].Added != 1 || results[1].Skipped != 1 || results[1].Added != 0 {
-		t.Fatalf("expected first added and second skipped, got %+v and %+v", results[0], results[1])
-	}
-	if matches := results[1].Rows[0].LibraryMatches; len(matches) == 0 || matches[0].ItemID != *results[0].Rows[0].ItemID {
-		t.Fatalf("expected the skip to point at the first commit's item, got %+v", results[1].Rows[0])
-	}
-	if got := len(store.owned(t, testOwnerID)); got != 1 {
-		t.Fatalf("same reviewed row saved %d times", got)
-	}
+		if results[0].Added != 1 || results[1].Skipped != 1 || results[1].Added != 0 {
+			t.Fatalf("expected first added and second skipped, got %+v and %+v", results[0], results[1])
+		}
+		if matches := results[1].Rows[0].LibraryMatches; len(matches) == 0 || matches[0].ItemID != *results[0].Rows[0].ItemID {
+			t.Fatalf("expected the skip to point at the first commit's item, got %+v", results[1].Rows[0])
+		}
+		if got := len(store.owned(t, testOwnerID)); got != 1 {
+			t.Fatalf("same reviewed row saved %d times", got)
+		}
+	})
 }
 
 // TestCommitUnknownSaveIsNotReportedFailedAndStops covers an insert that

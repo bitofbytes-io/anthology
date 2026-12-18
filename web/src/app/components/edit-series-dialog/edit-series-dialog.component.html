@@ -16,7 +16,7 @@
         @if (nameControl.hasError('maxlength')) {
             <mat-error>Name must be 200 characters or less</mat-error>
         }
-        <mat-hint align="end">{{ nameControl.value.length }}/200</mat-hint>
+        <mat-hint align="end">{{ seriesLength(nameControl.value) }}/200</mat-hint>
     </mat-form-field>
 </mat-dialog-content>
 

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"log/slog"
 
@@ -94,7 +95,7 @@ func parseListOptions(values url.Values) (items.ListOptions, error) {
 	}
 
 	if rawQuery := strings.TrimSpace(values.Get("query")); rawQuery != "" {
-		if len(rawQuery) > maxSearchQueryLength {
+		if utf8.RuneCountInString(rawQuery) > maxSearchQueryLength {
 			return items.ListOptions{}, fmt.Errorf("query too long (max %d characters)", maxSearchQueryLength)
 		}
 		query := rawQuery

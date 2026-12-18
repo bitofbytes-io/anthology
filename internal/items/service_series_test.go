@@ -117,9 +117,6 @@ type seriesUpdateRepo struct {
 	lookupErr error
 }
 
-func (r *seriesUpdateRepo) ListSeriesNamesByNameCI(ctx context.Context, name string, ownerID uuid.UUID) ([]string, error) {
-	if name == "New Series" {
-		return nil, r.lookupErr
-	}
-	return r.InMemoryRepository.ListSeriesNamesByNameCI(ctx, name, ownerID)
+func (r *seriesUpdateRepo) RenameSeries(context.Context, string, string, uuid.UUID) (SeriesSummary, error) {
+	return SeriesSummary{}, r.lookupErr
 }

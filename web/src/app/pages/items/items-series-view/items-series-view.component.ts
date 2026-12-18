@@ -32,7 +32,8 @@ export class ItemsSeriesViewComponent {
     @Input({ required: true }) seriesData!: Signal<SeriesSummary[]>;
     @Input({ required: true }) expandedSeries!: Signal<Set<string>>;
 
-    @Output() seriesToggled = new EventEmitter<string>();
+    @Output() seriesToggled = new EventEmitter<{ name: string; expanded: boolean }>();
+    @Output() shelfLocationRequested = new EventEmitter<Item>();
     @Output() itemSelected = new EventEmitter<Item>();
     @Output() addMissingVolume = new EventEmitter<MissingVolume>();
     @Output() viewSeriesDetail = new EventEmitter<string>();

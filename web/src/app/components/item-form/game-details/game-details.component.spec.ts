@@ -27,15 +27,14 @@ describe(GameDetailsComponent.name, () => {
         return fixture;
     }
 
-    it('creates the component', () => {
-        const fixture = createComponent();
-        expect(fixture.componentInstance).toBeTruthy();
-    });
-
     it('binds to the form group provided', () => {
         const fixture = createComponent();
-        form.patchValue({ platform: 'Nintendo Switch' });
+        const input: HTMLInputElement = fixture.nativeElement.querySelector(
+            '[formControlName="platform"]',
+        );
+        input.value = 'Nintendo Switch';
+        input.dispatchEvent(new Event('input'));
 
-        expect(fixture.componentInstance.form.get('platform')?.value).toBe('Nintendo Switch');
+        expect(form.get('platform')?.value).toBe('Nintendo Switch');
     });
 });

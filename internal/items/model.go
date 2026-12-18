@@ -165,13 +165,16 @@ const (
 
 // ListOptions describes filters for listing items.
 type ListOptions struct {
-	OwnerID       uuid.UUID
-	ItemType      *ItemType
-	ReadingStatus *BookStatus
-	ShelfStatus   *ShelfStatus
-	Initial       *string
-	Query         *string
-	Limit         *int
+	// Internal projections for import duplicate checks and CSV downloads.
+	DuplicateFieldsOnly bool
+	ForExport           bool
+	OwnerID             uuid.UUID
+	ItemType            *ItemType
+	ReadingStatus       *BookStatus
+	ShelfStatus         *ShelfStatus
+	Initial             *string
+	Query               *string
+	Limit               *int
 }
 
 // HistogramOptions describes filters for histogram aggregation.
@@ -240,6 +243,7 @@ type SeriesListResponse struct {
 type Repository interface {
 	Create(ctx context.Context, item Item) (Item, error)
 	Get(ctx context.Context, id uuid.UUID, ownerID uuid.UUID) (Item, error)
+	// List orders by newest creation, then title and ID, before limiting.
 	List(ctx context.Context, opts ListOptions) ([]Item, error)
 	// ListByIDs returns the owner's items whose IDs are in ids. Unknown IDs and
 	// items belonging to other owners are omitted.
@@ -257,9 +261,9 @@ type Repository interface {
 	Delete(ctx context.Context, id uuid.UUID, ownerID uuid.UUID) error
 	Histogram(ctx context.Context, opts HistogramOptions) (LetterHistogram, error)
 	FindDuplicates(ctx context.Context, input DuplicateCheckInput, ownerID uuid.UUID) ([]DuplicateMatch, error)
-	ListSeries(ctx context.Context, ownerID uuid.UUID) ([]SeriesSummary, error)
+	ListSeries(ctx context.Context, ownerID uuid.UUID, includeItems bool) ([]SeriesSummary, error)
 	GetSeriesByName(ctx context.Context, name string, ownerID uuid.UUID) (SeriesSummary, error)
-	ListSeriesNamesByNameCI(ctx context.Context, name string, ownerID uuid.UUID) ([]string, error)
-	UpdateSeriesName(ctx context.Context, oldName, newName string, ownerID uuid.UUID) (int64, error)
+	// RenameSeries checks collisions and returns the renamed books atomically.
+	RenameSeries(ctx context.Context, oldName, newName string, ownerID uuid.UUID) (SeriesSummary, error)
 	ClearSeriesName(ctx context.Context, seriesName string, ownerID uuid.UUID) (int64, error)
 }

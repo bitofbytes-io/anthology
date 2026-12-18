@@ -116,7 +116,7 @@ func (r *postgresRepository) GetShelf(ctx context.Context, shelfID uuid.UUID, ow
 	if err != nil {
 		return ShelfWithLayout{}, err
 	}
-	placements, err := r.ListPlacements(ctx, shelfID, ownerID)
+	placements, err := r.fetchPlacements(ctx, shelfID)
 	if err != nil {
 		return ShelfWithLayout{}, err
 	}

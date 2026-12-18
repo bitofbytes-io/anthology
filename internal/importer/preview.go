@@ -129,7 +129,7 @@ func (i *CSVImporter) Preview(ctx context.Context, reader io.Reader, ownerID uui
 		return Preview{}, err
 	}
 
-	existing, err := i.items.List(ctx, items.ListOptions{OwnerID: ownerID})
+	existing, err := i.items.List(ctx, items.ListOptions{OwnerID: ownerID, DuplicateFieldsOnly: true})
 	if err != nil {
 		return Preview{}, err
 	}

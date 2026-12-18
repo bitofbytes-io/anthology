@@ -68,63 +68,27 @@ func TestNewGooseLoggerFormatsUpToDateSummaryWithNewline(t *testing.T) {
 
 func TestNewGooseLoggerFormatsMigrationStep(t *testing.T) {
 	t.Parallel()
-
-	var buf bytes.Buffer
-	logger := slog.New(slog.NewJSONHandler(&buf, nil))
-
-	adapter, ok := newGooseLogger(logger).(gooseSlogLogger)
-	if !ok {
-		t.Fatal("expected goose slog logger adapter")
-	}
-
-	adapter.Printf("OK   %s (%s)", "0002_add_shelves.sql", "12.4ms")
-
-	record := decodeLogRecord(t, &buf)
-	if got := record["msg"]; got != "goose migration step" {
-		t.Fatalf("unexpected log message: got %v", got)
-	}
-	if got := record["event"]; got != "migration_step" {
-		t.Fatalf("unexpected event: got %v", got)
-	}
-	if got := record["result"]; got != "ok" {
-		t.Fatalf("unexpected result: got %v", got)
-	}
-	if got := record["file"]; got != "0002_add_shelves.sql" {
-		t.Fatalf("unexpected file: got %v", got)
-	}
-	if got := record["duration"]; got != "12.4ms" {
-		t.Fatalf("unexpected duration: got %v", got)
-	}
-}
-
-func TestNewGooseLoggerFormatsMigrationStepWithSingleSpaceAndNewline(t *testing.T) {
-	t.Parallel()
-
-	var buf bytes.Buffer
-	logger := slog.New(slog.NewJSONHandler(&buf, nil))
-
-	adapter, ok := newGooseLogger(logger).(gooseSlogLogger)
-	if !ok {
-		t.Fatal("expected goose slog logger adapter")
-	}
-
-	adapter.Printf("OK %s (%s)\n", "0002_add_shelves.sql", "12.4ms")
-
-	record := decodeLogRecord(t, &buf)
-	if got := record["msg"]; got != "goose migration step" {
-		t.Fatalf("unexpected log message: got %v", got)
-	}
-	if got := record["event"]; got != "migration_step" {
-		t.Fatalf("unexpected event: got %v", got)
-	}
-	if got := record["result"]; got != "ok" {
-		t.Fatalf("unexpected result: got %v", got)
-	}
-	if got := record["file"]; got != "0002_add_shelves.sql" {
-		t.Fatalf("unexpected file: got %v", got)
-	}
-	if got := record["duration"]; got != "12.4ms" {
-		t.Fatalf("unexpected duration: got %v", got)
+	for _, tc := range []struct{ name, format string }{
+		{"padded", "OK   %s (%s)"},
+		{"single space and newline", "OK %s (%s)\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&buf, nil))
+			newGooseLogger(logger).Printf(tc.format, "0002_add_shelves.sql", "12.4ms")
+			record := decodeLogRecord(t, &buf)
+			for key, want := range map[string]string{
+				"msg":      "goose migration step",
+				"event":    "migration_step",
+				"result":   "ok",
+				"file":     "0002_add_shelves.sql",
+				"duration": "12.4ms",
+			} {
+				if got := record[key]; got != want {
+					t.Errorf("%s = %v, want %q", key, got, want)
+				}
+			}
+		})
 	}
 }
 

@@ -141,14 +141,8 @@ func (h *ShelfHandler) UpdateLayout(w http.ResponseWriter, r *http.Request) {
 func (h *ShelfHandler) AssignItem(w http.ResponseWriter, r *http.Request) {
 	user := UserFromContext(r.Context())
 
-	shelfID, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid shelf id")
-		return
-	}
-	slotID, err := uuid.Parse(chi.URLParam(r, "slotId"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid slot id")
+	shelfID, slotID, ok := shelfSlotIDs(w, r)
+	if !ok {
 		return
 	}
 
@@ -183,14 +177,8 @@ func (h *ShelfHandler) AssignItem(w http.ResponseWriter, r *http.Request) {
 func (h *ShelfHandler) RemoveItem(w http.ResponseWriter, r *http.Request) {
 	user := UserFromContext(r.Context())
 
-	shelfID, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid shelf id")
-		return
-	}
-	slotID, err := uuid.Parse(chi.URLParam(r, "slotId"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid slot id")
+	shelfID, slotID, ok := shelfSlotIDs(w, r)
+	if !ok {
 		return
 	}
 	itemID, err := uuid.Parse(chi.URLParam(r, "itemId"))
@@ -213,14 +201,8 @@ func (h *ShelfHandler) RemoveItem(w http.ResponseWriter, r *http.Request) {
 func (h *ShelfHandler) ScanAndAssign(w http.ResponseWriter, r *http.Request) {
 	user := UserFromContext(r.Context())
 
-	shelfID, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid shelf id")
-		return
-	}
-	slotID, err := uuid.Parse(chi.URLParam(r, "slotId"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid slot id")
+	shelfID, slotID, ok := shelfSlotIDs(w, r)
+	if !ok {
 		return
 	}
 
@@ -244,4 +226,18 @@ func (h *ShelfHandler) ScanAndAssign(w http.ResponseWriter, r *http.Request) {
 
 	h.logger.Info("shelf scan completed", "user_id", user.ID, "shelf_id", shelfID, "slot_id", slotID, "item_id", result.Item.ID, "status", result.Status)
 	writeJSON(w, http.StatusOK, result)
+}
+
+func shelfSlotIDs(w http.ResponseWriter, r *http.Request) (uuid.UUID, uuid.UUID, bool) {
+	shelfID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid shelf id")
+		return uuid.Nil, uuid.Nil, false
+	}
+	slotID, err := uuid.Parse(chi.URLParam(r, "slotId"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid slot id")
+		return uuid.Nil, uuid.Nil, false
+	}
+	return shelfID, slotID, true
 }

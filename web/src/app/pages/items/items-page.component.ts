@@ -1,3 +1,4 @@
+import { openShelf } from './items.utils';
 import {
     AfterViewInit,
     Component,
@@ -15,7 +16,7 @@ import { MatCardModule } from '@angular/material/card';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { Router } from '@angular/router';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { EMPTY, catchError, switchMap, tap } from 'rxjs';
+import { EMPTY, Observable, finalize, catchError, switchMap, tap } from 'rxjs';
 
 import {
     BOOK_STATUS_LABELS,
@@ -23,16 +24,15 @@ import {
     BookStatusFilter,
     BookStatusFilters,
     Item,
-    ItemType,
     ItemTypes,
-    ITEM_TYPE_LABELS,
+    TYPE_OPTIONS,
     MissingVolume,
     SeriesSummary,
     SHELF_STATUS_LABELS,
     ShelfStatusFilter,
     ShelfStatusFilters,
 } from '../../models';
-import { ItemService } from '../../services/item.service';
+import { ItemService, LibraryFilters } from '../../services/item.service';
 import { SeriesService } from '../../services/series.service';
 import { AlphaRailComponent } from '../../components/alpha-rail/alpha-rail.component';
 import {
@@ -87,7 +87,8 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
     });
 
     readonly items = signal<Item[]>([]);
-    readonly loading = signal(false);
+    readonly loading = signal(true);
+    readonly loadError = signal<string | null>(null);
     readonly typeFilter = signal<ItemTypeFilter>('all');
     readonly statusFilter = signal<BookStatusFilter>(BookStatusFilters.All);
     readonly shelfStatusFilter = signal<ShelfStatusFilter>(ShelfStatusFilters.All);
@@ -97,13 +98,7 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
     readonly expandedSeries = signal<Set<string>>(new Set());
     readonly exportBusy = signal(false);
 
-    readonly typeOptions: Array<{ value: ItemTypeFilter; label: string }> = [
-        { value: 'all', label: 'All items' },
-        { value: ItemTypes.Book, label: ITEM_TYPE_LABELS[ItemTypes.Book] },
-        { value: ItemTypes.Game, label: ITEM_TYPE_LABELS[ItemTypes.Game] },
-        { value: ItemTypes.Movie, label: ITEM_TYPE_LABELS[ItemTypes.Movie] },
-        { value: ItemTypes.Music, label: ITEM_TYPE_LABELS[ItemTypes.Music] },
-    ];
+    readonly typeOptions = TYPE_OPTIONS;
     readonly statusOptions: Array<{ value: BookStatusFilter; label: string }> = [
         { value: BookStatusFilters.All, label: 'All' },
         { value: BookStatusFilters.None, label: BOOK_STATUS_LABELS[BookStatus.None] },
@@ -161,50 +156,46 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
     private alphaRailUpdateHandler: (() => void) | null = null;
 
     constructor() {
-        const filters$ = toObservable(computed(() => this.currentFilters()));
+        const filters$ = toObservable(
+            computed(() => (this.isSeriesView() ? null : this.currentFilters())),
+        );
 
         this.libraryActions.exportRequested$
             .pipe(takeUntilDestroyed(this.destroyRef))
             .subscribe(() => this.exportToCsv());
 
-        // Load items when filters change
+        // Table and grid share a request. Series mode has its own data and no item filters.
         filters$
             .pipe(
                 switchMap((filters) => {
                     this.loading.set(true);
-                    return this.itemService.list(filters).pipe(
-                        tap((items) => {
-                            const sortedItems = [...items].sort((a, b) =>
-                                a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }),
+                    this.loadError.set(null);
+                    const request: Observable<unknown> =
+                        filters === null
+                            ? this.seriesService
+                                  .list({ includeItems: true })
+                                  .pipe(tap(({ series }) => this.seriesData.set(series)))
+                            : this.itemService.list(filters).pipe(
+                                  tap((items) =>
+                                      this.items.set(
+                                          [...items].sort((a, b) =>
+                                              a.title.localeCompare(b.title, undefined, {
+                                                  sensitivity: 'base',
+                                              }),
+                                          ),
+                                      ),
+                                  ),
+                              );
+                    return request.pipe(
+                        catchError(() => {
+                            this.loadError.set(
+                                filters === null
+                                    ? 'Unable to load series data.'
+                                    : 'Unable to load your anthology right now.',
                             );
-                            this.items.set(sortedItems);
-                            this.loading.set(false);
-                        }),
-                        catchError(() => {
-                            this.loading.set(false);
-                            this.notification.error('Unable to load your anthology right now.');
                             return EMPTY;
                         }),
-                    );
-                }),
-                takeUntilDestroyed(this.destroyRef),
-            )
-            .subscribe();
-
-        // Load series data when switching to series view
-        const viewMode$ = toObservable(this.viewMode);
-        viewMode$
-            .pipe(
-                switchMap((mode) => {
-                    if (mode !== 'series') {
-                        return EMPTY;
-                    }
-                    return this.seriesService.list({ includeItems: true }).pipe(
-                        tap(({ series }) => this.seriesData.set(series)),
-                        catchError(() => {
-                            this.notification.error('Unable to load series data.');
-                            return EMPTY;
-                        }),
+                        finalize(() => this.loading.set(false)),
                     );
                 }),
                 takeUntilDestroyed(this.destroyRef),
@@ -213,6 +204,7 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
 
         // Filters and view switches both replace the rendered letter sections.
         afterRenderEffect(() => {
+            this.loading();
             this.groupedItems();
             this.viewMode();
             this.observeLetterSections();
@@ -303,15 +295,8 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
         this.router.navigate(['/items', item.id, 'edit']);
     }
 
-    viewShelfPlacement({ item, event }: { item: Item; event: MouseEvent }): void {
-        event.stopPropagation();
-        const placement = item.shelfPlacement;
-        if (!placement) {
-            return;
-        }
-        this.router.navigate(['/shelves', placement.shelfId], {
-            queryParams: { slot: placement.slotId },
-        });
+    viewShelfPlacement(item: Item): void {
+        openShelf(this.router, item);
     }
 
     setTypeFilter(type: ItemTypeFilter): void {
@@ -328,7 +313,7 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
         }
 
         this.exportBusy.set(true);
-        const filters = this.currentFilters();
+        const filters = this.isSeriesView() ? undefined : this.currentFilters();
 
         this.itemService
             .exportCsv(filters)
@@ -366,15 +351,13 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
         return `anthology-export-${date}.csv`;
     }
 
-    toggleSeriesExpanded(seriesName: string): void {
+    setSeriesExpanded({ name, expanded }: { name: string; expanded: boolean }): void {
         const current = this.expandedSeries();
-        const newSet = new Set(current);
-        if (newSet.has(seriesName)) {
-            newSet.delete(seriesName);
-        } else {
-            newSet.add(seriesName);
-        }
-        this.expandedSeries.set(newSet);
+        if (current.has(name) === expanded) return;
+        const next = new Set(current);
+        if (expanded) next.add(name);
+        else next.delete(name);
+        this.expandedSeries.set(next);
     }
 
     addMissingVolume(data: MissingVolume): void {
@@ -402,14 +385,8 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
         return '#';
     }
 
-    private currentFilters():
-        { itemType?: ItemType; status?: BookStatus; shelfStatus?: ShelfStatusFilter } | undefined {
-        const filters: {
-            itemType?: ItemType;
-            status?: BookStatus;
-            shelfStatus?: ShelfStatusFilter;
-        } = {};
-
+    private currentFilters(): LibraryFilters | undefined {
+        const filters: LibraryFilters = {};
         const typeFilter = this.typeFilter();
         if (typeFilter !== 'all') {
             filters.itemType = typeFilter;

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"anthology/internal/catalog"
 	"anthology/internal/items"
 	"anthology/internal/platform/testdb"
 
@@ -15,21 +16,7 @@ import (
 
 func TestPostgresConcurrentAssignmentsKeepOnePlacement(t *testing.T) {
 	db := testdb.Open(t)
-	owner, item := uuid.New(), uuid.New()
-	if _, err := db.Exec(`INSERT INTO users(id,email,oauth_provider,oauth_provider_id) VALUES($1,$2,'test',$2)`, owner, owner.String()); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		for _, query := range []string{
-			`DELETE FROM items WHERE owner_id=$1`,
-			`DELETE FROM shelves WHERE owner_id=$1`,
-			`DELETE FROM users WHERE id=$1`,
-		} {
-			if _, err := db.Exec(query, owner); err != nil {
-				t.Error(err)
-			}
-		}
-	})
+	owner, item := testdb.CreateOwner(t, db), uuid.New()
 	if _, err := db.Exec(`INSERT INTO items(id,title,item_type,owner_id,created_at,updated_at) VALUES($1,'Book','book',$2,now(),now())`, item, owner); err != nil {
 		t.Fatal(err)
 	}
@@ -95,11 +82,7 @@ func TestPostgresLayoutRemovalPreservesSurvivors(t *testing.T) {
 	for _, dimension := range []string{"row", "column"} {
 		for removedIndex := 0; removedIndex < 3; removedIndex++ {
 			t.Run(fmt.Sprintf("%s%d", dimension, removedIndex), func(t *testing.T) {
-				owner := uuid.New()
-				if _, err := db.Exec(`INSERT INTO users(id,email,oauth_provider,oauth_provider_id) VALUES($1,$2,'test',$2)`, owner, owner.String()); err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { _, _ = db.Exec(`DELETE FROM users WHERE id=$1`, owner) })
+				owner := testdb.CreateOwner(t, db)
 				now := time.Now().UTC()
 				books := make([]items.Item, 4)
 				for i := range books {
@@ -180,6 +163,11 @@ func TestPostgresLayoutRemovalPreservesSurvivors(t *testing.T) {
 				if err = db.Get(&count, `SELECT count(*) FROM item_shelf_locations WHERE item_id=$1`, books[removedIndex].ID); err != nil || count != 0 {
 					t.Fatalf("placement was not deleted: %d %v", count, err)
 				}
+				// The removal positions above exercise the same rollback and
+				// rebuild path. Run the expensive follow-up once.
+				if dimension != "row" || removedIndex != 1 {
+					return
+				}
 				// A later SQL error must roll back earlier placement deletion.
 				badSlots := append([]ShelfSlot(nil), after.Slots...)
 				badSlots[0].ShelfRowID = uuid.New()
@@ -226,13 +214,7 @@ func TestPostgresCreateShelfDuplicateName(t *testing.T) {
 	db := testdb.Open(t)
 	ctx := context.Background()
 	repo := NewPostgresRepository(db)
-	owners := []uuid.UUID{uuid.New(), uuid.New()}
-	for _, owner := range owners {
-		if _, err := db.Exec(`INSERT INTO users(id,email,oauth_provider,oauth_provider_id) VALUES($1,$2,'test',$2)`, owner, owner.String()); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _, _ = db.Exec(`DELETE FROM users WHERE id=$1`, owner) })
-	}
+	owners := []uuid.UUID{testdb.CreateOwner(t, db), testdb.CreateOwner(t, db)}
 	service := NewService(repo, nil, nil, nil)
 	create := func(owner uuid.UUID) error {
 		_, err := service.CreateShelf(ctx, CreateShelfInput{Name: "Living room", PhotoURL: "https://example.com/shelf.jpg"}, owner)
@@ -247,5 +229,57 @@ func TestPostgresCreateShelfDuplicateName(t *testing.T) {
 	}
 	if err := create(owners[1]); err != nil {
 		t.Fatalf("same name for another owner should be allowed: %v", err)
+	}
+}
+
+type simultaneousCatalog struct {
+	ready   chan struct{}
+	release chan struct{}
+}
+
+func (c simultaneousCatalog) Lookup(ctx context.Context, _ string, _ catalog.Category) ([]catalog.Metadata, error) {
+	c.ready <- struct{}{}
+	select {
+	case <-c.release:
+		return []catalog.Metadata{{Title: "Scanned", ItemType: "book"}}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func TestConcurrentScansCreateOneBook(t *testing.T) {
+	db := testdb.Open(t)
+	owner := testdb.CreateOwner(t, db)
+	ir := items.NewPostgresRepository(db)
+	lookup := simultaneousCatalog{make(chan struct{}, 2), make(chan struct{})}
+	svc := NewService(NewPostgresRepository(db), ir, lookup, items.NewService(ir))
+	shelf := createTestShelf(t, svc, owner)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	results := make(chan error, 2)
+	for _, isbn := range []string{"9780306406157", "0306406152"} {
+		go func() {
+			_, err := svc.ScanAndAssign(ctx, shelf.Shelf.ID, shelf.Slots[0].ID, isbn, owner)
+			results <- err
+		}()
+	}
+	for range 2 {
+		select {
+		case <-lookup.ready:
+		case err := <-results:
+			t.Fatalf("scan finished before lookup: %v", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
+	close(lookup.release)
+	for range 2 {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	books, err := ir.List(ctx, items.ListOptions{OwnerID: owner})
+	if err != nil || len(books) != 1 || books[0].ShelfPlacement == nil || books[0].ShelfPlacement.SlotID != shelf.Slots[0].ID {
+		t.Fatalf("expected one placed book, got %+v, %v", books, err)
 	}
 }

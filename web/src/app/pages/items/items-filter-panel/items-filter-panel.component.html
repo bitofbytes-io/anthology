@@ -1,24 +1,42 @@
 <div class="filters-panel">
     <div class="filters">
-        <mat-form-field appearance="outline" class="type-select">
-            <mat-label>Type</mat-label>
-            <mat-select [value]="typeFilter()" (valueChange)="typeFilterChange.emit($event)">
-                @for (option of typeOptions; track option.value) {
-                    <mat-option [value]="option.value">
-                        {{ option.label }}
-                    </mat-option>
-                }
-            </mat-select>
-        </mat-form-field>
+        @if (viewMode() === 'series') {
+            <span>Showing all series. Export Library includes all items.</span>
+        } @else {
+            <mat-form-field appearance="outline" class="type-select">
+                <mat-label>Type</mat-label>
+                <mat-select [value]="typeFilter()" (valueChange)="typeFilterChange.emit($event)">
+                    @for (option of typeOptions; track option.value) {
+                        <mat-option [value]="option.value">
+                            {{ option.label }}
+                        </mat-option>
+                    }
+                </mat-select>
+            </mat-form-field>
 
-        @if (showStatusFilter()) {
-            <mat-form-field appearance="outline" class="status-select">
-                <mat-label>Reading status</mat-label>
+            @if (showStatusFilter()) {
+                <mat-form-field appearance="outline" class="status-select">
+                    <mat-label>Reading status</mat-label>
+                    <mat-select
+                        [value]="statusFilter()"
+                        (valueChange)="statusFilterChange.emit($event)"
+                    >
+                        @for (option of statusOptions; track option.value) {
+                            <mat-option [value]="option.value">
+                                {{ option.label }}
+                            </mat-option>
+                        }
+                    </mat-select>
+                </mat-form-field>
+            }
+
+            <mat-form-field appearance="outline" class="shelf-status-select">
+                <mat-label>Shelf status</mat-label>
                 <mat-select
-                    [value]="statusFilter()"
-                    (valueChange)="statusFilterChange.emit($event)"
+                    [value]="shelfStatusFilter()"
+                    (valueChange)="shelfStatusFilterChange.emit($event)"
                 >
-                    @for (option of statusOptions; track option.value) {
+                    @for (option of shelfStatusOptions; track option.value) {
                         <mat-option [value]="option.value">
                             {{ option.label }}
                         </mat-option>
@@ -26,21 +44,6 @@
                 </mat-select>
             </mat-form-field>
         }
-
-        <mat-form-field appearance="outline" class="shelf-status-select">
-            <mat-label>Shelf status</mat-label>
-            <mat-select
-                [value]="shelfStatusFilter()"
-                (valueChange)="shelfStatusFilterChange.emit($event)"
-            >
-                @for (option of shelfStatusOptions; track option.value) {
-                    <mat-option [value]="option.value">
-                        {{ option.label }}
-                    </mat-option>
-                }
-            </mat-select>
-        </mat-form-field>
-
         <div class="view-toggle" role="group" aria-label="Change view">
             <button
                 mat-icon-button

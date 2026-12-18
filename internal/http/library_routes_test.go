@@ -1,0 +1,73 @@
+package http
+
+import (
+	"io"
+	"log/slog"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"anthology/internal/auth"
+	"anthology/internal/config"
+	"anthology/internal/items"
+	"anthology/internal/shelves"
+)
+
+func TestLibraryRoutes(t *testing.T) {
+	const origin = "http://localhost:4200"
+	repo := items.NewInMemoryRepository(nil)
+	library := items.NewService(repo)
+	storage := shelves.NewService(shelves.NewInMemoryRepository(), repo, nil, library)
+	sessions := auth.NewService(repoWithSession(&auth.User{ID: testOwnerID, Email: "reader@example.test"}), time.Hour, nil)
+	router := NewRouter(config.Config{Environment: "development", AllowedOrigins: []string{origin}}, library, nil, storage, sessions, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	shelf, err := storage.CreateShelf(t.Context(), shelves.CreateShelfInput{Name: "Study", PhotoURL: "https://example.com/shelf.jpg"}, testOwnerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(owner uuid.UUID) string {
+		book, err := library.Create(t.Context(), items.CreateItemInput{OwnerID: owner, Title: "Dune", ItemType: items.ItemTypeBook, SeriesName: "Saga"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return book.ID.String()
+	}
+	id, other := add(testOwnerID), add(uuid.New())
+	location := "/shelves/" + shelf.Shelf.ID.String()
+	assignments := location + "/slots/" + shelf.Slots[0].ID.String() + "/items"
+	for _, tc := range []struct {
+		method, path, body string
+		status             int
+		contains           string
+	}{
+		{"GET", "/items/" + other, "", 404, "item not found"},
+		{"GET", "/items/" + id, "", 200, "Dune"},
+		{"GET", "/items/duplicates?title=dune", "", 200, id},
+		{"GET", "/items/histogram", "", 200, `"total":1`},
+		{"POST", "/items/" + id + "/resync", "", 501, "not available"},
+		{"GET", "/series", "", 200, `"ownedCount":1`},
+		{"GET", "/series/detail?name=Saga", "", 200, id},
+		{"GET", "/shelves", "", 200, "Study"},
+		{"GET", location, "", 200, shelf.Slots[0].ID.String()},
+		{"POST", assignments, `{"itemId":"` + id + `"}`, 200, id},
+		{"GET", "/items?type=book&shelf_status=on", "", 200, id},
+		{"GET", "/items/export?type=book&shelf_status=on", "", 200, "Dune"},
+		{"DELETE", assignments + "/" + id, "", 200, "unplaced"},
+		{"GET", "/items?shelf_status=on", "", 200, `"items":[]`},
+		{"DELETE", "/series/detail?name=Saga", "", 200, `"itemsUpdated":1`},
+		{"DELETE", "/series/detail?name=Saga", "", 404, "series not found"},
+		{"DELETE", "/items/" + id, "", 204, ""},
+	} {
+		req := httptest.NewRequest(tc.method, "/api"+tc.path, strings.NewReader(tc.body))
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Content-Type", "application/json")
+		addRequestCookie(req, sessionCookieName, "token")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != tc.status || !strings.Contains(rec.Body.String(), tc.contains) {
+			t.Fatalf("%s %s: %d %s, want %d containing %q", tc.method, tc.path, rec.Code, rec.Body, tc.status, tc.contains)
+		}
+	}
+}

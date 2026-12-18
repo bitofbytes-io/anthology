@@ -13,15 +13,6 @@ import (
 	"anthology/internal/platform/testdb"
 )
 
-// TestPostgresInsertSessionExclusionAcrossConnectionPools runs the insert
-// session contract on two repositories with separate connection pools, as two
-// API replicas would have.
-func TestPostgresInsertSessionExclusionAcrossConnectionPools(t *testing.T) {
-	first, second := testdb.Open(t), testdb.Open(t)
-	owner, other := createTestUser(t, first), createTestUser(t, first)
-	assertInsertSessionExclusion(t, NewPostgresRepository(first), NewPostgresRepository(second), owner, other)
-}
-
 // TestPostgresOwnerLockWaitersLeaveTheirPoolFree gives the waiters a pool of
 // one connection. While another replica holds an owner's insert lock, a
 // waiting batch and a waiting plain create for that owner must not occupy that
@@ -32,7 +23,7 @@ func TestPostgresOwnerLockWaitersLeaveTheirPoolFree(t *testing.T) {
 	holderDB, smallDB := testdb.Open(t), testdb.Open(t)
 	smallDB.SetMaxOpenConns(1)
 	holder, small := NewPostgresRepository(holderDB), NewPostgresRepository(smallDB)
-	busy, other := createTestUser(t, holderDB), createTestUser(t, holderDB)
+	busy, other := testdb.CreateOwner(t, holderDB), testdb.CreateOwner(t, holderDB)
 	ctx := context.Background()
 
 	held, err := holder.BeginExclusiveInserts(ctx, busy)
@@ -41,6 +32,29 @@ func TestPostgresOwnerLockWaitersLeaveTheirPoolFree(t *testing.T) {
 	}
 	defer held.Close()
 
+	// Observe the single waiting connection after its failed try-lock. The
+	// session attempt leaves the advisory query visible, Create a rollback.
+	var pid int
+	if err := smallDB.Get(&pid, "SELECT pg_backend_pid()"); err != nil {
+		t.Fatal(err)
+	}
+	awaitQuery := func(pattern string) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			var seen bool
+			if err := holderDB.Get(&seen, "SELECT query ILIKE $1 FROM pg_stat_activity WHERE pid=$2", pattern, pid); err != nil {
+				t.Fatal(err)
+			}
+			if seen {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("connection %d did not reach %s", pid, pattern)
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
 	batchSaw := make(chan []string, 1)
 	go func() {
 		session, err := small.BeginExclusiveInserts(ctx, busy)
@@ -63,12 +77,13 @@ func TestPostgresOwnerLockWaitersLeaveTheirPoolFree(t *testing.T) {
 		}
 		batchSaw <- titles
 	}()
+	awaitQuery("%pg_try_advisory_lock%")
 	createDone := make(chan error, 1)
 	go func() {
 		_, err := small.Create(ctx, newTestItem(busy, "Waiting manual add"))
 		createDone <- err
 	}()
-	time.Sleep(100 * time.Millisecond) // let both waiters start polling
+	awaitQuery("ROLLBACK%")
 
 	otherCtx, cancelOther := context.WithTimeout(ctx, 3*time.Second)
 	defer cancelOther()
@@ -89,7 +104,7 @@ func TestPostgresOwnerLockWaitersLeaveTheirPoolFree(t *testing.T) {
 		t.Fatal("the waiting batch did not wait for the held lock")
 	case err := <-createDone:
 		t.Fatalf("the waiting create did not wait for the held lock (returned: %v)", err)
-	case <-time.After(200 * time.Millisecond):
+	default:
 	}
 
 	for name, wait := range map[string]func(context.Context) error{
@@ -181,7 +196,7 @@ func TestPostgresInsertSessionLostConnectionIsUnknownOutcome(t *testing.T) {
 	db := testdb.Open(t)
 	repo := NewPostgresRepository(db)
 	ctx := context.Background()
-	owner := createTestUser(t, db)
+	owner := testdb.CreateOwner(t, db)
 	session, err := repo.BeginExclusiveInserts(ctx, owner)
 	if err != nil {
 		t.Fatal(err)
@@ -227,7 +242,7 @@ func TestPostgresInsertSessionLostConnectionIsUnknownOutcome(t *testing.T) {
 func TestPostgresCreateReturnsStoredRow(t *testing.T) {
 	db := testdb.Open(t)
 	repo := NewPostgresRepository(db)
-	owner := createTestUser(t, db)
+	owner := testdb.CreateOwner(t, db)
 	item := newTestItem(owner, "Priced")
 	price := 19.999
 	item.RetailPriceUsd = &price

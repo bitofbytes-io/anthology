@@ -55,3 +55,12 @@ func TestScanAndAssignRejectsNonISBN(t *testing.T) {
 		t.Fatalf("expected no catalog lookup for an invalid ISBN, got %d", lookup.calls)
 	}
 }
+
+func TestScanRejectsConflictingCatalogISBN(t *testing.T) {
+	lookup := &catalogStub{metadata: []catalog.Metadata{{Title: "Other edition", ISBN13: "9780000000002", ItemType: "book"}}}
+	svc, shelf := newShelfFixture(t, items.NewInMemoryRepository(nil), lookup)
+	_, err := svc.ScanAndAssign(t.Context(), shelf.Shelf.ID, shelf.Slots[0].ID, "9780306406157", testOwnerID)
+	if !errors.Is(err, ErrISBNNotFound) {
+		t.Fatalf("conflicting edition: got %v, want ErrISBNNotFound", err)
+	}
+}

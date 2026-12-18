@@ -24,22 +24,7 @@ describe(CoverSectionComponent.name, () => {
         return fixture;
     }
 
-    it('creates the component', () => {
-        const fixture = createComponent();
-        expect(fixture.componentInstance).toBeTruthy();
-    });
-
-    it('clears the cover image when requested', () => {
-        const fixture = createComponent();
-        const component = fixture.componentInstance;
-        form.patchValue({ coverImage: 'https://example.com/cover.jpg' });
-
-        component.clearCoverImage();
-
-        expect(form.get('coverImage')?.value).toBe('');
-    });
-
-    it('emits coverErrorCleared when clearing cover image', () => {
+    it('clears the image and emits coverErrorCleared', () => {
         const fixture = createComponent();
         const component = fixture.componentInstance;
         const clearedSpy = vi.fn();
@@ -47,6 +32,7 @@ describe(CoverSectionComponent.name, () => {
         form.patchValue({ coverImage: 'https://example.com/cover.jpg' });
 
         component.clearCoverImage();
+        expect(form.get('coverImage')?.value).toBe('');
 
         expect(clearedSpy).toHaveBeenCalled();
     });

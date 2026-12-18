@@ -26,12 +26,6 @@ func NormalizeIdentifier(value string) string {
 	return builder.String()
 }
 
-// IsISBN reports whether value has the shape of an ISBN-10 or ISBN-13 once
-// separators are removed.
-func IsISBN(value string) bool {
-	return catalog.NormalizeISBN(value) != ""
-}
-
 // isbnLookupKeys returns the match keys a scanned ISBN may be stored under: its
 // own normalized form and, when its check digit is valid, the equivalent
 // ISBN-13 or ISBN-10, so a scan of either form finds a book saved with the

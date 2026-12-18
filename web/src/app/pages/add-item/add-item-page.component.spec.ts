@@ -14,6 +14,16 @@ import {
 import { SearchPanelComponent } from './search-panel/search-panel.component';
 import { ItemForm } from '../../models';
 
+const lookupMetadata = {
+    title: 'Metadata Title',
+    creator: 'Someone',
+    releaseYear: 2001,
+    pageCount: 320,
+    isbn13: '9780000000002',
+    isbn10: '0000000002',
+    description: 'From lookup',
+};
+
 describe(AddItemPageComponent.name, () => {
     let harness: AddItemPageHarness;
 
@@ -121,19 +131,7 @@ describe(AddItemPageComponent.name, () => {
     });
 
     it('looks up metadata and pre-fills manual entry on success', async () => {
-        harness.itemLookupServiceSpy.lookup.mockReturnValue(
-            of([
-                {
-                    title: 'Metadata Title',
-                    creator: 'Someone',
-                    releaseYear: 2001,
-                    pageCount: 320,
-                    isbn13: '9780000000002',
-                    isbn10: '0000000002',
-                    description: 'From lookup',
-                },
-            ]),
-        );
+        harness.itemLookupServiceSpy.lookup.mockReturnValue(of([lookupMetadata]));
 
         const fixture = harness.createComponent();
         lookupViaSearchPanel(fixture, '9780000000002');
@@ -154,15 +152,7 @@ describe(AddItemPageComponent.name, () => {
 
     it('switches to the manual entry tab when using a lookup result manually', () => {
         const fixture = harness.createComponent();
-        const preview: ItemForm = sampleForm({
-            title: 'Metadata Title',
-            creator: 'Someone',
-            releaseYear: 2001,
-            pageCount: 320,
-            isbn13: '9780000000002',
-            isbn10: '0000000002',
-            description: 'From lookup',
-        });
+        const preview: ItemForm = sampleForm(lookupMetadata);
 
         fixture.componentInstance.manualDraftSource.set({ query: '9780000000002', label: 'Book' });
         fixture.componentInstance.handleUseForManual(preview);
@@ -182,21 +172,28 @@ describe(AddItemPageComponent.name, () => {
         const fixture = harness.createComponent();
         const router = TestBed.inject(Router);
         const navigateSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
-        const draft: ItemForm = sampleForm({
-            title: 'Metadata Title',
-            creator: 'Someone',
-            releaseYear: 2001,
-            pageCount: 320,
-            isbn13: '9780000000002',
-            isbn10: '0000000002',
-            description: 'From lookup',
-        });
+        const draft: ItemForm = sampleForm(lookupMetadata);
 
         fixture.componentInstance.handleQuickAdd(draft);
         await fixture.whenStable();
 
-        expect(harness.itemServiceSpy.create).toHaveBeenCalledWith(draft);
+        expect(harness.itemServiceSpy.create).toHaveBeenCalledWith(expect.objectContaining(draft));
         expect(navigateSpy).toHaveBeenCalledWith(['/']);
+    });
+
+    it('ignores hidden ISBNs when checking and saving a non-book', async () => {
+        harness.itemServiceSpy.create.mockReturnValue(of(sampleItem()));
+        const fixture = harness.createComponent();
+        vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+        await fixture.componentInstance.handleSave(
+            sampleForm({ ...lookupMetadata, itemType: 'movie' }),
+        );
+        expect(harness.itemServiceSpy.checkDuplicates).toHaveBeenCalledWith({
+            title: lookupMetadata.title,
+            isbn13: undefined,
+            isbn10: undefined,
+        });
+        expect(harness.itemServiceSpy.create.mock.calls[0][0]).not.toHaveProperty('isbn13');
     });
 
     it('clears the lookup preview when starting fresh', async () => {

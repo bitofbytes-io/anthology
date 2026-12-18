@@ -2,7 +2,6 @@ package importer
 
 import (
 	"fmt"
-	"strings"
 
 	"anthology/internal/items"
 )
@@ -29,7 +28,7 @@ func (k duplicateKey) String() string {
 // check order. Empty values produce no key.
 func duplicateKeys(title, isbn13, isbn10 string) []duplicateKey {
 	keys := make([]duplicateKey, 0, 3)
-	if value := strings.ToLower(strings.TrimSpace(title)); value != "" {
+	if value := items.NormalizeTitle(title); value != "" {
 		keys = append(keys, duplicateKey{fieldTitle, value})
 	}
 	if value := items.NormalizeIdentifier(isbn13); value != "" {

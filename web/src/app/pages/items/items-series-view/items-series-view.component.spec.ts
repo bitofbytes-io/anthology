@@ -34,7 +34,7 @@ describe(ItemsSeriesViewComponent.name, () => {
 
         expect(page.querySelector('.status-incomplete')?.textContent).toContain('Incomplete');
         page.querySelector<HTMLElement>('mat-expansion-panel-header')!.click();
-        expect(toggle).toHaveBeenCalledWith('Islands');
+        expect(toggle).toHaveBeenCalledWith({ name: 'Islands', expanded: true });
         page.querySelector<HTMLButtonElement>('.series-actions button')!.click();
         expect(details).toHaveBeenCalledWith('Islands');
         page.querySelector<HTMLButtonElement>('.add-button')!.click();

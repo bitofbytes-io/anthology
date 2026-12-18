@@ -44,9 +44,7 @@ func (h *SessionHandler) Status(w http.ResponseWriter, r *http.Request) {
 	user, err := h.authService.ValidateSession(r.Context(), cookie.Value)
 	if err != nil {
 		h.logger.Error("session validation error", "error", err)
-		writeJSON(w, http.StatusOK, map[string]any{
-			"authenticated": false,
-		})
+		writeError(w, http.StatusServiceUnavailable, "session temporarily unavailable")
 		return
 	}
 
@@ -59,12 +57,7 @@ func (h *SessionHandler) Status(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"authenticated": true,
-		"user": map[string]any{
-			"id":        user.ID.String(),
-			"email":     user.Email,
-			"name":      user.Name,
-			"avatarUrl": user.AvatarURL,
-		},
+		"user":          profile(user),
 	})
 }
 
@@ -101,14 +94,18 @@ func (h *SessionHandler) Logout(w http.ResponseWriter, r *http.Request) {
 
 // CurrentUser returns the authenticated user's information.
 func (h *SessionHandler) CurrentUser(w http.ResponseWriter, r *http.Request) {
-	user := UserFromContext(r.Context())
+	writeJSON(w, http.StatusOK, profile(UserFromContext(r.Context())))
+}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"id":        user.ID.String(),
-		"email":     user.Email,
-		"name":      user.Name,
-		"avatarUrl": user.AvatarURL,
-	})
+type publicUser struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Email     string `json:"email"`
+	AvatarURL string `json:"avatarUrl"`
+}
+
+func profile(user *auth.User) publicUser {
+	return publicUser{ID: user.ID.String(), Name: user.Name, Email: user.Email, AvatarURL: user.AvatarURL}
 }
 
 // clientIPFromRequest returns the host part of r.RemoteAddr for the session's

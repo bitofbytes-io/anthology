@@ -2,6 +2,7 @@ package importer
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -19,13 +20,6 @@ func (i *CSVImporter) Import(ctx context.Context, reader io.Reader, ownerID uuid
 		return Summary{}, fmt.Errorf("%w: item store is not configured", ErrInvalidCSV)
 	}
 
-	existing, err := i.items.List(ctx, items.ListOptions{OwnerID: ownerID})
-	if err != nil {
-		return Summary{}, err
-	}
-
-	tracker := newDuplicateTracker(existing)
-
 	rows, err := readRows(reader)
 	if err != nil {
 		return Summary{}, err
@@ -37,8 +31,43 @@ func (i *CSVImporter) Import(ctx context.Context, reader io.Reader, ownerID uuid
 	defer cancelLookups()
 	allowance := &lookupAllowance{ctx: lookupCtx, remaining: i.maxLookups}
 
+	// Complete catalog requests before pinning a database connection.
+	type preparedRow struct {
+		input items.CreateItemInput
+		meta  rowMeta
+		err   error
+	}
+	prepared := make([]preparedRow, len(rows))
 	for idx, row := range rows {
 		if ctx.Err() != nil {
+			break
+		}
+		p := &prepared[idx]
+		p.input, p.meta, p.err = i.buildInput(allowance, row.values, ownerID)
+		if p.err == nil {
+			p.input, p.err = items.NormalizeCreateInput(p.input)
+		}
+	}
+	create := i.items.Create
+	var existing []items.Item
+	if store, ok := i.items.(batchStore); ok {
+		var batch *items.ImportBatch
+		batch, err = store.BeginImportBatch(ctx, ownerID)
+		if err == nil {
+			defer batch.Close()
+			create = batch.Create
+			existing, err = batch.Existing(ctx)
+		}
+	} else {
+		existing, err = i.items.List(ctx, items.ListOptions{OwnerID: ownerID, DuplicateFieldsOnly: true})
+	}
+	if err != nil && ctx.Err() == nil {
+		return Summary{}, err
+	}
+
+	tracker := newDuplicateTracker(existing)
+	for idx, row := range rows {
+		if summary.Interrupted || ctx.Err() != nil {
 			// The request is out of time: report the remaining rows instead of
 			// letting each insert fail with a context error.
 			summary.Interrupted = true
@@ -53,8 +82,7 @@ func (i *CSVImporter) Import(ctx context.Context, reader io.Reader, ownerID uuid
 			break
 		}
 
-		values := row.values
-		input, meta, rowErr := i.buildInput(allowance, values, ownerID)
+		input, meta, rowErr := prepared[idx].input, prepared[idx].meta, prepared[idx].err
 		if rowErr != nil {
 			summary.addFailed(FailedRecord{
 				Row:        row.number,
@@ -79,9 +107,9 @@ func (i *CSVImporter) Import(ctx context.Context, reader io.Reader, ownerID uuid
 			continue
 		}
 
-		if _, err := i.items.Create(ctx, input); err != nil {
+		if _, err := create(ctx, input); err != nil {
 			message := err.Error()
-			if ctx.Err() != nil {
+			if errors.Is(err, items.ErrSaveOutcomeUnknown) || ctx.Err() != nil {
 				summary.Interrupted = true
 				message = errImportInterrupted.Error()
 			}

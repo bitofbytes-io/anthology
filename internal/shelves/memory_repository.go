@@ -237,3 +237,17 @@ func (m *inMemoryRepository) buildLayout(ctx context.Context, shelfID uuid.UUID,
 		Placements: placements,
 	}, nil
 }
+
+func (m *inMemoryRepository) CheckSlot(_ context.Context, shelfID, ownerID, slotID uuid.UUID) error {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if shelf, ok := m.shelves[shelfID]; !ok || shelf.OwnerID != ownerID {
+		return ErrNotFound
+	}
+	for _, slot := range m.slots[shelfID] {
+		if slot.ID == slotID {
+			return nil
+		}
+	}
+	return ErrSlotNotFound
+}

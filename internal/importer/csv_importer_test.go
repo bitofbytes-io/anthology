@@ -3,7 +3,10 @@ package importer
 import (
 	"bytes"
 	"context"
+	"encoding/csv"
+	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -158,8 +161,8 @@ func TestCSVImporter_ImportsExtendedFields(t *testing.T) {
 	if input.OwnerID != testOwnerID {
 		t.Fatalf("expected ownerID to be %s, got %s", testOwnerID, input.OwnerID)
 	}
-	if input.CurrentPage == nil || *input.CurrentPage != 42 {
-		t.Fatalf("expected currentPage to be 42")
+	if input.CurrentPage != nil {
+		t.Fatal("finished books must not retain currentPage")
 	}
 	if input.Format != items.FormatHardcover {
 		t.Fatalf("expected format to be HARDCOVER, got %s", input.Format)
@@ -406,5 +409,27 @@ func TestCSVImporter_UnescapesFormulaGuardOnlyForSchemaV2Exports(t *testing.T) {
 				t.Fatalf("got title %q notes %q; want %q, %q", input.Title, input.Notes, tc.wantTitle, tc.wantNotes)
 			}
 		})
+	}
+}
+
+func TestShippedCSVTemplateAndAmbiguousHeaders(t *testing.T) {
+	data, err := os.ReadFile("../../web/public/csv-import-template.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := readRows(bytes.NewReader(data)); err != nil || len(rows) == 0 {
+		t.Fatalf("template rows: %d, %v", len(rows), err)
+	}
+	header, err := csv.NewReader(bytes.NewReader(data)).Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := normalizeHeader(header); err != nil {
+		t.Fatalf("template rejected: %v", err)
+	}
+	for _, extra := range []string{" TITLE ", "\ufefftitle", "title"} {
+		if _, err := normalizeHeader(append(header, extra)); !errors.Is(err, ErrInvalidCSV) || !strings.Contains(err.Error(), "positions 1 and 11") {
+			t.Fatalf("ambiguous header %q: %v", extra, err)
+		}
 	}
 }

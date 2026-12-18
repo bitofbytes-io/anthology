@@ -90,81 +90,19 @@ func TestLookupBookByQueryReturnsMetadata(t *testing.T) {
 	}
 }
 
-func TestLookupBookLeavesGenreEmptyWhenCategoriesMissing(t *testing.T) {
+func TestLookupBookWithoutMappedGenre(t *testing.T) {
 	t.Parallel()
-	client := newTestClient(t, func(r *http.Request) (*http.Response, error) {
-		resp := googleBooksResponse{
-			Items: []googleVolume{
-				{
-					ID: "no-categories",
-					VolumeInfo: googleVolumeInfo{
-						Title:         "Example Title",
-						Authors:       []string{"Author One"},
-						Description:   "Full description",
-						PublishedDate: "2001-09-17",
-						PageCount:     352,
-						IndustryIdentifiers: []googleIndustryIdentifier{
-							{Type: "ISBN_13", Identifier: "9781234567897"},
-						},
-						ImageLinks: googleImageLinks{
-							Thumbnail: "https://books.google.com/thumbnail.jpg",
-						},
-						// Categories intentionally omitted (nil) to simulate Google Books volumes
-						// that provide no category information.
-					},
-				},
-			},
-		}
-
-		return jsonResponse(t, http.StatusOK, resp), nil
-	})
-	svc := NewService(client, WithGoogleBooksBaseURL("http://example.test"), WithGoogleBooksAPIKey("test-key"))
-	results, err := svc.Lookup(context.Background(), "example keywords", CategoryBook)
-	if err != nil {
-		t.Fatalf("lookup failed: %v", err)
-	}
-	if len(results) != 1 {
-		t.Fatalf("expected 1 result, got %d", len(results))
-	}
-
-	if results[0].Genre != "" {
-		t.Fatalf("expected empty genre when categories are missing, got %q", results[0].Genre)
-	}
-}
-
-func TestLookupBookLeavesGenreEmptyWhenCategoriesUnmatched(t *testing.T) {
-	t.Parallel()
-	client := newTestClient(t, func(r *http.Request) (*http.Response, error) {
-		resp := googleBooksResponse{
-			Items: []googleVolume{
-				{
-					ID: "unmatched-categories",
-					VolumeInfo: googleVolumeInfo{
-						Title:         "Example Title",
-						Authors:       []string{"Author One"},
-						PublishedDate: "2001-09-17",
-						IndustryIdentifiers: []googleIndustryIdentifier{
-							{Type: "ISBN_13", Identifier: "9781234567897"},
-						},
-						Categories: []string{"Totally Unrelated Category"},
-					},
-				},
-			},
-		}
-
-		return jsonResponse(t, http.StatusOK, resp), nil
-	})
-	svc := NewService(client, WithGoogleBooksBaseURL("http://example.test"), WithGoogleBooksAPIKey("test-key"))
-	results, err := svc.Lookup(context.Background(), "example keywords", CategoryBook)
-	if err != nil {
-		t.Fatalf("lookup failed: %v", err)
-	}
-	if len(results) != 1 {
-		t.Fatalf("expected 1 result, got %d", len(results))
-	}
-
-	if results[0].Genre != "" {
-		t.Fatalf("expected empty genre when categories are unmatched, got %q", results[0].Genre)
+	for name, categories := range map[string][]string{"missing": nil, "unmatched": {"Totally Unrelated Category"}} {
+		t.Run(name, func(t *testing.T) {
+			client := newTestClient(t, func(*http.Request) (*http.Response, error) {
+				volume := googleVolume{ID: "example", VolumeInfo: googleVolumeInfo{Title: "Example", Categories: categories}}
+				return jsonResponse(t, http.StatusOK, googleBooksResponse{Items: []googleVolume{volume}}), nil
+			})
+			results, err := NewService(client, WithGoogleBooksBaseURL("http://example.test"), WithGoogleBooksAPIKey("test-key")).Lookup(t.Context(), "example keywords", CategoryBook)
+			if err != nil || len(results) != 1 || results[0].Genre != "" {
+				t.Fatalf("expected one book with no genre, got %+v, %v", results, err)
+			}
+		})
 	}
 }
 

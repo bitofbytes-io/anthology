@@ -2,6 +2,7 @@ package http
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -51,6 +52,24 @@ func TestSessionHandlerStatus(t *testing.T) {
 	}
 }
 
+func TestSessionStoreFailure(t *testing.T) {
+	service := auth.NewService(&authRepoStub{findSessionErr: errors.New("offline")}, time.Hour, nil)
+	handler := NewSessionHandler(service, "development", newTestLogger())
+	protected := newAuthMiddleware(service, newTestLogger())(http.HandlerFunc(handler.CurrentUser))
+	for path, endpoint := range map[string]http.Handler{
+		"/api/session": http.HandlerFunc(handler.Status),
+		"/api/me":      protected,
+	} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		addRequestCookie(req, sessionCookieName, "token")
+		rec := httptest.NewRecorder()
+		endpoint.ServeHTTP(rec, req)
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Errorf("%s returned %d, want 503", path, rec.Code)
+		}
+	}
+}
+
 func TestSessionHandlerLogoutDeletesSession(t *testing.T) {
 	repo := repoWithSession(&auth.User{ID: uuid.New()})
 	handler := NewSessionHandler(auth.NewService(repo, time.Hour, nil), "development", newTestLogger())
@@ -62,35 +81,24 @@ func TestSessionHandlerLogoutDeletesSession(t *testing.T) {
 	}
 }
 
-func TestClientIPFromRequestRemoteAddr(t *testing.T) {
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.RemoteAddr = "192.0.2.1:12345"
-
-	ip := clientIPFromRequest(req)
-	if ip != "192.0.2.1" {
-		t.Fatalf("expected 192.0.2.1, got %s", ip)
-	}
-}
-
-func TestClientIPFromRequestIgnoresForwardedHeaders(t *testing.T) {
-	// Forwarding headers are client-controlled, so only RemoteAddr counts.
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.RemoteAddr = "198.51.100.7:8080"
-	req.Header.Set("X-Forwarded-For", "203.0.113.9")
-	req.Header.Set("X-Real-IP", "203.0.113.9")
-
-	ip := clientIPFromRequest(req)
-	if ip != "198.51.100.7" {
-		t.Fatalf("expected 198.51.100.7, got %s", ip)
-	}
-}
-
-func TestClientIPFromRequestNoPort(t *testing.T) {
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.RemoteAddr = "192.0.2.1"
-
-	ip := clientIPFromRequest(req)
-	if ip != "192.0.2.1" {
-		t.Fatalf("expected 192.0.2.1, got %s", ip)
+func TestClientIPFromRequest(t *testing.T) {
+	for _, tc := range []struct {
+		name, remote, forwarded, want string
+	}{
+		{"address with port", "192.0.2.1:12345", "", "192.0.2.1"},
+		{"ignore forwarding headers", "198.51.100.7:8080", "203.0.113.9", "198.51.100.7"},
+		{"no port", "192.0.2.1", "", "192.0.2.1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.RemoteAddr = tc.remote
+			if tc.forwarded != "" {
+				req.Header.Set("X-Forwarded-For", tc.forwarded)
+				req.Header.Set("X-Real-IP", tc.forwarded)
+			}
+			if got := clientIPFromRequest(req); got != tc.want {
+				t.Fatalf("client IP = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

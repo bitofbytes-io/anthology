@@ -1,3 +1,4 @@
+import { Router } from '@angular/router';
 import {
     BookStatus,
     BOOK_STATUS_LABELS,
@@ -53,4 +54,26 @@ export function readingProgress(item: Item): ReadingProgress | null {
 
 export function chipClassFor(itemType: ItemType): string {
     return `item-type-chip--${itemType}`;
+}
+
+export function openShelf(router: Router, item: Item): void {
+    const place = item.shelfPlacement;
+    if (place)
+        void router.navigate(['/shelves', place.shelfId], { queryParams: { slot: place.slotId } });
+}
+
+export function shelfLabel(place: NonNullable<Item['shelfPlacement']>): string {
+    return `View shelf slot ${place.rowIndex + 1}/${place.colIndex + 1} on ${place.shelfName}`;
+}
+export function progressLabel(progress: ReadingProgress): string {
+    return progress.percent === undefined
+        ? `On page ${progress.current}`
+        : `${progress.percent}% complete (${progress.current}/${progress.total} pages)`;
+}
+
+export function activateItem(event: KeyboardEvent): boolean {
+    if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' '))
+        return false;
+    event.preventDefault();
+    return true;
 }

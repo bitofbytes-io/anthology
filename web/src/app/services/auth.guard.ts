@@ -1,6 +1,6 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router, UrlTree } from '@angular/router';
-import { map, Observable } from 'rxjs';
+import { catchError, map, Observable, of } from 'rxjs';
 
 import { AuthService } from './auth.service';
 
@@ -8,14 +8,12 @@ export const authGuard: CanActivateFn = (_route, state): Observable<boolean | Ur
     const authService = inject(AuthService);
     const router = inject(Router);
 
+    const login = (error?: string) =>
+        router.createUrlTree(['/login'], {
+            queryParams: { redirectTo: state.url || undefined, error },
+        });
     return authService.ensureSession().pipe(
-        map((isAuthed) => {
-            if (isAuthed) {
-                return true;
-            }
-            return router.createUrlTree(['/login'], {
-                queryParams: state.url ? { redirectTo: state.url } : undefined,
-            });
-        }),
+        map((isAuthed) => isAuthed || login()),
+        catchError(() => of(login('internal_error'))),
     );
 };

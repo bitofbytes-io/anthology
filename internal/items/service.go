@@ -2,7 +2,6 @@ package items
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -20,16 +19,14 @@ func NewService(repo Repository) *Service {
 
 // Create validates and persists a new item.
 func (s *Service) Create(ctx context.Context, input CreateItemInput) (Item, error) {
-	if input.OwnerID == (uuid.UUID{}) {
+	if input.OwnerID == uuid.Nil {
 		return Item{}, validationErr("ownerID is required")
 	}
 
-	item, err := newItem(input)
+	item, err := prepareItem(input)
 	if err != nil {
 		return Item{}, err
 	}
-	item.ID = uuid.New()
-	stampNewItem(&item, input)
 
 	return s.repo.Create(ctx, item)
 }
@@ -104,7 +101,7 @@ func newItem(input CreateItemInput) (Item, error) {
 		VolumeNumber:   input.VolumeNumber,
 		TotalVolumes:   input.TotalVolumes,
 	}
-	if err := normalizeItem(&item, true); err != nil {
+	if err := normalizeItem(&item, true, true); err != nil {
 		return Item{}, err
 	}
 	return item, nil
@@ -112,18 +109,7 @@ func newItem(input CreateItemInput) (Item, error) {
 
 // List returns catalogued items ordered by creation date descending.
 func (s *Service) List(ctx context.Context, opts ListOptions) ([]Item, error) {
-	items, err := s.repo.List(ctx, opts)
-	if err != nil {
-		return nil, err
-	}
-
-	slices.SortFunc(items, compareItemsByCreatedDesc)
-
-	if opts.Limit != nil && *opts.Limit >= 0 && len(items) > *opts.Limit {
-		items = items[:*opts.Limit]
-	}
-
-	return items, nil
+	return s.repo.List(ctx, opts)
 }
 
 // Get retrieves an item by ID and owner.
@@ -141,7 +127,7 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, ownerID uuid.UUID, p
 		if err := patch.applyTo(item); err != nil {
 			return err
 		}
-		if err := normalizeItem(item, patch.sets("coverImage")); err != nil {
+		if err := normalizeItem(item, patch.sets("coverImage"), patch.sets("seriesName")); err != nil {
 			return err
 		}
 		item.UpdatedAt = time.Now().UTC()

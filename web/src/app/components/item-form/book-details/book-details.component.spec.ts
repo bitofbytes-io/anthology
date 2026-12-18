@@ -1,16 +1,16 @@
 import { TestBed } from '@angular/core/testing';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 
 import { BookDetailsComponent } from './book-details.component';
-import { BookStatus, Formats } from '../../../models';
+import { BookStatus, Formats, SeriesSummary } from '../../../models';
 import { SeriesService } from '../../../services/series.service';
 
 describe(BookDetailsComponent.name, () => {
     let form: FormGroup;
 
     const mockSeriesService = {
-        list: () => of({ series: [], standaloneItems: [] }),
+        list: () => of({ series: [] as SeriesSummary[] }),
     };
 
     beforeEach(async () => {
@@ -85,22 +85,23 @@ describe(BookDetailsComponent.name, () => {
         expect(form.get('currentPage')?.value).toBeNull();
     });
 
-    it('returns true for isReadStatus when reading status is Read', () => {
+    it('filters names against the current query when the list arrives late', () => {
+        const pending = new Subject<{ series: SeriesSummary[] }>();
+        const list = vi.spyOn(mockSeriesService, 'list').mockReturnValueOnce(pending);
         const fixture = createComponent();
-        const component = fixture.componentInstance;
-        form.patchValue({ readingStatus: BookStatus.Read });
-
-        expect(component.isReadStatus).toBe(true);
+        expect(list).not.toHaveBeenCalled();
+        fixture.componentInstance.expandSeries(true);
+        form.patchValue({ seriesName: 'dune' });
+        pending.next({
+            series: ['Dune', 'Other'].map((seriesName) => ({
+                seriesName,
+                ownedCount: 1,
+                status: 'unknown',
+            })),
+        });
+        expect(fixture.componentInstance.filteredSeriesNames()).toEqual(['Dune']);
+        list.mockRestore();
     });
-
-    it('returns true for isReadingStatus when reading status is Reading', () => {
-        const fixture = createComponent();
-        const component = fixture.componentInstance;
-        form.patchValue({ readingStatus: BookStatus.Reading });
-
-        expect(component.isReadingStatus).toBe(true);
-    });
-
     it('shows and hides the series fields with the toggle', () => {
         const fixture = createComponent();
         const toggle = fixture.nativeElement.querySelector('[role="switch"]');

@@ -56,20 +56,6 @@ describe(AppShellComponent.name, () => {
         expect(compiled.querySelector('router-outlet')).not.toBeNull();
     });
 
-    it('opens the sidebar when the menu button is pressed', () => {
-        const fixture = TestBed.createComponent(AppShellComponent);
-        fixture.detectChanges();
-        const compiled = fixture.nativeElement as HTMLElement;
-
-        const menuButton = compiled.querySelector(
-            'app-header button[mat-icon-button]',
-        ) as HTMLButtonElement;
-        menuButton.click();
-        fixture.detectChanges();
-
-        expect(compiled.querySelector('.backdrop')).not.toBeNull();
-    });
-
     it('can toggle the sidebar closed and reopen it again', () => {
         const fixture = TestBed.createComponent(AppShellComponent);
         fixture.detectChanges();
