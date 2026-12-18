@@ -47,6 +47,13 @@ func TestScanAndAssignMatchesExistingBookAcrossISBNForms(t *testing.T) {
 	if err != nil || again.Status != ScanStatusPresent || again.Item.ShelfPlacement == nil {
 		t.Fatalf("repeat scan: %+v, %v", again, err)
 	}
+	// The opposite stale read must not re-shelve a removed book.
+	if err := svc.repo.RemoveItemFromSlot(t.Context(), shelf.Shelf.ID, testOwnerID, shelf.Slots[0].ID, book.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ScanAndAssign(t.Context(), shelf.Shelf.ID, shelf.Slots[0].ID, book.ISBN13, testOwnerID); !errors.Is(err, ErrPlacementChanged) {
+		t.Fatalf("stale same-slot scan: %v, want placement conflict", err)
+	}
 	if lookup.calls != 0 {
 		t.Fatalf("expected no catalog lookup for an owned book, got %d", lookup.calls)
 	}

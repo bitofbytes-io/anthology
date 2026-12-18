@@ -69,7 +69,6 @@ func (s *Service) ScanAndAssign(ctx context.Context, shelfID, slotID uuid.UUID, 
 	mode := MoveToSlot
 	created := false
 	if errors.Is(err, items.ErrNotFound) {
-		mode = PlaceIfUnassigned
 		metadata, lookupErr := s.catalogSvc.Lookup(ctx, isbn, catalog.CategoryBook)
 		if lookupErr != nil {
 			if errors.Is(lookupErr, catalog.ErrNotFound) || errors.Is(lookupErr, catalog.ErrInvalidQuery) {
@@ -111,17 +110,17 @@ func (s *Service) ScanAndAssign(ctx context.Context, shelfID, slotID uuid.UUID, 
 		}
 
 		book, created, err = s.itemService.FindOrCreateScannedBook(ctx, isbn, createInput)
+		// A book added by someone else during lookup may have been displaced
+		// by a layout edit. An empty placement is not permission to move it.
+		mode = ConfirmSlot
+		if created {
+			mode = PlaceIfUnassigned
+		}
+	} else if inSlot(book, shelfID, slotID) {
+		mode = ConfirmSlot
 	}
 	if err != nil {
 		return ScanAndAssignResult{}, err
-	}
-	if place := book.ShelfPlacement; place != nil && place.ShelfID == shelfID && place.SlotID == slotID {
-		return ScanAndAssignResult{Item: book, Status: ScanStatusPresent}, nil
-	}
-	// A book added by someone else during lookup may have been displaced
-	// by a layout edit. Even an empty placement is not permission to move it.
-	if mode == PlaceIfUnassigned && !created {
-		return ScanAndAssignResult{}, ErrPlacementChanged
 	}
 	itemID := book.ID
 	changed, err := s.repo.AssignItemToSlot(ctx, shelfID, ownerID, slotID, itemID, mode)
@@ -145,14 +144,19 @@ func (s *Service) ScanAndAssign(ctx context.Context, shelfID, slotID uuid.UUID, 
 		}
 	}
 
-	// Get the final item to return
+	// A later move can commit between assignment and loading the response.
 	finalItem, err := s.itemsRepo.Get(ctx, itemID, ownerID)
 	if err != nil {
 		return ScanAndAssignResult{}, err
 	}
 
-	return ScanAndAssignResult{
-		Item:   finalItem,
-		Status: status,
-	}, nil
+	if !inSlot(finalItem, shelfID, slotID) {
+		return ScanAndAssignResult{}, ErrPlacementChanged
+	}
+	return ScanAndAssignResult{Item: finalItem, Status: status}, nil
+}
+
+func inSlot(book items.Item, shelfID, slotID uuid.UUID) bool {
+	place := book.ShelfPlacement
+	return place != nil && place.ShelfID == shelfID && place.SlotID == slotID
 }

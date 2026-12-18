@@ -25,19 +25,17 @@ func (r *postgresRepository) AssignItemToSlot(ctx context.Context, shelfID uuid.
 	if _, err := tx.ExecContext(ctx, `SELECT 1 FROM items WHERE id=$1 FOR NO KEY UPDATE`, itemID); err != nil {
 		return false, err
 	}
-	var current uuid.NullUUID
-	err = tx.GetContext(ctx, &current, `SELECT shelf_slot_id FROM item_shelf_locations WHERE item_id=$1`, itemID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	current := new(ItemPlacement)
+	err = tx.GetContext(ctx, current, `SELECT shelf_slot_id FROM item_shelf_locations WHERE item_id=$1`, itemID)
+	if errors.Is(err, sql.ErrNoRows) {
+		current = nil
+	} else if err != nil {
 		return false, err
 	}
-	if err == nil {
-		if current.Valid && current.UUID == slotID {
-			return false, nil
-		}
-		// A NULL slot also records an intervening removal.
-		if mode == PlaceIfUnassigned {
-			return false, ErrPlacementChanged
-		}
+	if assign, err := mode.shouldAssign(current, slotID); !assign {
+		return false, err
+	}
+	if current != nil {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM item_shelf_locations WHERE item_id=$1`, itemID); err != nil {
 			return false, err
 		}

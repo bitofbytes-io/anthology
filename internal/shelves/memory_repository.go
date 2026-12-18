@@ -160,18 +160,18 @@ func (m *inMemoryRepository) AssignItemToSlot(ctx context.Context, shelfID uuid.
 		return false, ErrSlotNotFound
 	}
 
+	var current *ItemPlacement
 	for _, placements := range m.placements {
-		current, ok := placements[itemID]
-		if !ok {
-			continue
+		if placed, ok := placements[itemID]; ok {
+			current = &placed
+			break
 		}
-		if current.ShelfSlotID != nil && *current.ShelfSlotID == slotID {
-			return false, nil
-		}
-		if mode == PlaceIfUnassigned {
-			return false, ErrPlacementChanged
-		}
-		delete(placements, itemID)
+	}
+	if assign, err := mode.shouldAssign(current, slotID); !assign {
+		return false, err
+	}
+	if current != nil {
+		delete(m.placements[current.ShelfID], itemID)
 	}
 
 	placement := ItemPlacement{
