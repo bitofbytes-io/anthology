@@ -37,7 +37,7 @@ This document summarizes application features based on the current API and UI co
 - CSV importer accepts bulk uploads up to 5 MB.
 - Import workflow detects duplicates, tracks skipped and failed rows, and enriches missing book data via Google Books when possible.
 - UI provides a downloadable CSV template, a read-only preview of every row (ready, possible duplicate, needs match), explicit catalog edition choice for titleless books, and a per-row result with exact counts.
-- CSV export includes every matching catalog row. Inline cover images and shelf placements are omitted. To import a large export, split it with a CSV-aware tool, repeating the header in each file and preserving quoted multiline fields. Keep each file within 1,000 data rows and 5 MiB. The importer skips duplicates.
+- CSV export includes every matching catalog row. Inline cover images and shelf placements are omitted. To import a large export, split it with a CSV-aware tool, repeating the header in each file and preserving quoted multiline fields. Keep each file within 1,000 data rows and 5 MiB. The importer skips duplicates. Keep both export timestamps when restoring older series names over 200 characters. New entries and renames use a 200-character limit.
 
 ## Shelf management
 - Create shelves with a name, description, and photo (stored as a data URL in the UI flow).

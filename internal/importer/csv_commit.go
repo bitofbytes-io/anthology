@@ -66,17 +66,17 @@ func (i *CSVImporter) Import(ctx context.Context, reader io.Reader, ownerID uuid
 	}
 
 	tracker := newDuplicateTracker(existing)
+	remainingMessage := errImportInterrupted.Error()
 	for idx, row := range rows {
 		if summary.Interrupted || ctx.Err() != nil {
-			// The request is out of time: report the remaining rows instead of
-			// letting each insert fail with a context error.
+			// Never retry a write with an uncertain outcome in the same batch.
 			summary.Interrupted = true
 			for _, rest := range rows[idx:] {
 				summary.addFailed(FailedRecord{
 					Row:        rest.number,
 					Title:      strings.TrimSpace(rest.values["title"]),
 					Identifier: firstNonEmpty(rest.values["isbn13"], rest.values["isbn10"]),
-					Error:      errImportInterrupted.Error(),
+					Error:      remainingMessage,
 				})
 			}
 			break
@@ -109,7 +109,12 @@ func (i *CSVImporter) Import(ctx context.Context, reader io.Reader, ownerID uuid
 
 		if _, err := create(ctx, input); err != nil {
 			message := err.Error()
-			if errors.Is(err, items.ErrSaveOutcomeUnknown) || ctx.Err() != nil {
+			switch {
+			case errors.Is(err, items.ErrSaveOutcomeUnknown):
+				summary.Interrupted = true
+				message = msgCommitInterrupted
+				remainingMessage = msgCommitAfterUnknown
+			case ctx.Err() != nil:
 				summary.Interrupted = true
 				message = errImportInterrupted.Error()
 			}

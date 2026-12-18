@@ -101,7 +101,10 @@ func newItem(input CreateItemInput) (Item, error) {
 		VolumeNumber:   input.VolumeNumber,
 		TotalVolumes:   input.TotalVolumes,
 	}
-	if err := normalizeItem(&item, true, true); err != nil {
+	// Both timestamps are import-only fields supplied on exported records.
+	// Preserve legacy series names on restore, as on edits that leave them alone.
+	restore := input.CreatedAt != nil && !input.CreatedAt.IsZero() && input.UpdatedAt != nil && !input.UpdatedAt.IsZero()
+	if err := normalizeItem(&item, true, !restore); err != nil {
 		return Item{}, err
 	}
 	return item, nil

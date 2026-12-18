@@ -300,6 +300,21 @@ func TestCSVImporter_StopsLookupsWhenTimeBudgetIsSpent(t *testing.T) {
 	}
 }
 
+func TestDirectImportReportsUnconfirmedSaveAndStops(t *testing.T) {
+	store := newLibraryStore(t)
+	store.repo.fault = func(_ context.Context, _ int32, _ func() (items.Item, error)) (items.Item, error) {
+		return items.Item{}, fmt.Errorf("connection lost: %w", items.ErrSaveOutcomeUnknown)
+	}
+	input := reviewHeader + "First,,book,,,,,,,,,\nSecond,,book,,,,,,,,,\n"
+	summary, err := NewCSVImporter(store, nil).Import(t.Context(), strings.NewReader(input), testOwnerID)
+	if err != nil || !summary.Interrupted || store.creates.Load() != 1 || len(summary.Failed) != 2 {
+		t.Fatalf("unexpected import: %+v, %v", summary, err)
+	}
+	if summary.Failed[0].Error != msgCommitInterrupted || summary.Failed[1].Error != msgCommitAfterUnknown {
+		t.Fatalf("expected distinct unknown and unattempted outcomes: %+v", summary.Failed)
+	}
+}
+
 // cancellingStore cancels the import context during its cancelAt-th Create,
 // modelling the request deadline expiring mid-import.
 type cancellingStore struct {

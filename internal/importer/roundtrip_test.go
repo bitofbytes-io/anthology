@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -88,6 +89,13 @@ func TestCSVExportImportRoundTrip(t *testing.T) {
 	exported, err := source.List(ctx, items.ListOptions{OwnerID: sourceOwner})
 	if err != nil {
 		t.Fatalf("list source items: %v", err)
+	}
+
+	// A legacy library can contain names longer than the current entry limit.
+	for i := range exported {
+		if exported[i].Title == "Finished Book" {
+			exported[i].SeriesName = strings.Repeat("📚", 201)
+		}
 	}
 
 	var buf bytes.Buffer

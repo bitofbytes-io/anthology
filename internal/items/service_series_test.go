@@ -17,6 +17,10 @@ func TestSeriesNameLengthCountsTrimmedCodePoints(t *testing.T) {
 	if err != nil || book.SeriesName != name {
 		t.Fatalf("create at limit: %v", err)
 	}
+	input.SeriesName = name + "a"
+	if _, err := service.Create(t.Context(), input); !errors.Is(err, ErrValidation) {
+		t.Fatalf("create beyond limit: %v", err)
+	}
 	if _, err := service.UpdateSeriesName(t.Context(), name, name+"a", testOwnerID); !errors.Is(err, ErrValidation) {
 		t.Fatalf("rename beyond limit: %v", err)
 	}
