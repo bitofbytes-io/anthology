@@ -9,33 +9,25 @@ import (
 )
 
 func parseOptionalInt(value string, field string) (*int, error) {
-	cleaned := strings.TrimSpace(value)
-	if cleaned == "" {
-		return nil, nil
+	parsed, err := parseOptionalIntAllowAny(value, field)
+	if err != nil || parsed == nil {
+		return nil, err
 	}
-	parsed, err := strconv.Atoi(cleaned)
-	if err != nil {
-		return nil, fmt.Errorf("%s must be a number", field)
-	}
-	if parsed <= 0 {
+	if *parsed <= 0 {
 		return nil, fmt.Errorf("%s must be positive", field)
 	}
-	return &parsed, nil
+	return parsed, nil
 }
 
 func parseOptionalNonNegativeInt(value string, field string) (*int, error) {
-	cleaned := strings.TrimSpace(value)
-	if cleaned == "" {
-		return nil, nil
+	parsed, err := parseOptionalIntAllowAny(value, field)
+	if err != nil || parsed == nil {
+		return nil, err
 	}
-	parsed, err := strconv.Atoi(cleaned)
-	if err != nil {
-		return nil, fmt.Errorf("%s must be a number", field)
-	}
-	if parsed < 0 {
+	if *parsed < 0 {
 		return nil, fmt.Errorf("%s must be zero or greater", field)
 	}
-	return &parsed, nil
+	return parsed, nil
 }
 
 func parseOptionalIntAllowAny(value string, field string) (*int, error) {

@@ -1,9 +1,11 @@
 package items
 
 import (
+	"anthology/internal/platform/testdb"
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -170,4 +172,52 @@ func assertLetterFiltering(t *testing.T, repo Repository, owner uuid.UUID) {
 
 func TestInMemoryRepositoryLetterFiltering(t *testing.T) {
 	assertLetterFiltering(t, NewInMemoryRepository(nil), uuid.New())
+}
+
+func TestLibraryOrderingAndSearch(t *testing.T) {
+	t.Run("memory", func(t *testing.T) { assertLibraryOrder(t, NewInMemoryRepository(nil), uuid.New()) })
+	t.Run("postgres", func(t *testing.T) {
+		db := testdb.Open(t)
+		assertLibraryOrder(t, NewPostgresRepository(db), testdb.CreateOwner(t, db))
+	})
+}
+
+func assertLibraryOrder(t *testing.T, repo Repository, owner uuid.UUID) {
+	t.Helper()
+	ctx := t.Context()
+	var ids []uuid.UUID
+	stamp := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i := range 7 {
+		book := newTestItem(owner, "100%_real")
+		book.CreatedAt = stamp
+		book.UpdatedAt = stamp.Add(time.Duration(i) * time.Hour)
+		if _, err := repo.Create(ctx, book); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, book.ID)
+	}
+	if _, err := repo.Create(ctx, newTestItem(owner, "100xxreal")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.FindDuplicates(ctx, DuplicateCheckInput{Title: " 100%_REAL "}, owner)
+	if err != nil || len(got) != 5 {
+		t.Fatalf("want five matches, got %+v, %v", got, err)
+	}
+	for i, m := range got {
+		if m.ID != ids[6-i] {
+			t.Fatalf("duplicate %d: got %s, want %s", i, m.ID, ids[6-i])
+		}
+	}
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+	for _, n := range []int{0, 3, 7} {
+		list, err := repo.List(ctx, ListOptions{OwnerID: owner, Query: new("%_"), Limit: &n})
+		if err != nil || len(list) != n {
+			t.Fatalf("limit %d: got %d, %v", n, len(list), err)
+		}
+		for i, v := range list {
+			if v.ID != ids[i] {
+				t.Fatalf("result %d: got %s, want %s", i, v.ID, ids[i])
+			}
+		}
+	}
 }

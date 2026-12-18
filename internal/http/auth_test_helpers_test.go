@@ -12,6 +12,7 @@ import (
 type authRepoStub struct {
 	auth.Repository
 	findUserErr      error
+	findSessionErr   error
 	createSessionErr error
 	session          *auth.Session
 	user             *auth.User
@@ -38,7 +39,7 @@ func (r *authRepoStub) CreateSession(context.Context, auth.Session, string) erro
 }
 
 func (r *authRepoStub) FindSessionByTokenHash(context.Context, string) (*auth.Session, *auth.User, error) {
-	return r.session, r.user, nil
+	return r.session, r.user, r.findSessionErr
 }
 
 func (r *authRepoStub) DeleteSession(_ context.Context, id uuid.UUID) error {

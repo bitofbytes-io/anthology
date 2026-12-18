@@ -22,7 +22,6 @@ APP_ENV ?= development
 -include local.mk
 
 REGISTRY ?= registry.tail209cfc.ts.net
-IMAGE_REPO ?= anthology
 API_IMAGE_REPO ?= anthology-api
 UI_IMAGE_REPO ?= anthology-ui
 LOG_LEVEL ?= info
@@ -42,30 +41,28 @@ configure-image: ## Evaluate container image metadata defaults.
 	$(eval SOURCE_URL ?= https://github.com/bitofbytes-io/anthology)
 	$(eval API_IMAGE := $(REGISTRY)/$(API_IMAGE_REPO):$(IMAGE_TAG))
 	$(eval UI_IMAGE := $(REGISTRY)/$(UI_IMAGE_REPO):$(IMAGE_TAG))
-	$(eval API_OCI_LABEL_ARGS := --label "org.opencontainers.image.source=$(SOURCE_URL)" --label "org.opencontainers.image.revision=$(REVISION)" --label "org.opencontainers.image.version=$(VERSION)" --label "org.opencontainers.image.title=anthology-api" --label "org.opencontainers.image.description=Anthology API service")
-	$(eval UI_OCI_LABEL_ARGS := --label "org.opencontainers.image.source=$(SOURCE_URL)" --label "org.opencontainers.image.revision=$(REVISION)" --label "org.opencontainers.image.version=$(VERSION)" --label "org.opencontainers.image.title=anthology-ui" --label "org.opencontainers.image.description=Anthology UI service")
 	@true
 
 ensure-image-tag: configure-image ## Abort if git metadata is unavailable for image tagging.
 	@test -n "$(strip $(SHORT_SHA))" || (echo "Unable to determine git short SHA. Commit your work before building images." >&2; exit 1)
 
+api-run: export PORT := $(PORT)
+api-run: export ALLOWED_ORIGINS := $(ALLOWED_ORIGINS)
+api-run: export GOOGLE_BOOKS_API_KEY := $(GOOGLE_BOOKS_API_KEY)
+api-run: export DATABASE_URL := $(DATABASE_URL)
+api-run: export LOG_LEVEL := $(LOG_LEVEL)
+api-run: export AUTH_GOOGLE_CLIENT_ID := $(AUTH_GOOGLE_CLIENT_ID)
+api-run: export AUTH_GOOGLE_CLIENT_SECRET := $(AUTH_GOOGLE_CLIENT_SECRET)
+api-run: export AUTH_GOOGLE_REDIRECT_URL := $(AUTH_GOOGLE_REDIRECT_URL)
+api-run: export AUTH_GOOGLE_ALLOWED_DOMAINS := $(AUTH_GOOGLE_ALLOWED_DOMAINS)
+api-run: export AUTH_GOOGLE_ALLOWED_EMAILS := $(AUTH_GOOGLE_ALLOWED_EMAILS)
+api-run: export FRONTEND_URL := $(FRONTEND_URL)
+api-run: export APP_ENV := $(APP_ENV)
 api-run: ## Run the Go API (requires local.mk configuration).
-	PORT=$(PORT) \
-	ALLOWED_ORIGINS=$(ALLOWED_ORIGINS) \
-	GOOGLE_BOOKS_API_KEY=$(GOOGLE_BOOKS_API_KEY) \
-	DATABASE_URL=$(DATABASE_URL) \
-	LOG_LEVEL=$(LOG_LEVEL) \
-	AUTH_GOOGLE_CLIENT_ID=$(AUTH_GOOGLE_CLIENT_ID) \
-	AUTH_GOOGLE_CLIENT_SECRET=$(AUTH_GOOGLE_CLIENT_SECRET) \
-	AUTH_GOOGLE_REDIRECT_URL=$(AUTH_GOOGLE_REDIRECT_URL) \
-	AUTH_GOOGLE_ALLOWED_DOMAINS=$(AUTH_GOOGLE_ALLOWED_DOMAINS) \
-	AUTH_GOOGLE_ALLOWED_EMAILS=$(AUTH_GOOGLE_ALLOWED_EMAILS) \
-	FRONTEND_URL=$(FRONTEND_URL) \
-	APP_ENV=$(APP_ENV) \
 	go run ./cmd/api
 
 api-test: ## Execute all Go unit tests under the race detector.
-	GOOGLE_BOOKS_API_KEY=$(GOOGLE_BOOKS_API_KEY) go test -race ./...
+	go test -race ./...
 
 api-lint: ## Check Go formatting and lint with the CI-pinned golangci-lint version.
 	@command -v golangci-lint >/dev/null 2>&1 || { echo "Install golangci-lint v$(GOLANGCI_LINT_VERSION); see docs/LOCAL_DEVELOPMENT.md." >&2; exit 1; }
@@ -84,7 +81,7 @@ api-clean: ## Remove compiled Go binaries.
 	rm -rf $(BIN_DIR)
 
 fmt: ## gofmt all Go source files.
-	gofmt -w $$(go list -f '{{.Dir}}' ./...)
+	gofmt -w cmd internal migrations
 
 tidy: ## Go module tidy.
 	go mod tidy
@@ -112,7 +109,6 @@ auth-capture: ## Open a headed browser for manual login, then save Playwright st
 
 lint: api-lint web-lint ## Run Go and Angular lint checks.
 
-docker-build-api: IMAGE_REPO=$(API_IMAGE_REPO)
 docker-build-api: configure-image ## Build the API container image.
 	docker build \
 		-f Docker/Dockerfile.api \
@@ -120,25 +116,21 @@ docker-build-api: configure-image ## Build the API container image.
 		--build-arg VERSION=$(VERSION) \
 		--build-arg REVISION=$(REVISION) \
 		--build-arg SOURCE_URL=$(SOURCE_URL) \
-		$(API_OCI_LABEL_ARGS) \
 		-t $(API_IMAGE) \
 		.
 
-docker-build-ui: IMAGE_REPO=$(UI_IMAGE_REPO)
 docker-build-ui: configure-image ## Build the UI container image.
 	docker build \
 		-f Docker/Dockerfile.ui \
 		--build-arg VERSION=$(VERSION) \
 		--build-arg REVISION=$(REVISION) \
 		--build-arg SOURCE_URL=$(SOURCE_URL) \
-		$(UI_OCI_LABEL_ARGS) \
 		-t $(UI_IMAGE) \
 		.
 
 docker-build: docker-build-api docker-build-ui ## Build both API and UI container images.
 
 # CI sets API_METADATA_FILE and UI_METADATA_FILE to read each pushed image digest from buildx's metadata.
-docker-buildx-api: IMAGE_REPO=$(API_IMAGE_REPO)
 docker-buildx-api: ensure-image-tag ## Build and push a multi-arch API image via buildx.
 	@echo ">> Building and pushing $(API_IMAGE) for $(PLATFORMS)"
 	-docker buildx inspect >/dev/null 2>&1 || docker buildx create --use
@@ -149,13 +141,11 @@ docker-buildx-api: ensure-image-tag ## Build and push a multi-arch API image via
 		--build-arg VERSION=$(VERSION) \
 		--build-arg REVISION=$(REVISION) \
 		--build-arg SOURCE_URL=$(SOURCE_URL) \
-		$(API_OCI_LABEL_ARGS) \
 		-t $(API_IMAGE) \
 		$(if $(API_METADATA_FILE),--metadata-file "$(API_METADATA_FILE)") \
 		--push \
 		.
 
-docker-buildx-ui: IMAGE_REPO=$(UI_IMAGE_REPO)
 docker-buildx-ui: ensure-image-tag ## Build and push a multi-arch UI image via buildx.
 	@echo ">> Building and pushing $(UI_IMAGE) for $(PLATFORMS)"
 	-docker buildx inspect >/dev/null 2>&1 || docker buildx create --use
@@ -165,7 +155,6 @@ docker-buildx-ui: ensure-image-tag ## Build and push a multi-arch UI image via b
 		--build-arg VERSION=$(VERSION) \
 		--build-arg REVISION=$(REVISION) \
 		--build-arg SOURCE_URL=$(SOURCE_URL) \
-		$(UI_OCI_LABEL_ARGS) \
 		-t $(UI_IMAGE) \
 		$(if $(UI_METADATA_FILE),--metadata-file "$(UI_METADATA_FILE)") \
 		--push \

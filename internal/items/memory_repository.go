@@ -18,6 +18,10 @@ type InMemoryRepository struct {
 	data  map[uuid.UUID]Item
 	order []uuid.UUID
 
+	// Serialize shelf writes with publication to the item cache, even when
+	// more than one shelf service shares this item repository.
+	placementMu sync.Mutex
+
 	// insertLocks holds one single-slot channel per owner; every insert for
 	// the owner holds it, and an insert session holds it until Close.
 	insertLocksMu sync.Mutex
@@ -79,6 +83,10 @@ type memoryInsertSession struct {
 
 func (s *memoryInsertSession) List(ctx context.Context) ([]Item, error) {
 	return s.repo.List(ctx, ListOptions{OwnerID: s.ownerID})
+}
+
+func (s *memoryInsertSession) FindByISBN(ctx context.Context, isbn string) (Item, error) {
+	return s.repo.FindByISBN(ctx, isbn, s.ownerID)
 }
 
 func (s *memoryInsertSession) Insert(_ context.Context, item Item) (Item, error) {
@@ -215,12 +223,10 @@ func (r *InMemoryRepository) List(_ context.Context, opts ListOptions) ([]Item, 
 		items = append(items, item)
 	}
 
-	if opts.Limit != nil && *opts.Limit > 0 && len(items) > *opts.Limit {
-		sorted := append([]Item(nil), items...)
-		slices.SortFunc(sorted, compareItemsByCreatedDesc)
-		items = sorted[:*opts.Limit]
+	slices.SortFunc(items, compareItemsByCreatedDesc)
+	if opts.Limit != nil && *opts.Limit >= 0 && len(items) > *opts.Limit {
+		items = items[:*opts.Limit]
 	}
-
 	return items, nil
 }
 
@@ -344,6 +350,12 @@ func (r *InMemoryRepository) Delete(_ context.Context, id uuid.UUID, ownerID uui
 	return nil
 }
 
+// LockShelfPlacements keeps a shelf change and its cache refresh in order.
+func (r *InMemoryRepository) LockShelfPlacements() func() {
+	r.placementMu.Lock()
+	return r.placementMu.Unlock
+}
+
 // UpdateShelfPlacement updates the cached placement for an item.
 func (r *InMemoryRepository) UpdateShelfPlacement(_ context.Context, itemID uuid.UUID, placement *ShelfPlacement) error {
 	r.mu.Lock()
@@ -409,53 +421,25 @@ func (r *InMemoryRepository) FindDuplicates(_ context.Context, input DuplicateCh
 	normalizedISBN13 := NormalizeIdentifier(input.ISBN13)
 	normalizedISBN10 := NormalizeIdentifier(input.ISBN10)
 
-	// Track seen IDs to avoid duplicates in results
-	seen := make(map[uuid.UUID]bool)
-	var matches []DuplicateMatch
-
-	const maxMatches = 5
-
+	var candidates []Item
 	for item := range r.ownedItems(ownerID) {
-		if len(matches) >= maxMatches {
-			break
-		}
-
-		if seen[item.ID] {
-			continue
-		}
-
-		matched := false
-
-		// Check title match (case-insensitive, trimmed)
-		if normalizedTitle != "" {
-			itemTitle := NormalizeTitle(item.Title)
-			if itemTitle == normalizedTitle {
-				matched = true
-			}
-		}
-
-		// Check ISBN13 match
-		if !matched && normalizedISBN13 != "" {
-			itemISBN13 := NormalizeIdentifier(item.ISBN13)
-			if itemISBN13 != "" && itemISBN13 == normalizedISBN13 {
-				matched = true
-			}
-		}
-
-		// Check ISBN10 match
-		if !matched && normalizedISBN10 != "" {
-			itemISBN10 := NormalizeIdentifier(item.ISBN10)
-			if itemISBN10 != "" && itemISBN10 == normalizedISBN10 {
-				matched = true
-			}
-		}
-
-		if matched {
-			seen[item.ID] = true
-			matches = append(matches, itemToDuplicateMatch(item))
+		if normalizedTitle != "" && NormalizeTitle(item.Title) == normalizedTitle ||
+			normalizedISBN13 != "" && NormalizeIdentifier(item.ISBN13) == normalizedISBN13 ||
+			normalizedISBN10 != "" && NormalizeIdentifier(item.ISBN10) == normalizedISBN10 {
+			candidates = append(candidates, item)
 		}
 	}
-
+	slices.SortFunc(candidates, func(a, b Item) int {
+		if c := b.UpdatedAt.Compare(a.UpdatedAt); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID.String(), b.ID.String())
+	})
+	candidates = candidates[:min(len(candidates), 5)]
+	matches := make([]DuplicateMatch, 0, len(candidates))
+	for _, item := range candidates {
+		matches = append(matches, itemToDuplicateMatch(item))
+	}
 	return matches, nil
 }
 
@@ -486,31 +470,36 @@ func itemToDuplicateMatch(item Item) DuplicateMatch {
 }
 
 // ListSeries returns all unique series with their items grouped.
-func (r *InMemoryRepository) ListSeries(_ context.Context, ownerID uuid.UUID) ([]SeriesSummary, error) {
+func (r *InMemoryRepository) ListSeries(_ context.Context, ownerID uuid.UUID, _ bool) ([]SeriesSummary, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
 	summaries := groupSeries(r.ownedItems(ownerID))
 	for _, summary := range summaries {
-		slices.SortFunc(summary.Items, func(a, b Item) int {
-			if a.VolumeNumber == nil && b.VolumeNumber == nil {
-				return strings.Compare(a.Title, b.Title)
-			}
-			if a.VolumeNumber == nil {
-				return 1
-			}
-			if b.VolumeNumber == nil {
-				return -1
-			}
-			return *a.VolumeNumber - *b.VolumeNumber
-		})
+		sortVolumes(summary.Items)
 	}
+	slices.SortFunc(summaries, func(a, b SeriesSummary) int { return strings.Compare(a.SeriesName, b.SeriesName) })
 	return summaries, nil
+}
+
+func sortVolumes(books []Item) {
+	slices.SortFunc(books, func(a, b Item) int {
+		if a.VolumeNumber == nil && b.VolumeNumber != nil {
+			return 1
+		}
+		if b.VolumeNumber == nil && a.VolumeNumber != nil {
+			return -1
+		}
+		if a.VolumeNumber != nil && *a.VolumeNumber != *b.VolumeNumber {
+			return *a.VolumeNumber - *b.VolumeNumber
+		}
+		return strings.Compare(a.Title, b.Title)
+	})
 }
 
 // GetSeriesByName returns detailed info about a single series.
 func (r *InMemoryRepository) GetSeriesByName(ctx context.Context, name string, ownerID uuid.UUID) (SeriesSummary, error) {
-	summaries, err := r.ListSeries(ctx, ownerID)
+	summaries, err := r.ListSeries(ctx, ownerID, true)
 	if err != nil {
 		return SeriesSummary{}, err
 	}
@@ -522,51 +511,33 @@ func (r *InMemoryRepository) GetSeriesByName(ctx context.Context, name string, o
 	return SeriesSummary{}, ErrNotFound
 }
 
-// ListSeriesNamesByNameCI returns distinct series names that match case-insensitively.
-func (r *InMemoryRepository) ListSeriesNamesByNameCI(_ context.Context, name string, ownerID uuid.UUID) ([]string, error) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
-	if name == "" {
-		return nil, nil
-	}
-
-	seen := make(map[string]struct{})
-	for item := range r.ownedItems(ownerID) {
-		if item.ItemType != ItemTypeBook || item.SeriesName == "" {
-			continue
-		}
-		if strings.EqualFold(item.SeriesName, name) {
-			seen[item.SeriesName] = struct{}{}
-		}
-	}
-
-	if len(seen) == 0 {
-		return nil, nil
-	}
-
-	names := make([]string, 0, len(seen))
-	for seriesName := range seen {
-		names = append(names, seriesName)
-	}
-	slices.Sort(names)
-	return names, nil
-}
-
-// UpdateSeriesName updates series_name on all items matching oldName for the given owner.
-func (r *InMemoryRepository) UpdateSeriesName(_ context.Context, oldName, newName string, ownerID uuid.UUID) (int64, error) {
+func (r *InMemoryRepository) RenameSeries(_ context.Context, oldName, newName string, ownerID uuid.UUID) (SeriesSummary, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-
-	var count int64
+	var books []Item
+	collision := false
 	for item := range r.ownedItems(ownerID) {
-		if item.ItemType == ItemTypeBook && item.SeriesName == oldName {
-			item.SeriesName = newName
-			r.data[item.ID] = item
-			count++
+		if item.ItemType != ItemTypeBook {
+			continue
+		}
+		if item.SeriesName == oldName {
+			books = append(books, item)
+		} else if strings.EqualFold(item.SeriesName, newName) {
+			collision = true
 		}
 	}
-	return count, nil
+	if len(books) == 0 {
+		return SeriesSummary{}, ErrNotFound
+	}
+	if collision {
+		return SeriesSummary{}, validationErr("a series with this name already exists")
+	}
+	for idx := range books {
+		books[idx].SeriesName = newName
+		r.data[books[idx].ID] = books[idx]
+	}
+	sortVolumes(books)
+	return summarizeSeries(newName, books), nil
 }
 
 // ClearSeriesName clears series_name, volume_number, and total_volumes on all items matching seriesName for the given owner.

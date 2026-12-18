@@ -48,6 +48,7 @@ func newReviewedItem(input items.CreateItemInput) ReviewedItem {
 func (r ReviewedItem) createInput(ownerID uuid.UUID) items.CreateItemInput {
 	input := r.CreateItemInput
 	input.OwnerID = ownerID
+	input.FromCSV = true
 	input.CreatedAt = r.CreatedAt
 	input.UpdatedAt = r.UpdatedAt
 	return input
@@ -129,7 +130,7 @@ func (i *CSVImporter) Preview(ctx context.Context, reader io.Reader, ownerID uui
 		return Preview{}, err
 	}
 
-	existing, err := i.items.List(ctx, items.ListOptions{OwnerID: ownerID})
+	existing, err := i.items.List(ctx, items.ListOptions{OwnerID: ownerID, DuplicateFieldsOnly: true})
 	if err != nil {
 		return Preview{}, err
 	}

@@ -42,16 +42,3 @@ func TestISBNLookupKeys(t *testing.T) {
 		}
 	}
 }
-
-func TestIsISBN(t *testing.T) {
-	for _, valid := range []string{"9780306406157", "0-306-40615-2", "080442957x"} {
-		if !IsISBN(valid) {
-			t.Errorf("IsISBN(%q) = false, want true", valid)
-		}
-	}
-	for _, invalid := range []string{"", "012345678905", "08044X2957", "abc"} {
-		if IsISBN(invalid) {
-			t.Errorf("IsISBN(%q) = true, want false", invalid)
-		}
-	}
-}

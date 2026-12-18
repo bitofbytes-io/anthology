@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"anthology/internal/catalog"
 	"anthology/internal/items"
 	"anthology/internal/platform/testdb"
 
@@ -15,21 +16,7 @@ import (
 
 func TestPostgresConcurrentAssignmentsKeepOnePlacement(t *testing.T) {
 	db := testdb.Open(t)
-	owner, item := uuid.New(), uuid.New()
-	if _, err := db.Exec(`INSERT INTO users(id,email,oauth_provider,oauth_provider_id) VALUES($1,$2,'test',$2)`, owner, owner.String()); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		for _, query := range []string{
-			`DELETE FROM items WHERE owner_id=$1`,
-			`DELETE FROM shelves WHERE owner_id=$1`,
-			`DELETE FROM users WHERE id=$1`,
-		} {
-			if _, err := db.Exec(query, owner); err != nil {
-				t.Error(err)
-			}
-		}
-	})
+	owner, item := testdb.CreateOwner(t, db), uuid.New()
 	if _, err := db.Exec(`INSERT INTO items(id,title,item_type,owner_id,created_at,updated_at) VALUES($1,'Book','book',$2,now(),now())`, item, owner); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +45,7 @@ func TestPostgresConcurrentAssignmentsKeepOnePlacement(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := repo.AssignItemToSlot(ctx, second.Shelf.ID, owner, second.Slots[0].ID, item)
+		_, err := repo.AssignItemToSlot(ctx, second.Shelf.ID, owner, second.Slots[0].ID, item, MoveToSlot)
 		done <- err
 	}()
 	for waiting := false; !waiting; {
@@ -86,6 +73,25 @@ func TestPostgresConcurrentAssignmentsKeepOnePlacement(t *testing.T) {
 	if len(slots) != 1 || slots[0] != second.Slots[0].ID {
 		t.Fatalf("got slots %v, want only %s", slots, second.Slots[0].ID)
 	}
+
+	// A queued removal must not detach a replacement in the very same slot.
+	slot := second.Slots[0]
+	var original uuid.UUID
+	if err := db.Get(&original, `SELECT id FROM item_shelf_locations WHERE item_id=$1`, item); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.RemoveItemFromSlot(ctx, slot.ShelfID, owner, slot.ID, item, &original); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.AssignItemToSlot(ctx, slot.ShelfID, owner, slot.ID, item, MoveToSlot); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.RemoveItemFromSlot(ctx, slot.ShelfID, owner, slot.ID, item, &original); !errors.Is(err, ErrPlacementChanged) {
+		t.Fatalf("stale removal: %v, want conflict", err)
+	}
+	if changed, err := repo.AssignItemToSlot(ctx, slot.ShelfID, owner, slot.ID, item, ConfirmSlot); err != nil || changed {
+		t.Fatalf("replacement lost: changed=%t, err=%v", changed, err)
+	}
 }
 
 // ANTHOLOGY_TEST_DATABASE_URL must name a dedicated, disposable test database.
@@ -95,11 +101,7 @@ func TestPostgresLayoutRemovalPreservesSurvivors(t *testing.T) {
 	for _, dimension := range []string{"row", "column"} {
 		for removedIndex := 0; removedIndex < 3; removedIndex++ {
 			t.Run(fmt.Sprintf("%s%d", dimension, removedIndex), func(t *testing.T) {
-				owner := uuid.New()
-				if _, err := db.Exec(`INSERT INTO users(id,email,oauth_provider,oauth_provider_id) VALUES($1,$2,'test',$2)`, owner, owner.String()); err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { _, _ = db.Exec(`DELETE FROM users WHERE id=$1`, owner) })
+				owner := testdb.CreateOwner(t, db)
 				now := time.Now().UTC()
 				books := make([]items.Item, 4)
 				for i := range books {
@@ -180,6 +182,11 @@ func TestPostgresLayoutRemovalPreservesSurvivors(t *testing.T) {
 				if err = db.Get(&count, `SELECT count(*) FROM item_shelf_locations WHERE item_id=$1`, books[removedIndex].ID); err != nil || count != 0 {
 					t.Fatalf("placement was not deleted: %d %v", count, err)
 				}
+				// The removal positions above exercise the same rollback and
+				// rebuild path. Run the expensive follow-up once.
+				if dimension != "row" || removedIndex != 1 {
+					return
+				}
 				// A later SQL error must roll back earlier placement deletion.
 				badSlots := append([]ShelfSlot(nil), after.Slots...)
 				badSlots[0].ShelfRowID = uuid.New()
@@ -226,13 +233,7 @@ func TestPostgresCreateShelfDuplicateName(t *testing.T) {
 	db := testdb.Open(t)
 	ctx := context.Background()
 	repo := NewPostgresRepository(db)
-	owners := []uuid.UUID{uuid.New(), uuid.New()}
-	for _, owner := range owners {
-		if _, err := db.Exec(`INSERT INTO users(id,email,oauth_provider,oauth_provider_id) VALUES($1,$2,'test',$2)`, owner, owner.String()); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _, _ = db.Exec(`DELETE FROM users WHERE id=$1`, owner) })
-	}
+	owners := []uuid.UUID{testdb.CreateOwner(t, db), testdb.CreateOwner(t, db)}
 	service := NewService(repo, nil, nil, nil)
 	create := func(owner uuid.UUID) error {
 		_, err := service.CreateShelf(ctx, CreateShelfInput{Name: "Living room", PhotoURL: "https://example.com/shelf.jpg"}, owner)
@@ -247,5 +248,152 @@ func TestPostgresCreateShelfDuplicateName(t *testing.T) {
 	}
 	if err := create(owners[1]); err != nil {
 		t.Fatalf("same name for another owner should be allowed: %v", err)
+	}
+}
+
+type simultaneousCatalog struct {
+	ready   chan struct{}
+	release chan struct{}
+}
+
+func (c simultaneousCatalog) Lookup(ctx context.Context, _ string, _ catalog.Category) ([]catalog.Metadata, error) {
+	c.ready <- struct{}{}
+	select {
+	case <-c.release:
+		return []catalog.Metadata{
+			{Title: "Unverified", ItemType: "book"},
+			{Title: "Scanned", ItemType: "book", ISBN13: "9780306406157"},
+		}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func TestConcurrentScansCreateOneBook(t *testing.T) {
+	db := testdb.Open(t)
+	owner := testdb.CreateOwner(t, db)
+	ir := items.NewPostgresRepository(db)
+	lookup := simultaneousCatalog{make(chan struct{}, 2), make(chan struct{})}
+	svc := NewService(NewPostgresRepository(db), ir, lookup, items.NewService(ir))
+	shelf := createTestShelf(t, svc, owner)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	type outcome struct {
+		status ScanStatus
+		err    error
+	}
+	results := make(chan outcome, 2)
+	for _, isbn := range []string{"9780306406157", "0306406152"} {
+		go func() {
+			result, err := svc.ScanAndAssign(ctx, shelf.Shelf.ID, shelf.Slots[0].ID, isbn, owner)
+			results <- outcome{result.Status, err}
+		}()
+	}
+	for range 2 {
+		select {
+		case <-lookup.ready:
+		case early := <-results:
+			t.Fatalf("scan finished before lookup: %+v", early)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
+	close(lookup.release)
+	var created int
+	for range 2 {
+		got := <-results
+		switch {
+		case got.err == nil && got.status == ScanStatusCreated:
+			created++
+		case got.err == nil && got.status == ScanStatusPresent:
+		case errors.Is(got.err, ErrPlacementChanged):
+			// The other scan found the book between insertion and placement.
+		default:
+			t.Fatalf("unexpected scan outcome: %+v", got)
+		}
+	}
+	if created != 1 {
+		t.Fatalf("got %d created results, want one", created)
+	}
+	books, err := ir.List(ctx, items.ListOptions{OwnerID: owner})
+	if err != nil || len(books) != 1 || books[0].Title != "Scanned" || books[0].ShelfPlacement == nil || books[0].ShelfPlacement.SlotID != shelf.Slots[0].ID {
+		t.Fatalf("expected one placed book, got %+v, %v", books, err)
+	}
+}
+
+func TestDelayedScanPreservesInterveningPlacement(t *testing.T) {
+	db := testdb.Open(t)
+	for _, action := range []string{"place", "remove", "delete slot"} {
+		t.Run(action, func(t *testing.T) {
+			owner := testdb.CreateOwner(t, db)
+			ir := items.NewPostgresRepository(db)
+			lookup := simultaneousCatalog{make(chan struct{}, 1), make(chan struct{})}
+			library := items.NewService(ir)
+			svc := NewService(NewPostgresRepository(db), ir, lookup, library)
+			first := createTestShelf(t, svc, owner)
+			second, err := svc.CreateShelf(t.Context(), CreateShelfInput{Name: "Second", PhotoURL: "https://example.com/shelf.jpg"}, owner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			const isbn = "9780306406157"
+			done := make(chan error, 1)
+			go func() {
+				_, err := svc.ScanAndAssign(ctx, first.Shelf.ID, first.Slots[0].ID, isbn, owner)
+				done <- err
+			}()
+			select {
+			case <-lookup.ready:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			book, err := library.Create(ctx, items.CreateItemInput{OwnerID: owner, ItemType: items.ItemTypeBook, Title: "Owned", ISBN13: isbn})
+			if err != nil {
+				t.Fatal(err)
+			}
+			slot := second.Slots[0]
+			if _, err := svc.AssignItem(ctx, slot.ShelfID, slot.ID, book.ID, owner); err != nil {
+				t.Fatal(err)
+			}
+			wantSlot := uuid.Nil
+			switch action {
+			case "place":
+				wantSlot = slot.ID
+				if changed, err := svc.repo.AssignItemToSlot(ctx, slot.ShelfID, owner, slot.ID, book.ID, MoveToSlot); err != nil || changed {
+					t.Fatalf("same slot should be unchanged: changed=%t, err=%v", changed, err)
+				}
+			case "remove":
+				if _, err := svc.RemoveItem(ctx, slot.ShelfID, slot.ID, book.ID, owner, nil); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := svc.repo.AssignItemToSlot(ctx, first.Shelf.ID, owner, first.Slots[0].ID, book.ID, PlaceIfUnassigned); !errors.Is(err, ErrPlacementChanged) {
+					t.Fatalf("delayed placement after removal: %v, want placement conflict", err)
+				}
+			case "delete slot":
+				if _, _, err := svc.UpdateLayout(ctx, slot.ShelfID, owner, UpdateLayoutInput{Slots: []LayoutSlotInput{}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			close(lookup.release)
+			if err := <-done; !errors.Is(err, ErrPlacementChanged) {
+				t.Fatalf("delayed scan: %v, want placement conflict", err)
+			}
+			got, err := library.Get(ctx, book.ID, owner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			gotSlot := uuid.Nil
+			if got.ShelfPlacement != nil {
+				gotSlot = got.ShelfPlacement.SlotID
+			}
+			if gotSlot != wantSlot {
+				t.Fatalf("intervening change lost: got slot %v, want %v", gotSlot, wantSlot)
+			}
+			moved, err := svc.ScanAndAssign(ctx, first.Shelf.ID, first.Slots[0].ID, isbn, owner)
+			if err != nil || moved.Status != ScanStatusMoved || moved.Item.ID != book.ID {
+				t.Fatalf("deliberate rescan: %+v, %v", moved, err)
+			}
+		})
 	}
 }

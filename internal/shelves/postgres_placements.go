@@ -2,66 +2,57 @@ package shelves
 
 import (
 	"context"
-	"time"
+	"database/sql"
+	"errors"
 
 	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
 )
 
-func (r *postgresRepository) AssignItemToSlot(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID, slotID uuid.UUID, itemID uuid.UUID) (ItemPlacement, error) {
+func (r *postgresRepository) AssignItemToSlot(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID, slotID uuid.UUID, itemID uuid.UUID, mode PlacementMode) (bool, error) {
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
-		return ItemPlacement{}, err
+		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var shelfExists bool
-	if err := tx.GetContext(ctx, &shelfExists, `SELECT EXISTS(SELECT 1 FROM shelves WHERE id=$1 AND owner_id=$2)`, shelfID, ownerID); err != nil {
-		return ItemPlacement{}, err
-	}
-	if !shelfExists {
-		return ItemPlacement{}, ErrNotFound
+	if err := checkSlot(ctx, tx, shelfID, ownerID, slotID); err != nil {
+		return false, err
 	}
 
-	var slotExists bool
-	if err := tx.GetContext(ctx, &slotExists, `SELECT EXISTS(SELECT 1 FROM shelf_slots WHERE id=$1 AND shelf_id=$2)`, slotID, shelfID); err != nil {
-		return ItemPlacement{}, err
-	}
-	if !slotExists {
-		return ItemPlacement{}, ErrSlotNotFound
-	}
-
-	// Lock the item even when it has no placement. The following DELETE then
+	// Lock the item even when it has no placement. The following query then
 	// sees any placement committed by a concurrent assignment while we waited.
 	if _, err := tx.ExecContext(ctx, `SELECT 1 FROM items WHERE id=$1 FOR NO KEY UPDATE`, itemID); err != nil {
-		return ItemPlacement{}, err
+		return false, err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM item_shelf_locations WHERE item_id=$1`, itemID); err != nil {
-		return ItemPlacement{}, err
+	current := new(ItemPlacement)
+	err = tx.GetContext(ctx, current, `SELECT shelf_slot_id FROM item_shelf_locations WHERE item_id=$1`, itemID)
+	if errors.Is(err, sql.ErrNoRows) {
+		current = nil
+	} else if err != nil {
+		return false, err
 	}
-
-	placement := ItemPlacement{
-		ID:          uuid.New(),
-		ItemID:      itemID,
-		ShelfID:     shelfID,
-		ShelfSlotID: &slotID,
-		CreatedAt:   time.Now().UTC(),
+	if assign, err := mode.shouldAssign(current, slotID); !assign {
+		return false, err
 	}
-
-	if _, err := tx.NamedExecContext(ctx, `
-        INSERT INTO item_shelf_locations (id, item_id, shelf_id, shelf_slot_id, created_at)
-        VALUES (:id, :item_id, :shelf_id, :shelf_slot_id, :created_at)
-    `, placement); err != nil {
-		return ItemPlacement{}, err
+	if current != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM item_shelf_locations WHERE item_id=$1`, itemID); err != nil {
+			return false, err
+		}
 	}
 
+	if _, err := tx.ExecContext(ctx, `INSERT INTO item_shelf_locations (id, item_id, shelf_id, shelf_slot_id)
+		VALUES ($1, $2, $3, $4)`, uuid.New(), itemID, shelfID, slotID); err != nil {
+		return false, err
+	}
 	if err := tx.Commit(); err != nil {
-		return ItemPlacement{}, err
+		return false, err
 	}
 
-	return placement, nil
+	return true, nil
 }
 
-func (r *postgresRepository) RemoveItemFromSlot(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID, slotID uuid.UUID, itemID uuid.UUID) error {
+func (r *postgresRepository) RemoveItemFromSlot(ctx context.Context, shelfID, ownerID, slotID, itemID uuid.UUID, expected *uuid.UUID) error {
 	// First verify shelf belongs to owner
 	var shelfExists bool
 	if err := r.db.GetContext(ctx, &shelfExists, `SELECT EXISTS(SELECT 1 FROM shelves WHERE id=$1 AND owner_id=$2)`, shelfID, ownerID); err != nil {
@@ -74,28 +65,46 @@ func (r *postgresRepository) RemoveItemFromSlot(ctx context.Context, shelfID uui
 	result, err := r.db.ExecContext(ctx, `
         UPDATE item_shelf_locations
         SET shelf_slot_id = NULL
-        WHERE shelf_id=$1 AND item_id=$2 AND shelf_slot_id=$3
-    `, shelfID, itemID, slotID)
+        WHERE shelf_id=$1 AND item_id=$2 AND shelf_slot_id=$3 AND ($4::uuid IS NULL OR id=$4)
+    `, shelfID, itemID, slotID, expected)
 	if err != nil {
 		return err
 	}
-	rowsAffected, _ := result.RowsAffected()
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
 	if rowsAffected == 0 {
+		if expected != nil {
+			return ErrPlacementChanged
+		}
 		return ErrSlotNotFound
 	}
 	return nil
 }
 
-func (r *postgresRepository) ListPlacements(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID) ([]ItemPlacement, error) {
-	// Verify shelf belongs to owner
-	var shelfExists bool
-	if err := r.db.GetContext(ctx, &shelfExists, `SELECT EXISTS(SELECT 1 FROM shelves WHERE id=$1 AND owner_id=$2)`, shelfID, ownerID); err != nil {
-		return nil, err
-	}
-	if !shelfExists {
-		return nil, ErrNotFound
-	}
+func (r *postgresRepository) CheckSlot(ctx context.Context, shelfID, ownerID, slotID uuid.UUID) error {
+	return checkSlot(ctx, r.db, shelfID, ownerID, slotID)
+}
 
+func checkSlot(ctx context.Context, db sqlx.QueryerContext, shelfID, ownerID, slotID uuid.UUID) error {
+	var exists bool
+	err := sqlx.GetContext(ctx, db, &exists, `SELECT EXISTS(SELECT 1 FROM shelf_slots WHERE id=$3 AND shelf_id=$1)
+ FROM shelves WHERE id=$1 AND owner_id=$2`, shelfID, ownerID, slotID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return ErrSlotNotFound
+	}
+	return nil
+}
+
+// fetchPlacements is only called after GetShelf verifies the owner.
+func (r *postgresRepository) fetchPlacements(ctx context.Context, shelfID uuid.UUID) ([]ItemPlacement, error) {
 	var placements []ItemPlacement
 	if err := r.db.SelectContext(ctx, &placements, `SELECT * FROM item_shelf_locations WHERE shelf_id=$1`, shelfID); err != nil {
 		return nil, err

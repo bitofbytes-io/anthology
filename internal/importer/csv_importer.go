@@ -24,8 +24,8 @@ type Summary struct {
 	SkippedDuplicates []SkippedRecord `json:"skippedDuplicates"`
 	Failed            []FailedRecord  `json:"failed"`
 	TruncatedRecords  bool            `json:"truncatedRecords,omitempty"`
-	// Interrupted reports that the request context ended before every row was
-	// processed; the unprocessed rows are listed in Failed.
+	// Interrupted indicates a timeout or unconfirmed write. Failed includes the
+	// affected row and any rows left unprocessed.
 	Interrupted bool `json:"interrupted,omitempty"`
 }
 

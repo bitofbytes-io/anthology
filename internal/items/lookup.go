@@ -1,6 +1,7 @@
 package items
 
 import (
+	"slices"
 	"strings"
 
 	"anthology/internal/catalog"
@@ -26,10 +27,20 @@ func NormalizeIdentifier(value string) string {
 	return builder.String()
 }
 
-// IsISBN reports whether value has the shape of an ISBN-10 or ISBN-13 once
-// separators are removed.
-func IsISBN(value string) bool {
-	return catalog.NormalizeISBN(value) != ""
+// MatchesScannedISBN requires at least one identifier and rejects conflicting editions.
+func MatchesScannedISBN(scan, isbn13, isbn10 string) bool {
+	if strings.TrimSpace(isbn13) == "" && strings.TrimSpace(isbn10) == "" {
+		return false
+	}
+	keys := isbnLookupKeys(scan)
+	matches := func(value string, length int) bool {
+		if strings.TrimSpace(value) == "" {
+			return true
+		}
+		key := catalog.NormalizeISBN(value)
+		return len(key) == length && slices.Contains(keys, key)
+	}
+	return len(keys) > 0 && matches(isbn13, 13) && matches(isbn10, 10)
 }
 
 // isbnLookupKeys returns the match keys a scanned ISBN may be stored under: its

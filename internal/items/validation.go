@@ -1,27 +1,18 @@
 package items
 
 import (
-	"encoding/base64"
-	"fmt"
 	"math"
-	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
+
+	"anthology/internal/imageurl"
 )
 
 const (
-	maxCoverImageBytes     = 500 * 1024
-	maxCoverImageURLLength = 4096
+	maxCoverImageBytes  = 500 * 1024
+	maxSeriesNameLength = 200
 )
-
-// allowedImageMIMETypes lists permitted MIME types for data URI images.
-var allowedImageMIMETypes = map[string]bool{
-	"image/jpeg":    true,
-	"image/png":     true,
-	"image/gif":     true,
-	"image/webp":    true,
-	"image/svg+xml": true,
-}
 
 func validationErr(msg string) error {
 	return &ValidationError{Message: msg}
@@ -50,7 +41,7 @@ func validateItemType(itemType ItemType) error {
 // ones its item type does not use. Create runs it on the new item, and Update
 // on the stored item with the patch applied, so both enforce the same rules.
 // checkCover controls whether the cover image is sanitized and validated.
-func normalizeItem(item *Item, checkCover bool) error {
+func normalizeItem(item *Item, checkCover, checkSeries bool) error {
 	item.Title = strings.TrimSpace(item.Title)
 	if err := validateItemInput(item.Title, item.ItemType); err != nil {
 		return err
@@ -102,6 +93,11 @@ func normalizeItem(item *Item, checkCover bool) error {
 		return err
 	}
 
+	if checkSeries {
+		if err := validateSeriesName(item.SeriesName); err != nil {
+			return err
+		}
+	}
 	item.ReadingStatus, item.ReadAt, item.CurrentPage, err = normalizeBookFields(
 		item.ItemType,
 		item.ReadingStatus,
@@ -114,7 +110,10 @@ func normalizeItem(item *Item, checkCover bool) error {
 
 func compareItemsByCreatedDesc(a, b Item) int {
 	if a.CreatedAt.Equal(b.CreatedAt) {
-		return strings.Compare(a.Title, b.Title)
+		if c := strings.Compare(a.Title, b.Title); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID.String(), b.ID.String())
 	}
 	if a.CreatedAt.After(b.CreatedAt) {
 		return -1
@@ -156,55 +155,18 @@ func normalizeCurrentPage(value *int) (*int, error) {
 }
 
 func sanitizeCoverImage(raw string) (string, error) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "", nil
-	}
-
-	if strings.HasPrefix(trimmed, "data:") {
-		parts := strings.SplitN(trimmed, ",", 2)
-		if len(parts) != 2 {
-			return "", validationErr("coverImage data URI is invalid")
-		}
-
-		// Extract and validate MIME type from the data URI header (e.g., "data:image/png;base64")
-		header := parts[0]
-		mimeType := strings.TrimPrefix(header, "data:")
-		mimeType = strings.TrimSuffix(mimeType, ";base64")
-		mimeType = strings.ToLower(mimeType)
-		if !allowedImageMIMETypes[mimeType] {
-			return "", validationErr("coverImage must be a valid image type (JPEG, PNG, GIF, WebP, or SVG)")
-		}
-
-		if _, err := base64.StdEncoding.DecodeString(parts[1]); err != nil {
-			return "", validationErr("coverImage must contain valid base64 image data")
-		}
-
-		estimatedBytes := len(parts[1]) * 3 / 4
-		if estimatedBytes > maxCoverImageBytes {
-			return "", validationErr(fmt.Sprintf("coverImage must be smaller than %dKB", maxCoverImageBytes/1024))
-		}
-
-		return trimmed, nil
-	}
-
-	if len(trimmed) > maxCoverImageURLLength {
-		return "", validationErr(fmt.Sprintf("coverImage must be shorter than %d characters", maxCoverImageURLLength))
-	}
-
-	// Validate external URL: must be valid URL with https scheme
-	parsed, err := url.Parse(trimmed)
+	value, err := imageurl.Validate(raw, "coverImage", maxCoverImageBytes)
 	if err != nil {
-		return "", validationErr("coverImage must be a valid URL")
+		return "", validationErr(err.Error())
 	}
-	if parsed.Scheme != "https" {
-		return "", validationErr("coverImage URL must use HTTPS")
-	}
-	if parsed.Host == "" {
-		return "", validationErr("coverImage URL must have a valid host")
-	}
+	return value, nil
+}
 
-	return trimmed, nil
+func validateSeriesName(value string) error {
+	if utf8.RuneCountInString(value) > maxSeriesNameLength {
+		return validationErr("series name must be 200 characters or less")
+	}
+	return nil
 }
 
 func normalizeBookFields(itemType ItemType, status BookStatus, readAt *time.Time, pageCount *int, currentPage *int) (BookStatus, *time.Time, *int, error) {

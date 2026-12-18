@@ -136,17 +136,17 @@ func (m *inMemoryRepository) SaveLayout(ctx context.Context, shelfID uuid.UUID, 
 	return nil
 }
 
-func (m *inMemoryRepository) AssignItemToSlot(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID, slotID uuid.UUID, itemID uuid.UUID) (ItemPlacement, error) {
+func (m *inMemoryRepository) AssignItemToSlot(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID, slotID uuid.UUID, itemID uuid.UUID, mode PlacementMode) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	shelf, ok := m.shelves[shelfID]
 	if !ok {
-		return ItemPlacement{}, ErrNotFound
+		return false, ErrNotFound
 	}
 	// Check owner matches (return 404 to prevent enumeration attacks)
 	if shelf.OwnerID != ownerID {
-		return ItemPlacement{}, ErrNotFound
+		return false, ErrNotFound
 	}
 
 	var slotExists bool
@@ -157,13 +157,21 @@ func (m *inMemoryRepository) AssignItemToSlot(ctx context.Context, shelfID uuid.
 		}
 	}
 	if !slotExists {
-		return ItemPlacement{}, ErrSlotNotFound
+		return false, ErrSlotNotFound
 	}
 
-	// Delete any existing placements for this item across ALL shelves (not just this shelf)
-	// to ensure an item can only be on one shelf at a time
-	for sid := range m.placements {
-		delete(m.placements[sid], itemID)
+	var current *ItemPlacement
+	for _, placements := range m.placements {
+		if placed, ok := placements[itemID]; ok {
+			current = &placed
+			break
+		}
+	}
+	if assign, err := mode.shouldAssign(current, slotID); !assign {
+		return false, err
+	}
+	if current != nil {
+		delete(m.placements[current.ShelfID], itemID)
 	}
 
 	placement := ItemPlacement{
@@ -179,10 +187,10 @@ func (m *inMemoryRepository) AssignItemToSlot(ctx context.Context, shelfID uuid.
 	}
 	m.placements[shelfID][itemID] = placement
 
-	return placement, nil
+	return true, nil
 }
 
-func (m *inMemoryRepository) RemoveItemFromSlot(ctx context.Context, shelfID uuid.UUID, ownerID uuid.UUID, slotID uuid.UUID, itemID uuid.UUID) error {
+func (m *inMemoryRepository) RemoveItemFromSlot(ctx context.Context, shelfID, ownerID, slotID, itemID uuid.UUID, expected *uuid.UUID) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -196,10 +204,10 @@ func (m *inMemoryRepository) RemoveItemFromSlot(ctx context.Context, shelfID uui
 	}
 
 	placement, ok := m.placements[shelfID][itemID]
-	if !ok {
-		return ErrSlotNotFound
-	}
-	if placement.ShelfSlotID == nil || *placement.ShelfSlotID != slotID {
+	if !ok || placement.ShelfSlotID == nil || *placement.ShelfSlotID != slotID || (expected != nil && placement.ID != *expected) {
+		if expected != nil {
+			return ErrPlacementChanged
+		}
 		return ErrSlotNotFound
 	}
 
@@ -236,4 +244,18 @@ func (m *inMemoryRepository) buildLayout(ctx context.Context, shelfID uuid.UUID,
 		Slots:      slots,
 		Placements: placements,
 	}, nil
+}
+
+func (m *inMemoryRepository) CheckSlot(_ context.Context, shelfID, ownerID, slotID uuid.UUID) error {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if shelf, ok := m.shelves[shelfID]; !ok || shelf.OwnerID != ownerID {
+		return ErrNotFound
+	}
+	for _, slot := range m.slots[shelfID] {
+		if slot.ID == slotID {
+			return nil
+		}
+	}
+	return ErrSlotNotFound
 }

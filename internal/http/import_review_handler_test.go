@@ -10,6 +10,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -37,33 +38,6 @@ func ownedItems(t *testing.T, service *items.Service) []items.Item {
 		t.Fatalf("list: %v", err)
 	}
 	return list
-}
-
-func TestItemHandlerPreviewCSVImportWritesNothing(t *testing.T) {
-	handler, service := newReviewHandler(t, nil)
-	req := reqWithUser(newMultipartCSVRequest(t, strings.Join([]string{
-		"title,creator,itemType,releaseYear,pageCount,isbn13,isbn10,description,coverImage,notes",
-		"Title A,Creator,book,2020,300,9780000000001,,Desc,,Notes",
-		"title a,,movie,,,,,,,",
-		"Bad,,book,year,,,,,,",
-	}, "\n")))
-	rec := httptest.NewRecorder()
-
-	handler.PreviewCSVImport(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected status 200, got %d: %s", rec.Code, rec.Body.String())
-	}
-	var preview importer.Preview
-	if err := json.Unmarshal(rec.Body.Bytes(), &preview); err != nil {
-		t.Fatalf("decode preview: %v", err)
-	}
-	if preview.TotalRows != 3 || preview.Ready != 1 || preview.Duplicates != 1 || preview.NeedsMatch != 1 {
-		t.Fatalf("unexpected preview: %+v", preview)
-	}
-	if got := len(ownedItems(t, service)); got != 0 {
-		t.Fatalf("preview must not save items, found %d", got)
-	}
 }
 
 func TestItemHandlerPreviewCSVImportReportsNonFinitePricesPerRow(t *testing.T) {
@@ -200,10 +174,9 @@ func TestItemHandlerCommitCSVImportSavesReviewedItems(t *testing.T) {
 	if len(saved) != 2 {
 		t.Fatalf("expected items saved for the signed-in user, got %d", len(saved))
 	}
-	for _, item := range saved {
-		if item.Title == "Reviewed" && (item.GoogleVolumeId != "vol-1" || item.CreatedAt.Year() != 2024) {
-			t.Fatalf("reviewed fields not kept: %+v", item)
-		}
+	idx := slices.IndexFunc(saved, func(item items.Item) bool { return item.Title == "Reviewed" })
+	if idx < 0 || saved[idx].GoogleVolumeId != "vol-1" || saved[idx].CreatedAt.Year() != 2024 {
+		t.Fatalf("reviewed fields not kept: %+v", saved)
 	}
 }
 
@@ -314,6 +287,9 @@ func TestImportReviewRoundTripThroughRouter(t *testing.T) {
 	}
 
 	first := preview()
+	if got := len(ownedItems(t, service)); got != 0 {
+		t.Fatalf("preview saved %d items", got)
+	}
 	if first.Ready != 1 || first.Duplicates != 1 || first.NeedsMatch != 1 || len(first.Rows[1].Candidates) != 1 {
 		t.Fatalf("unexpected first preview: %+v", first)
 	}

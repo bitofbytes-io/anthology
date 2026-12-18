@@ -3,33 +3,18 @@ package items
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jmoiron/sqlx"
 
 	"anthology/internal/platform/testdb"
 )
 
-// createTestUser inserts a user row (items reference users) and removes it,
-// along with its items, when the test finishes.
-func createTestUser(t *testing.T, db *sqlx.DB) uuid.UUID {
-	t.Helper()
-	owner := uuid.New()
-	if _, err := db.Exec(`INSERT INTO users(id,email,oauth_provider,oauth_provider_id) VALUES($1,$2,'test',$2)`, owner, owner.String()); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_, _ = db.Exec(`DELETE FROM items WHERE owner_id=$1`, owner)
-		_, _ = db.Exec(`DELETE FROM users WHERE id=$1`, owner)
-	})
-	return owner
-}
-
 func TestPostgresRepositoryTargetedLookups(t *testing.T) {
 	db := testdb.Open(t)
-	assertTargetedLookups(t, NewPostgresRepository(db), createTestUser(t, db), createTestUser(t, db))
+	assertTargetedLookups(t, NewPostgresRepository(db), testdb.CreateOwner(t, db), testdb.CreateOwner(t, db))
 }
 
 // The regression only shows on a database with a linguistic collation (for
@@ -37,14 +22,14 @@ func TestPostgresRepositoryTargetedLookups(t *testing.T) {
 // under a C-like collation the test passes either way.
 func TestPostgresRepositoryLetterFiltering(t *testing.T) {
 	db := testdb.Open(t)
-	assertLetterFiltering(t, NewPostgresRepository(db), createTestUser(t, db))
+	assertLetterFiltering(t, NewPostgresRepository(db), testdb.CreateOwner(t, db))
 }
 
 func TestPostgresRepositoryOwnerIsolation(t *testing.T) {
 	db := testdb.Open(t)
 	repo := NewPostgresRepository(db)
 	ctx := context.Background()
-	alice, bob := createTestUser(t, db), createTestUser(t, db)
+	alice, bob := testdb.CreateOwner(t, db), testdb.CreateOwner(t, db)
 	now := time.Now().UTC().Truncate(time.Second)
 
 	create := func(owner uuid.UUID, title, isbn, series string) Item {
@@ -111,7 +96,7 @@ func TestPostgresRepositoryOwnerIsolation(t *testing.T) {
 		t.Fatalf("Delete across owners = %v; want ErrNotFound", err)
 	}
 
-	series, err := repo.ListSeries(ctx, alice)
+	series, err := repo.ListSeries(ctx, alice, true)
 	if err != nil || len(series) != 1 || series[0].SeriesName != "Alice Saga" || len(series[0].Items) != 1 {
 		t.Fatalf("ListSeries for alice = %+v, %v; want only her series", series, err)
 	}
@@ -120,15 +105,9 @@ func TestPostgresRepositoryOwnerIsolation(t *testing.T) {
 		t.Fatalf("GetSeriesByName across owners = %v; want ErrNotFound", err)
 	}
 
-	names, err := repo.ListSeriesNamesByNameCI(ctx, "bob saga", alice)
-	if err != nil || len(names) != 0 {
-		t.Fatalf("ListSeriesNamesByNameCI across owners = %v, %v; want none", names, err)
+	if _, err := repo.RenameSeries(ctx, "Bob Saga", "Stolen Saga", alice); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("rename across owners: %v", err)
 	}
-
-	if renamed, err := repo.UpdateSeriesName(ctx, "Bob Saga", "Stolen Saga", alice); err != nil || renamed != 0 {
-		t.Fatalf("UpdateSeriesName across owners = %d, %v; want 0 rows", renamed, err)
-	}
-
 	if cleared, err := repo.ClearSeriesName(ctx, "Bob Saga", alice); err != nil || cleared != 0 {
 		t.Fatalf("ClearSeriesName across owners = %d, %v; want 0 rows", cleared, err)
 	}
@@ -152,7 +131,7 @@ func TestPostgresRepositoryUpdateKeepsConcurrentEdits(t *testing.T) {
 	db := testdb.Open(t)
 	repo := NewPostgresRepository(db)
 	ctx := context.Background()
-	owner := createTestUser(t, db)
+	owner := testdb.CreateOwner(t, db)
 	now := time.Now().UTC()
 	item, err := repo.Create(ctx, Item{ID: uuid.New(), OwnerID: owner, Title: "Original", ItemType: ItemTypeBook, ReadingStatus: BookStatusNone, CreatedAt: now, UpdatedAt: now})
 	if err != nil {
@@ -235,5 +214,55 @@ WHERE pid = $2 AND $1 = ANY(pg_blocking_pids(pid))
 	}
 	if stored.Title != "Retitled" || stored.Notes != "Annotated" {
 		t.Fatalf("stored title %q, notes %q; want both edits kept", stored.Title, stored.Notes)
+	}
+}
+
+func TestConcurrentSeriesRenameAndSummary(t *testing.T) {
+	first, second := testdb.Open(t), testdb.Open(t)
+	owner := testdb.CreateOwner(t, first)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	a, b := NewService(NewPostgresRepository(first)), NewService(NewPostgresRepository(second))
+	for _, name := range []string{"First", "Second"} {
+		for _, n := range []int{1, 1, 3} {
+			_, err := a.Create(ctx, CreateItemInput{OwnerID: owner, Title: name, ItemType: ItemTypeBook, SeriesName: name, VolumeNumber: &n, TotalVolumes: new(4), CoverImage: "data:image/png;base64,YQ=="})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for name, svc := range map[string]*Service{"First": a, "Second": b} {
+		go func() { <-start; _, err := svc.UpdateSeriesName(ctx, name, "Target", owner); results <- err }()
+	}
+	close(start)
+	one, two := <-results, <-results
+	if one != nil {
+		one, two = two, one
+	}
+	if one != nil || !errors.Is(two, ErrValidation) {
+		t.Fatalf("expected one winner and one collision: %v %v", one, two)
+	}
+	if _, err := a.UpdateSeriesName(ctx, "Missing", "Target", owner); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("stale rename: %v", err)
+	}
+	if _, err := a.UpdateSeriesName(ctx, "Target", "TARGET", owner); err != nil {
+		t.Fatal(err)
+	}
+	for _, include := range []bool{false, true} {
+		result, err := a.ListSeries(ctx, SeriesListOptions{IncludeItems: include}, owner)
+		if err != nil || len(result.Series) != 2 {
+			t.Fatalf("series: %+v, %v", result, err)
+		}
+		for _, summary := range result.Series {
+			if summary.OwnedCount != 3 || !slices.Equal(summary.MissingVolumes, []int{2, 4}) || include != (len(summary.Items) == 3) {
+				t.Fatalf("include %t: %+v", include, summary)
+			}
+		}
+	}
+	exported, err := a.List(ctx, ListOptions{OwnerID: owner, ForExport: true})
+	if err != nil || len(exported) != 6 || exported[0].CoverImage != "" {
+		t.Fatalf("export projection: %v %v", exported, err)
 	}
 }

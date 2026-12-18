@@ -7,6 +7,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	_ "github.com/lib/pq" // register the postgres driver
 
@@ -49,4 +50,26 @@ func Open(t testing.TB) *sqlx.DB {
 		t.Fatal(err)
 	}
 	return db
+}
+
+// CreateOwner inserts an isolated test owner and removes its catalog and
+// shelves before deleting the user. Placements cascade from items and shelves.
+func CreateOwner(t testing.TB, db *sqlx.DB) uuid.UUID {
+	t.Helper()
+	owner := uuid.New()
+	if _, err := db.Exec(`INSERT INTO users(id,email,oauth_provider,oauth_provider_id) VALUES($1,$2,'test',$2)`, owner, owner.String()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for _, query := range []string{
+			`DELETE FROM items WHERE owner_id=$1`,
+			`DELETE FROM shelves WHERE owner_id=$1`,
+			`DELETE FROM users WHERE id=$1`,
+		} {
+			if _, err := db.Exec(query, owner); err != nil {
+				t.Errorf("cleanup owner %s (%s): %v", owner, query, err)
+			}
+		}
+	})
+	return owner
 }

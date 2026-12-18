@@ -65,15 +65,6 @@ var updateContractSeeds = map[string]items.CreateItemInput{
 	},
 }
 
-// itemEditableKeys lists the JSON keys PUT /api/items/{id} accepts.
-var itemEditableKeys = []string{
-	"title", "creator", "itemType", "releaseYear", "pageCount", "currentPage",
-	"isbn13", "isbn10", "description", "coverImage", "format", "genre",
-	"rating", "retailPriceUsd", "googleVolumeId", "platform", "ageGroup",
-	"playerCount", "readingStatus", "readAt", "notes", "seriesName",
-	"volumeNumber", "totalVolumes",
-}
-
 type updateContractCase struct {
 	name   string
 	seed   string
@@ -236,14 +227,40 @@ func TestItemUpdateContract(t *testing.T) {
 		{name: "empty body", seed: "readingBook", body: ``, status: 400, errMsg: "invalid request body"},
 	}
 
-	// An omitted key keeps the stored value: resend every other key unchanged,
-	// as the edit form does, and expect the item to stay the same.
-	for _, seedName := range []string{"readingBook", "readBook", "game"} {
-		for _, key := range itemEditableKeys {
+	// Omit each key on a seed where it has a meaningful value. An absent
+	// omitempty field would otherwise generate the same request repeatedly.
+	for _, tc := range []struct {
+		seed string
+		keys []string
+	}{
+		{"readingBook", []string{
+			"title", "creator", "itemType", "releaseYear", "pageCount", "currentPage",
+			"isbn13", "isbn10", "description", "coverImage", "format", "genre",
+			"rating", "retailPriceUsd", "googleVolumeId", "readingStatus", "notes",
+			"seriesName", "volumeNumber", "totalVolumes",
+		}},
+		{"readBook", []string{"readAt"}},
+		{"game", []string{"platform", "ageGroup", "playerCount"}},
+	} {
+		_, _, seeded := newUpdateContractFixture(t, tc.seed)
+		fields := itemJSONMap(t, seeded)
+		for _, k := range []string{"id", "createdAt", "updatedAt", "shelfPlacement"} {
+			delete(fields, k)
+		}
+		for _, key := range tc.keys {
+			if value, ok := fields[key]; !ok || value == nil || value == "" {
+				t.Fatalf("seed %s needs a value for %s", tc.seed, key)
+			}
+			body := maps.Clone(fields)
+			delete(body, key)
+			data, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
 			cases = append(cases, updateContractCase{
-				name: fmt.Sprintf("%s omitted on %s", key, seedName),
-				seed: seedName,
-				body: omittingKeyBody(t, seedName, key),
+				name: fmt.Sprintf("%s omitted on %s", key, tc.seed),
+				seed: tc.seed,
+				body: string(data),
 			})
 		}
 	}
@@ -370,25 +387,6 @@ func putItem(handler *ItemHandler, id, body string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
 	handler.Update(rec, req)
 	return rec
-}
-
-// omittingKeyBody returns the seed's editable fields as a JSON object without
-// key, the way the edit form sends every field it shows.
-func omittingKeyBody(t *testing.T, seedName, key string) string {
-	t.Helper()
-	_, _, seeded := newUpdateContractFixture(t, seedName)
-	fields := itemJSONMap(t, seeded)
-	body := map[string]any{}
-	for _, editable := range itemEditableKeys {
-		if value, ok := fields[editable]; ok && editable != key {
-			body[editable] = value
-		}
-	}
-	data, err := json.Marshal(body)
-	if err != nil {
-		t.Fatalf("marshal body: %v", err)
-	}
-	return string(data)
 }
 
 func itemJSONMap(t *testing.T, item items.Item) map[string]any {

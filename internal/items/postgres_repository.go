@@ -23,7 +23,12 @@ func NewPostgresRepository(db *sqlx.DB) *PostgresRepository {
 	return &PostgresRepository{db: db}
 }
 
-const baseSelect = `
+const (
+	baseSelect   = selectItem + "i.cover_image," + selectDetails
+	exportSelect = selectItem + "CASE WHEN i.cover_image LIKE 'data:%' THEN '' ELSE i.cover_image END AS cover_image," + selectDetails
+)
+
+const selectItem = `
 SELECT
     i.id,
     i.owner_id,
@@ -36,7 +41,9 @@ SELECT
     i.isbn_13,
     i.isbn_10,
     i.description,
-    i.cover_image,
+    `
+
+const selectDetails = `
     i.format,
     i.genre,
     i.rating,
@@ -167,6 +174,9 @@ func itemFilterClauses(ownerID uuid.UUID, itemType *ItemType, status *BookStatus
 	return clauses, args
 }
 
+const newestFirst = ` ORDER BY i.created_at DESC, i.title COLLATE "C", i.id`
+const duplicateSelect = `SELECT i.id,i.title,i.creator,i.item_type,i.release_year,i.isbn_13,i.isbn_10 FROM items i`
+
 // List returns items ordered by creation timestamp descending, filtered by the provided options.
 func (r *PostgresRepository) List(ctx context.Context, opts ListOptions) ([]Item, error) {
 	clauses, args := itemFilterClauses(opts.OwnerID, opts.ItemType, opts.ReadingStatus)
@@ -183,8 +193,8 @@ func (r *PostgresRepository) List(ctx context.Context, opts ListOptions) ([]Item
 	if opts.Query != nil {
 		search := strings.TrimSpace(*opts.Query)
 		if search != "" {
-			clauses = append(clauses, fmt.Sprintf("i.title ILIKE $%d", len(args)+1))
-			args = append(args, "%"+search+"%")
+			clauses = append(clauses, fmt.Sprintf("strpos(lower(i.title), lower($%d)) > 0", len(args)+1))
+			args = append(args, search)
 		}
 	}
 
@@ -197,9 +207,17 @@ func (r *PostgresRepository) List(ctx context.Context, opts ListOptions) ([]Item
 		}
 	}
 
-	query := baseSelect + " WHERE " + strings.Join(clauses, " AND ") + " ORDER BY i.created_at DESC, i.title ASC"
+	projection := baseSelect
+	// Export still needs the placement join for shelf filters.
+	if opts.ForExport {
+		projection = exportSelect
+	}
+	if opts.DuplicateFieldsOnly && opts.ShelfStatus == nil {
+		projection = duplicateSelect
+	}
+	query := projection + " WHERE " + strings.Join(clauses, " AND ") + newestFirst
 
-	if opts.Limit != nil && *opts.Limit > 0 {
+	if opts.Limit != nil && *opts.Limit >= 0 {
 		query = fmt.Sprintf("%s LIMIT %d", query, *opts.Limit)
 	}
 
@@ -218,7 +236,7 @@ func (r *PostgresRepository) ListByIDs(ctx context.Context, ids []uuid.UUID, own
 	}
 
 	var rows itemRows
-	query := baseSelect + " WHERE i.id = ANY($1) AND i.owner_id = $2 ORDER BY i.created_at DESC, i.title ASC"
+	query := baseSelect + " WHERE i.id = ANY($1) AND i.owner_id = $2 " + newestFirst
 	if err := r.db.SelectContext(ctx, &rows, query, pq.Array(ids), ownerID); err != nil {
 		return nil, fmt.Errorf("list items by id: %w", err)
 	}
@@ -233,6 +251,10 @@ func (r *PostgresRepository) ListByIDs(ctx context.Context, ids []uuid.UUID, own
 // The per-row regexp_replace is not index-backed, but the owner_id predicate
 // uses idx_items_owner_id, so the scan is bounded by one personal library.
 func (r *PostgresRepository) FindByISBN(ctx context.Context, isbn string, ownerID uuid.UUID) (Item, error) {
+	return findByISBN(ctx, r.db, isbn, ownerID)
+}
+
+func findByISBN(ctx context.Context, db sqlx.QueryerContext, isbn string, ownerID uuid.UUID) (Item, error) {
 	keys := isbnLookupKeys(isbn)
 	if len(keys) == 0 {
 		return Item{}, ErrNotFound
@@ -241,11 +263,10 @@ func (r *PostgresRepository) FindByISBN(ctx context.Context, isbn string, ownerI
 	query := baseSelect + ` WHERE i.owner_id = $1
   AND i.item_type = 'book'
   AND (upper(regexp_replace(i.isbn_13, '[^0-9Xx]', '', 'g')) = ANY($2) OR upper(regexp_replace(i.isbn_10, '[^0-9Xx]', '', 'g')) = ANY($2))
-ORDER BY i.created_at DESC, i.title ASC
-LIMIT 1`
+` + newestFirst + " LIMIT 1"
 
 	var row itemRow
-	if err := r.db.GetContext(ctx, &row, query, ownerID, pq.Array(keys)); err != nil {
+	if err := sqlx.GetContext(ctx, db, &row, query, ownerID, pq.Array(keys)); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Item{}, ErrNotFound
 		}
@@ -306,11 +327,14 @@ WHERE id = :id AND owner_id = :owner_id`
 	if _, err := tx.NamedExecContext(ctx, query, item); err != nil {
 		return Item{}, fmt.Errorf("update item: %w", err)
 	}
+	if err := tx.GetContext(ctx, &row, baseSelect+" WHERE i.id = $1 AND i.owner_id = $2", id, ownerID); err != nil {
+		return Item{}, fmt.Errorf("read updated item: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return Item{}, fmt.Errorf("commit item update: %w", err)
 	}
 
-	return r.Get(ctx, id, ownerID)
+	return row.toItem(), nil
 }
 
 // Delete removes an item.
@@ -407,7 +431,7 @@ func (r *PostgresRepository) FindDuplicates(ctx context.Context, input Duplicate
 	ownerClause := fmt.Sprintf("i.owner_id = $%d", len(args)+1)
 	args = append(args, ownerID)
 
-	query := baseSelect + " WHERE " + ownerClause + " AND (" + strings.Join(clauses, " OR ") + ") ORDER BY i.updated_at DESC LIMIT 5"
+	query := baseSelect + " WHERE " + ownerClause + " AND (" + strings.Join(clauses, " OR ") + ") ORDER BY i.updated_at DESC, i.id LIMIT 5"
 
 	var rows itemRows
 	if err := r.db.SelectContext(ctx, &rows, query, args...); err != nil {
@@ -423,8 +447,12 @@ func (r *PostgresRepository) FindDuplicates(ctx context.Context, input Duplicate
 }
 
 // ListSeries returns all unique series with their items grouped.
-func (r *PostgresRepository) ListSeries(ctx context.Context, ownerID uuid.UUID) ([]SeriesSummary, error) {
-	query := baseSelect + ` WHERE i.owner_id = $1 AND i.series_name != '' AND i.item_type = 'book' ORDER BY i.series_name, i.volume_number NULLS LAST, i.title`
+func (r *PostgresRepository) ListSeries(ctx context.Context, ownerID uuid.UUID, includeItems bool) ([]SeriesSummary, error) {
+	projection := baseSelect
+	if !includeItems {
+		projection = "SELECT i.item_type, i.series_name, i.volume_number, i.total_volumes FROM items i"
+	}
+	query := projection + ` WHERE i.owner_id = $1 AND i.series_name != '' AND i.item_type = 'book' ORDER BY i.series_name, i.volume_number NULLS LAST, i.title`
 
 	var rows itemRows
 	if err := r.db.SelectContext(ctx, &rows, query, ownerID); err != nil {
@@ -436,10 +464,14 @@ func (r *PostgresRepository) ListSeries(ctx context.Context, ownerID uuid.UUID) 
 
 // GetSeriesByName returns detailed info about a single series.
 func (r *PostgresRepository) GetSeriesByName(ctx context.Context, name string, ownerID uuid.UUID) (SeriesSummary, error) {
+	return getSeries(ctx, r.db, name, ownerID)
+}
+
+func getSeries(ctx context.Context, db sqlx.QueryerContext, name string, ownerID uuid.UUID) (SeriesSummary, error) {
 	query := baseSelect + ` WHERE i.owner_id = $1 AND i.series_name = $2 AND i.item_type = 'book' ORDER BY i.volume_number NULLS LAST, i.title`
 
 	var rows itemRows
-	if err := r.db.SelectContext(ctx, &rows, query, ownerID, name); err != nil {
+	if err := sqlx.SelectContext(ctx, db, &rows, query, ownerID, name); err != nil {
 		return SeriesSummary{}, fmt.Errorf("get series: %w", err)
 	}
 
@@ -450,35 +482,48 @@ func (r *PostgresRepository) GetSeriesByName(ctx context.Context, name string, o
 	return summarizeSeries(name, rows.toItems()), nil
 }
 
-// ListSeriesNamesByNameCI returns distinct series names matching case-insensitively.
-func (r *PostgresRepository) ListSeriesNamesByNameCI(ctx context.Context, name string, ownerID uuid.UUID) ([]string, error) {
-	if name == "" {
-		return nil, nil
-	}
-
-	query := `SELECT DISTINCT series_name
-		FROM items
-		WHERE owner_id = $1
-		  AND item_type = 'book'
-		  AND series_name != ''
-		  AND LOWER(series_name) = LOWER($2)
-		ORDER BY series_name`
-
-	names := []string{}
-	if err := r.db.SelectContext(ctx, &names, query, ownerID, name); err != nil {
-		return nil, fmt.Errorf("list series names: %w", err)
-	}
-	return names, nil
-}
-
-// UpdateSeriesName updates series_name on all items matching oldName for the given owner.
-func (r *PostgresRepository) UpdateSeriesName(ctx context.Context, oldName, newName string, ownerID uuid.UUID) (int64, error) {
-	query := `UPDATE items SET series_name = $1, updated_at = NOW() WHERE series_name = $2 AND owner_id = $3 AND item_type = 'book'`
-	res, err := r.db.ExecContext(ctx, query, newName, oldName, ownerID)
+// RenameSeries serializes renames on the owner's row. A separate statement
+// after the lock is acquired sees the preceding transaction's committed name.
+func (r *PostgresRepository) RenameSeries(ctx context.Context, oldName, newName string, ownerID uuid.UUID) (SeriesSummary, error) {
+	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
-		return 0, fmt.Errorf("update series name: %w", err)
+		return SeriesSummary{}, err
 	}
-	return res.RowsAffected()
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `SELECT id FROM users WHERE id=$1 FOR NO KEY UPDATE`, ownerID); err != nil {
+		return SeriesSummary{}, err
+	}
+	var exists, collision bool
+	if err := tx.QueryRowContext(ctx, `SELECT
+ EXISTS(SELECT 1 FROM items WHERE owner_id=$1 AND item_type='book' AND series_name=$2),
+ EXISTS(SELECT 1 FROM items WHERE owner_id=$1 AND item_type='book' AND series_name<>$2 AND lower(series_name)=lower($3))`, ownerID, oldName, newName).Scan(&exists, &collision); err != nil {
+		return SeriesSummary{}, err
+	}
+	if !exists {
+		return SeriesSummary{}, ErrNotFound
+	}
+	if collision {
+		return SeriesSummary{}, validationErr("a series with this name already exists")
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE items SET series_name=$3,updated_at=NOW() WHERE owner_id=$1 AND item_type='book' AND series_name=$2`, ownerID, oldName, newName)
+	if err != nil {
+		return SeriesSummary{}, err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return SeriesSummary{}, err
+	}
+	if n == 0 {
+		return SeriesSummary{}, ErrNotFound
+	}
+	summary, err := getSeries(ctx, tx, newName, ownerID)
+	if err != nil {
+		return SeriesSummary{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return SeriesSummary{}, err
+	}
+	return summary, nil
 }
 
 // ClearSeriesName clears series_name, volume_number, and total_volumes on all items matching seriesName for the given owner.

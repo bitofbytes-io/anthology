@@ -82,20 +82,12 @@ func (p ItemPatch) sets(key string) bool {
 
 // applyTo decodes the patch onto item.
 func (p ItemPatch) applyTo(item *Item) error {
-	// Decoding writes through non-nil pointers, which item may share with the
-	// repository's copy, so give each pointer field its own value first.
-	value := reflect.ValueOf(item).Elem()
-	for i := range value.NumField() {
-		field := value.Field(i)
-		if field.Kind() == reflect.Pointer && !field.IsNil() {
-			fresh := reflect.New(field.Type().Elem())
-			fresh.Elem().Set(field.Elem())
-			field.Set(fresh)
-		}
-	}
-	if err := decodeFields(p.fields, item); err != nil {
+	// Detach pointer fields so a failed edit cannot mutate the stored item.
+	updated := cloneItem(*item)
+	if err := decodeFields(p.fields, &updated); err != nil {
 		return fmt.Errorf("apply item patch: %w", err)
 	}
+	*item = updated
 	return nil
 }
 
