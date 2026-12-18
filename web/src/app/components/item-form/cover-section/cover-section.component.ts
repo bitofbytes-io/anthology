@@ -1,4 +1,3 @@
-import { validateImageFile } from '../../image-file';
 import {
     Component,
     ElementRef,
@@ -30,6 +29,22 @@ import { MatInputModule } from '@angular/material/input';
 })
 export class CoverSectionComponent {
     private static readonly MAX_COVER_BYTES = 500 * 1024;
+    private static readonly ALLOWED_IMAGE_TYPES = [
+        'image/jpeg',
+        'image/png',
+        'image/gif',
+        'image/webp',
+        'image/svg+xml',
+    ];
+    private static readonly ALLOWED_IMAGE_EXTENSIONS = [
+        '.jpg',
+        '.jpeg',
+        '.png',
+        '.gif',
+        '.webp',
+        '.svg',
+    ];
+
     @ViewChild('coverInput') coverInput?: ElementRef<HTMLInputElement>;
 
     @Input({ required: true }) form!: FormGroup;
@@ -60,10 +75,10 @@ export class CoverSectionComponent {
             return;
         }
 
-        const validationError = validateImageFile(
+        const validationError = this.validateImageFile(
             file,
             CoverSectionComponent.MAX_COVER_BYTES,
-            'Cover images must be under 500KB.',
+            '500KB',
         );
         if (validationError) {
             this.coverErrorSet.emit(validationError);
@@ -72,16 +87,32 @@ export class CoverSectionComponent {
         }
 
         const reader = new FileReader();
-        reader.onerror = () => {
-            this.coverErrorSet.emit('Could not read the cover image.');
-            this.resetCoverInput();
-        };
         reader.onload = () => {
             const result = reader.result as string;
             this.form.patchValue({ coverImage: result });
             this.coverErrorCleared.emit();
         };
         reader.readAsDataURL(file);
+    }
+
+    private validateImageFile(file: File, maxBytes: number, maxSizeLabel: string): string | null {
+        const fileName = file.name.toLowerCase();
+        const hasValidExtension = CoverSectionComponent.ALLOWED_IMAGE_EXTENSIONS.some((ext) =>
+            fileName.endsWith(ext),
+        );
+        if (!hasValidExtension) {
+            return 'Only image files (JPEG, PNG, GIF, WebP, SVG) are allowed.';
+        }
+
+        if (file.type && !CoverSectionComponent.ALLOWED_IMAGE_TYPES.includes(file.type)) {
+            return 'Only image files (JPEG, PNG, GIF, WebP, SVG) are allowed.';
+        }
+
+        if (file.size > maxBytes) {
+            return `Cover images must be under ${maxSizeLabel}.`;
+        }
+
+        return null;
     }
 
     private resetCoverInput(): void {

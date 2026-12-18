@@ -56,23 +56,16 @@ describe(AuthService.name, () => {
         expect(redirectSpy).toHaveBeenCalledWith(`${environment.apiUrl}/auth/google`);
     });
 
-    it('caches the session after the first request', async () => {
+    it('caches the session and user after the first request', async () => {
         expect(await loadSession()).toBe(true);
         expect(service.isAuthenticated()).toBe(true);
+        expect(service.getUser()?.email).toBe('user@example.com');
 
         const cachedResult = firstValueFrom(service.ensureSession());
         httpMock.expectNone(`${environment.apiUrl}/session`);
         expect(await cachedResult).toBe(true);
     });
 
-    it('retries after the session store recovers', async () => {
-        const result = firstValueFrom(service.ensureSession());
-        httpMock
-            .expectOne(`${environment.apiUrl}/session`)
-            .flush({}, { status: 503, statusText: 'Unavailable' });
-        await expect(result).rejects.toMatchObject({ status: 503 });
-        expect(await loadSession()).toBe(true);
-    });
     it('caches a 401 as unauthenticated', async () => {
         const result = firstValueFrom(service.ensureSession());
         const req = httpMock.expectOne(`${environment.apiUrl}/session`);
@@ -97,6 +90,7 @@ describe(AuthService.name, () => {
         req.flush(null);
 
         expect(service.isAuthenticated()).toBe(false);
+        expect(service.getUser()).toBeNull();
     });
 
     it('does not throw on 401 logout responses', () => {

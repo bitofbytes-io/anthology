@@ -40,6 +40,10 @@ describe('DuplicateDialogComponent', () => {
         fixture.detectChanges();
     });
 
+    it('should create', () => {
+        expect(component).toBeTruthy();
+    });
+
     it('should display duplicate items', () => {
         const compiled = fixture.nativeElement as HTMLElement;
         expect(compiled.querySelector('.duplicate-title')?.textContent).toContain('Test Book');

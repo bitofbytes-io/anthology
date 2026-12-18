@@ -1,4 +1,3 @@
-import { seriesLength } from '../../models/item-form';
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -35,13 +34,9 @@ export class EditSeriesDialogComponent {
     );
     readonly data = inject<EditSeriesDialogData>(MAT_DIALOG_DATA);
 
-    readonly seriesLength = seriesLength;
     readonly nameControl = new FormControl(this.data.seriesName, {
         nonNullable: true,
-        validators: [
-            Validators.required,
-            (control) => (seriesLength(control.value) > 200 ? { maxlength: true } : null),
-        ],
+        validators: [Validators.required, Validators.maxLength(200)],
     });
 
     handleSave(): void {

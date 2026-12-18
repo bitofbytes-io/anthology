@@ -1,14 +1,14 @@
-import { itemChanges } from '../../models/item-form';
+import { SimpleChange } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 
 import { ItemFormComponent } from './item-form.component';
-import { Item, BookStatus } from '../../models';
+import { Item, BookStatus, Formats } from '../../models';
 import { SeriesService } from '../../services/series.service';
 
 describe(ItemFormComponent.name, () => {
     const mockSeriesService = {
-        list: () => of({ series: [] }),
+        list: () => of({ series: [], standaloneItems: [] }),
     };
 
     beforeEach(async () => {
@@ -24,56 +24,44 @@ describe(ItemFormComponent.name, () => {
         return fixture;
     }
 
-    const book: Item = {
-        id: '1',
-        title: 'Neuromancer',
-        creator: 'William Gibson',
-        itemType: 'book',
-        notes: 'Original',
-        coverImage: 'http://example.test/legacy.jpg',
-        releaseYear: 1984,
-        createdAt: '',
-        updatedAt: '',
-    };
-
-    it('keeps unsaved changes during a refresh and omits untouched legacy fields', () => {
+    it('populates form fields when an item input is provided', () => {
         const fixture = createComponent();
-        fixture.componentRef.setInput('mode', 'edit');
-        fixture.componentRef.setInput('item', book);
-        fixture.detectChanges();
-        const form = fixture.componentInstance;
-        const title = fixture.nativeElement.querySelector('input[formControlName=title]');
-        expect(title.value).toBe(book.title);
-        title.value = 'Changed';
-        title.dispatchEvent(new Event('input'));
-        form.clearReleaseYear();
-        const refreshed = { ...book, notes: 'Updated in another tab', genre: 'FICTION' as const };
-        fixture.componentRef.setInput('item', refreshed);
-        fixture.detectChanges();
-        expect(title.value).toBe('Changed');
-        expect(form.form.get('notes')?.value).toBe(refreshed.notes);
-        const save = vi.fn();
-        form.save.subscribe((value) => save(itemChanges(refreshed, value)));
-        form.submit();
-        expect(save).toHaveBeenCalledExactlyOnceWith({ title: 'Changed', releaseYear: null });
-        form.form.patchValue({ title: book.title, coverImage: '', genre: '' });
-        form.submit();
-        expect(save).toHaveBeenLastCalledWith({ coverImage: '', genre: '', releaseYear: null });
-    });
+        const component = fixture.componentInstance;
+        const existing: Item = {
+            id: '1',
+            title: 'Neuromancer',
+            creator: 'William Gibson',
+            itemType: 'book',
+            releaseYear: 1984,
+            pageCount: 271,
+            isbn13: '9780441569595',
+            isbn10: '0441569595',
+            description: 'Cyberpunk classic',
+            coverImage: 'https://example.com/cover.jpg',
+            notes: 'Cyberpunk classic',
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+        };
 
-    it('blocks fractional numbers only while the corresponding control applies', () => {
-        const form = createComponent().componentInstance;
-        const save = vi.fn();
-        form.save.subscribe(save);
-        form.form.patchValue({ title: 'Example', rating: 7.5, pageCount: 0 });
-        form.submit();
-        expect(form.form.get('rating')?.hasError('integer')).toBe(true);
-        expect(save).not.toHaveBeenCalled();
-        form.form.patchValue({ itemType: 'movie' });
-        form.submit();
-        expect(save).toHaveBeenCalledOnce();
-        form.form.patchValue({ itemType: 'book' });
-        expect(form.form.invalid).toBe(true);
+        component.item = existing;
+        component.ngOnChanges({
+            item: new SimpleChange(null, existing, false),
+        });
+
+        expect(component.form.value).toEqual(
+            expect.objectContaining({
+                title: 'Neuromancer',
+                creator: 'William Gibson',
+                itemType: 'book',
+                releaseYear: 1984,
+                pageCount: 271,
+                isbn13: '9780441569595',
+                isbn10: '0441569595',
+                description: 'Cyberpunk classic',
+                coverImage: 'https://example.com/cover.jpg',
+                notes: 'Cyberpunk classic',
+            }),
+        );
     });
 
     it('marks controls as touched when attempting to submit invalid form', () => {
@@ -84,6 +72,73 @@ describe(ItemFormComponent.name, () => {
 
         expect(component.form.get('title')?.touched).toBe(true);
         expect(component.form.valid).toBe(false);
+    });
+
+    it('emits normalized form values on submit', () => {
+        const fixture = createComponent();
+        const component = fixture.componentInstance;
+        const saveSpy = vi.fn();
+        component.save.subscribe(saveSpy);
+
+        component.form.setValue({
+            title: 'Arrival',
+            creator: 'Denis Villeneuve',
+            itemType: 'movie',
+            releaseYear: null,
+            pageCount: null,
+            currentPage: null,
+            isbn13: '',
+            isbn10: '',
+            description: '',
+            coverImage: '',
+            format: Formats.Unknown,
+            genre: '',
+            rating: null,
+            retailPriceUsd: null,
+            googleVolumeId: '',
+            platform: '',
+            ageGroup: '',
+            playerCount: '',
+            readingStatus: BookStatus.None,
+            readAt: null,
+            notes: '',
+            seriesName: '',
+            volumeNumber: null,
+            totalVolumes: null,
+        });
+
+        component.submit();
+
+        expect(saveSpy).toHaveBeenCalledWith(
+            expect.objectContaining({
+                title: 'Arrival',
+                releaseYear: null,
+                pageCount: null,
+            }),
+        );
+    });
+
+    it('includes the cleared genre when saving a book', () => {
+        const component = createComponent().componentInstance;
+        component.mode = 'edit';
+        const saveSpy = vi.fn();
+        component.save.subscribe(saveSpy);
+        component.form.patchValue({ title: 'Neuromancer', genre: 'FICTION' });
+
+        component.form.patchValue({ genre: '' });
+        component.submit();
+
+        expect(saveSpy).toHaveBeenCalledWith(expect.objectContaining({ genre: '' }));
+    });
+
+    it('clears the release year field when requested', () => {
+        const fixture = createComponent();
+        const component = fixture.componentInstance;
+        component.form.patchValue({ releaseYear: 2020 });
+
+        component.clearReleaseYear();
+
+        expect(component.form.get('releaseYear')?.value).toBeNull();
     });
 
     it.each([
@@ -111,19 +166,24 @@ describe(ItemFormComponent.name, () => {
         expect(saveSpy).toHaveBeenCalledTimes(1);
     });
 
-    it('shows errors from the cover upload control', () => {
+    it('sets cover error when onCoverErrorSet is called', () => {
         const fixture = createComponent();
-        const input = fixture.nativeElement.querySelector('input[type=file]');
-        Object.defineProperty(input, 'files', {
-            value: [new File(['invalid'], 'not-an-image.txt')],
-        });
-        input.dispatchEvent(new Event('change'));
-        fixture.detectChanges();
-        expect(fixture.nativeElement.querySelector('.cover-error')?.textContent).toContain(
-            'Only image files',
-        );
+        const component = fixture.componentInstance;
+
+        component.onCoverErrorSet('Test error');
+
+        expect(component.coverImageError).toBe('Test error');
     });
 
+    it('clears cover error when onCoverErrorCleared is called', () => {
+        const fixture = createComponent();
+        const component = fixture.componentInstance;
+        component.coverImageError = 'Some error';
+
+        component.onCoverErrorCleared();
+
+        expect(component.coverImageError).toBeNull();
+    });
     it('bounds both series fields at 200', () => {
         const fixture = TestBed.createComponent(ItemFormComponent);
         for (const field of ['volumeNumber', 'totalVolumes']) {

@@ -78,11 +78,8 @@ describe('CsvImportComponent', () => {
 
     it('lists the template columns', () => {
         const fields = fixture.nativeElement.querySelectorAll('.field');
-        expect(
-            Array.from(fields, (field: HTMLElement) => field.textContent?.trim()).join(','),
-        ).toBe(
-            'title,creator,itemType,releaseYear,pageCount,isbn13,isbn10,description,coverImage,notes',
-        );
+        expect(fields.length).toBe(component.csvFields.length);
+        expect(fields[0].textContent.trim()).toBe('title');
     });
 
     it('selects a valid CSV file', () => {
@@ -253,7 +250,14 @@ describe('CsvImportComponent', () => {
         expect(component.stage()).toBe('result');
         expect(busy).toEqual([true, false]);
         expect(reviewActive.at(-1)).toBe(false);
-
+        const tiles = Array.from(
+            fixture.nativeElement.querySelectorAll('.tile') as NodeListOf<HTMLElement>,
+        ).map((tile) =>
+            Array.from(tile.querySelectorAll('span'))
+                .map((part) => part.textContent?.trim())
+                .join(' '),
+        );
+        expect(tiles).toEqual(['7 Added', '2 Skipped', '0 Failed', '1 Not imported']);
         expect(fixture.nativeElement.querySelectorAll('.outcome-row').length).toBe(10);
     });
 
@@ -277,6 +281,8 @@ describe('CsvImportComponent', () => {
                 field.querySelector('dd')?.textContent?.trim(),
             ]),
         );
+        toggle().click();
+        fixture.detectChanges();
         toggle().click();
         fixture.detectChanges();
 

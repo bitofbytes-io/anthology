@@ -1,4 +1,3 @@
-import { validateImageFile } from '../../image-file';
 import {
     Component,
     EventEmitter,
@@ -26,6 +25,22 @@ export interface PhotoUploadResult {
 })
 export class PhotoUploadComponent {
     private static readonly MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+    private static readonly ALLOWED_IMAGE_TYPES = [
+        'image/jpeg',
+        'image/png',
+        'image/gif',
+        'image/webp',
+        'image/svg+xml',
+    ];
+    private static readonly ALLOWED_IMAGE_EXTENSIONS = [
+        '.jpg',
+        '.jpeg',
+        '.png',
+        '.gif',
+        '.webp',
+        '.svg',
+    ];
+
     @Input() label = 'Photo';
     @Input() hint = 'Upload a JPG or PNG up to 5MB.';
     @Input() disabled = false;
@@ -42,6 +57,10 @@ export class PhotoUploadComponent {
         return this.required && this.touched && !this.selectedFileName() && !this.uploadError();
     }
 
+    get showRequiredError(): boolean {
+        return this.required && this.touched && !this.selectedFileName() && !this.uploadError();
+    }
+
     openFilePicker(input: HTMLInputElement): void {
         this.uploadError.set(null);
         input.click();
@@ -53,11 +72,7 @@ export class PhotoUploadComponent {
             return;
         }
 
-        const validationError = validateImageFile(
-            file,
-            PhotoUploadComponent.MAX_PHOTO_BYTES,
-            'Photos must be under 5MB.',
-        );
+        const validationError = this.validateImageFile(file);
         if (validationError) {
             this.clearSelection(false, input);
             this.uploadError.set(validationError);
@@ -65,10 +80,6 @@ export class PhotoUploadComponent {
         }
 
         const reader = new FileReader();
-        reader.onerror = () => {
-            this.clearSelection(false, input);
-            this.uploadError.set('Could not read the photo.');
-        };
         reader.onload = () => {
             const result = reader.result as string;
             this.uploadError.set(null);
@@ -87,5 +98,25 @@ export class PhotoUploadComponent {
             input.value = '';
         }
         this.photoCleared.emit();
+    }
+
+    private validateImageFile(file: File): string | null {
+        const fileName = file.name.toLowerCase();
+        const hasValidExtension = PhotoUploadComponent.ALLOWED_IMAGE_EXTENSIONS.some((ext) =>
+            fileName.endsWith(ext),
+        );
+        if (!hasValidExtension) {
+            return 'Only image files (JPEG, PNG, GIF, WebP, SVG) are allowed.';
+        }
+
+        if (file.type && !PhotoUploadComponent.ALLOWED_IMAGE_TYPES.includes(file.type)) {
+            return 'Only image files (JPEG, PNG, GIF, WebP, SVG) are allowed.';
+        }
+
+        if (file.size > PhotoUploadComponent.MAX_PHOTO_BYTES) {
+            return 'Photos must be under 5MB.';
+        }
+
+        return null;
     }
 }

@@ -28,10 +28,15 @@
                                     mat-icon-button
                                     type="button"
                                     class="shelf-location-button"
-                                    (click)="
-                                        $event.stopPropagation(); shelfLocationRequested.emit(item)
+                                    (click)="shelfLocationRequested.emit({ item, event: $event })"
+                                    [attr.aria-label]="
+                                        'View shelf slot ' +
+                                        (item.shelfPlacement.rowIndex + 1) +
+                                        '/' +
+                                        (item.shelfPlacement.colIndex + 1) +
+                                        ' on ' +
+                                        item.shelfPlacement.shelfName
                                     "
-                                    [attr.aria-label]="shelfLabel(item.shelfPlacement)"
                                 >
                                     <mat-icon aria-hidden="true">visibility</mat-icon>
                                 </button>
@@ -54,7 +59,14 @@
                         @if (readingProgress(item); as progress) {
                             <div class="item-subtext">
                                 Reading •
-                                {{ progressLabel(progress) }}
+                                @if (progress.percent !== undefined) {
+                                    {{ progress.percent }}% complete ({{ progress.current }}/{{
+                                        progress.total
+                                    }}
+                                    pages)
+                                } @else {
+                                    On page {{ progress.current }}
+                                }
                             </div>
                         }
                     </td>

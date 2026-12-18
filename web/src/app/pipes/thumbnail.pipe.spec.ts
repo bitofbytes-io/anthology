@@ -7,6 +7,10 @@ describe('ThumbnailPipe', () => {
         pipe = new ThumbnailPipe();
     });
 
+    it('should create', () => {
+        expect(pipe).toBeTruthy();
+    });
+
     it('should return empty string for null', () => {
         expect(pipe.transform(null)).toBe('');
     });

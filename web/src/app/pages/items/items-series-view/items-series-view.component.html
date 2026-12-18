@@ -3,8 +3,8 @@
         @for (series of seriesData(); track series.seriesName) {
             <mat-expansion-panel
                 [expanded]="expandedSeries().has(series.seriesName)"
-                (opened)="seriesToggled.emit({ name: series.seriesName, expanded: true })"
-                (closed)="seriesToggled.emit({ name: series.seriesName, expanded: false })"
+                (opened)="seriesToggled.emit(series.seriesName)"
+                (closed)="seriesToggled.emit(series.seriesName)"
             >
                 <mat-expansion-panel-header>
                     <mat-panel-title class="series-title">
@@ -45,8 +45,6 @@
                         @for (item of series.items; track item.id) {
                             <app-item-card
                                 [item]="item"
-                                (shelfLocationClicked)="shelfLocationRequested.emit($event)"
-                                (seriesClicked)="viewSeriesDetail.emit($event)"
                                 (cardClicked)="itemSelected.emit($event)"
                             ></app-item-card>
                         }

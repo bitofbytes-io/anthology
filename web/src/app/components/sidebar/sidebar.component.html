@@ -19,7 +19,7 @@
                     [routerLink]="item.route"
                     routerLinkActive="active"
                     [routerLinkActiveOptions]="exactOptions"
-                    (click)="closed.emit()"
+                    (click)="handleNavigate(item.route)"
                 >
                     @if (item.icon) {
                         <mat-icon aria-hidden="true">{{ item.icon }}</mat-icon>
@@ -36,9 +36,7 @@
                                 [routerLink]="action.route || null"
                                 routerLinkActive="action-button--active"
                                 [routerLinkActiveOptions]="exactOptions"
-                                (click)="
-                                    action.route ? closed.emit() : actionTriggered.emit(action.id)
-                                "
+                                (click)="handleAction(action.id)"
                             >
                                 @if (action.icon) {
                                     <mat-icon aria-hidden="true">{{ action.icon }}</mat-icon>
@@ -62,7 +60,7 @@
                     [routerLink]="action.route || null"
                     routerLinkActive="action-button--active"
                     [routerLinkActiveOptions]="exactOptions"
-                    (click)="action.route ? closed.emit() : actionTriggered.emit(action.id)"
+                    (click)="handleAction(action.id)"
                 >
                     @if (action.icon) {
                         <mat-icon aria-hidden="true">{{ action.icon }}</mat-icon>

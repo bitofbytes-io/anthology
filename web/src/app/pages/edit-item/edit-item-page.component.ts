@@ -1,4 +1,3 @@
-import { itemChanges } from '../../models/item-form';
 import { Component, DestroyRef, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -54,18 +53,13 @@ export class EditItemPageComponent {
 
     handleSave(formValue: ItemForm): void {
         const current = this.item();
-        if (!current || this.busy() || this.resyncing()) {
+        if (!current || this.busy()) {
             return;
         }
 
-        const changes = itemChanges(current, formValue);
-        if (!Object.keys(changes).length) {
-            this.navigateBack();
-            return;
-        }
         this.busy.set(true);
         this.itemService
-            .update(current.id, changes)
+            .update(current.id, formValue)
             .pipe(takeUntilDestroyed(this.destroyRef))
             .subscribe({
                 next: (item) => {
@@ -84,7 +78,7 @@ export class EditItemPageComponent {
 
     handleDelete(): void {
         const current = this.item();
-        if (!current || this.busy() || this.resyncing()) {
+        if (!current || this.busy()) {
             return;
         }
 

@@ -1,5 +1,5 @@
-import { BookStatus, Formats, Item } from './index';
-import { toFormValue } from './item-form';
+import { BookStatus, Formats, Item } from '../../models';
+import { toFormValue } from './item-form.utils';
 
 describe('toFormValue', () => {
     const item: Item = {

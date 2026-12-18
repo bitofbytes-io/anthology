@@ -79,7 +79,7 @@ export async function setupAddItemPageTest(): Promise<AddItemPageHarness> {
     const dialogSpy = { open: vi.fn().mockName('MatDialog.open') };
     const queryParamMapSubject = new BehaviorSubject<ParamMap>(createParamMap({}));
     const mockSeriesService = {
-        list: () => of({ series: [] }),
+        list: () => of({ series: [], standaloneItems: [] }),
     };
 
     await TestBed.configureTestingModule({

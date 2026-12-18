@@ -20,8 +20,16 @@ export class SidebarComponent {
     @Input() open = false;
 
     @Output() readonly closed = new EventEmitter<void>();
-
+    @Output() readonly navigate = new EventEmitter<string>();
     @Output() readonly actionTriggered = new EventEmitter<string>();
 
     readonly exactOptions = { exact: true } as const;
+
+    handleNavigate(route: string): void {
+        this.navigate.emit(route);
+    }
+
+    handleAction(actionId: string): void {
+        this.actionTriggered.emit(actionId);
+    }
 }

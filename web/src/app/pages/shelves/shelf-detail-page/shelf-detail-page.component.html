@@ -12,19 +12,12 @@
                     <mat-icon>arrow_back</mat-icon> Shelves
                 </button>
                 @if (mode() === 'view') {
-                    <button
-                        mat-stroked-button
-                        color="primary"
-                        (click)="startEdit()"
-                        [disabled]="pendingWrites() > 0"
-                    >
+                    <button mat-stroked-button color="primary" (click)="startEdit()">
                         Edit layout
                     </button>
                 }
                 @if (mode() === 'edit') {
-                    <button mat-stroked-button (click)="cancelEdit()" [disabled]="savingLayout()">
-                        Cancel
-                    </button>
+                    <button mat-stroked-button (click)="cancelEdit()">Cancel</button>
                 }
                 <button
                     mat-flat-button
@@ -36,6 +29,9 @@
                 </button>
             </div>
         </div>
+        @if (loading()) {
+            <mat-progress-bar mode="indeterminate"></mat-progress-bar>
+        }
         @if (mode() === 'view' && !selectedSlot() && displaced().length > 0) {
             <mat-card class="removed-books" role="status" aria-live="polite">
                 <h2>Books removed from this shelf</h2>
@@ -69,7 +65,7 @@
             @if (mode() === 'view' && selectedSlot(); as slot) {
                 <app-slot-sidebar
                     [slot]="slot"
-                    [assignedItems]="assignedItems()"
+                    [assignedItems]="assignedItems(slot.id)"
                     [unplacedItems]="unplacedItems()"
                     [displacedItems]="displaced()"
                     [recentlyScannedIds]="recentlyScannedIds()"
@@ -92,8 +88,4 @@
             ></app-layout-editor>
         }
     </div>
-} @else if (loading()) {
-    <mat-progress-bar mode="indeterminate"></mat-progress-bar>
-} @else {
-    <p role="alert">Shelf unavailable. <a routerLink="/shelves">Back to shelves</a></p>
 }

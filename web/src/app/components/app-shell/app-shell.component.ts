@@ -63,6 +63,11 @@ export class AppShellComponent {
         this.sidebarOpen.set(false);
     }
 
+    handleNavigate(route: string): void {
+        this.router.navigateByUrl(route);
+        this.closeSidebar();
+    }
+
     handleAction(actionId: string): void {
         if (actionId === 'logout') {
             this.logout();
@@ -73,6 +78,24 @@ export class AppShellComponent {
             this.exportLibrary();
             return;
         }
+
+        const action = this.findAction(actionId);
+        if (action?.route) {
+            this.router.navigateByUrl(action.route);
+        }
+
+        this.closeSidebar();
+    }
+
+    private findAction(actionId: string): ActionButton | undefined {
+        for (const item of this.navItems) {
+            const match = item.actions?.find((action) => action.id === actionId);
+            if (match) {
+                return match;
+            }
+        }
+
+        return this.actionItems.find((action) => action.id === actionId);
     }
 
     private exportLibrary(): void {

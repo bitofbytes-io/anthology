@@ -12,6 +12,7 @@
         [navItems]="navItems"
         [actionItems]="actionItems"
         (closed)="closeSidebar()"
+        (navigate)="handleNavigate($event)"
         (actionTriggered)="handleAction($event)"
     ></app-sidebar>
 

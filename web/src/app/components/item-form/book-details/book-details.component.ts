@@ -1,7 +1,5 @@
-import { seriesLength } from '../../../models/item-form';
 import {
     Component,
-    computed,
     DestroyRef,
     inject,
     Input,
@@ -20,7 +18,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
-import { finalize, startWith } from 'rxjs';
+import { debounceTime, distinctUntilChanged, finalize, map, startWith } from 'rxjs';
 
 import { BookStatus, BOOK_STATUS_LABELS, FORMAT_LABELS, GENRE_LABELS } from '../../../models';
 import { SeriesService } from '../../../services/series.service';
@@ -57,22 +55,18 @@ export class BookDetailsComponent implements OnInit {
 
     readonly seriesExpanded = signal(false);
     readonly allSeriesNames = signal<string[]>([]);
-    readonly seriesLength = seriesLength;
-    private readonly query = signal('');
-    readonly filteredSeriesNames = computed(() => this.filterSeriesNames(this.query()));
+    readonly filteredSeriesNames = signal<string[]>([]);
     readonly loadingSeriesNames = signal(false);
 
     ngOnInit(): void {
         if (this.hasSeriesData) {
-            this.expandSeries(true);
+            this.seriesExpanded.set(true);
         }
-
+        this.loadSeriesNames();
         this.initializeSeriesAutocomplete();
     }
 
-    expandSeries(expanded: boolean): void {
-        this.seriesExpanded.set(expanded);
-        if (!expanded || this.allSeriesNames().length || this.loadingSeriesNames()) return;
+    private loadSeriesNames(): void {
         this.loadingSeriesNames.set(true);
         this.seriesService
             .list()
@@ -87,6 +81,7 @@ export class BookDetailsComponent implements OnInit {
                         .filter(Boolean)
                         .sort((a, b) => a.localeCompare(b));
                     this.allSeriesNames.set(names);
+                    this.filteredSeriesNames.set(names);
                 },
                 error: (error) => {
                     console.error('Failed to load series names.', error);
@@ -101,9 +96,14 @@ export class BookDetailsComponent implements OnInit {
         seriesNameControl.valueChanges
             .pipe(
                 startWith((seriesNameControl.value as string) ?? ''),
+                debounceTime(150),
+                distinctUntilChanged(),
+                map((value: string) => this.filterSeriesNames(value ?? '')),
                 takeUntilDestroyed(this.destroyRef),
             )
-            .subscribe((value) => this.query.set(value ?? ''));
+            .subscribe((filtered) => {
+                this.filteredSeriesNames.set(filtered);
+            });
     }
 
     private filterSeriesNames(query: string): string[] {

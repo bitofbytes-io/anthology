@@ -5,15 +5,7 @@ import { MatIconModule } from '@angular/material/icon';
 
 import { BookStatus, Item } from '../../../models';
 import { ThumbnailPipe } from '../../../pipes/thumbnail.pipe';
-import {
-    shelfLabel,
-    progressLabel,
-    activateItem,
-    chipClassFor,
-    labelFor,
-    readingProgress,
-    readingStatusLabel,
-} from '../items.utils';
+import { chipClassFor, labelFor, readingProgress, readingStatusLabel } from '../items.utils';
 
 @Component({
     selector: 'app-item-card',
@@ -26,16 +18,20 @@ import {
 export class ItemCardComponent {
     @Input({ required: true }) item!: Item;
 
-    @Input() showSeries = true;
     @Output() cardClicked = new EventEmitter<Item>();
-    @Output() shelfLocationClicked = new EventEmitter<Item>();
+    @Output() shelfLocationClicked = new EventEmitter<{ item: Item; event: MouseEvent }>();
     @Output() seriesClicked = new EventEmitter<string>();
 
     handleCardKeydown(event: KeyboardEvent): void {
-        if (activateItem(event)) this.cardClicked.emit(this.item);
+        if (event.target !== event.currentTarget) {
+            return;
+        }
+        if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            this.cardClicked.emit(this.item);
+        }
     }
-    readonly shelfLabel = shelfLabel;
-    readonly progressLabel = progressLabel;
+
     readonly labelFor = labelFor;
     readonly readingStatusLabel = readingStatusLabel;
     readonly readingProgress = readingProgress;

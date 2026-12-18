@@ -30,9 +30,6 @@
     <mat-form-field appearance="fill">
         <mat-label>Release year</mat-label>
         <input matInput formControlName="releaseYear" type="number" min="0" />
-        @if (form.get('releaseYear')?.hasError('integer')) {
-            <mat-error>Enter a whole number.</mat-error>
-        }
         <button
             mat-icon-button
             matSuffix

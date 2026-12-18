@@ -68,8 +68,6 @@
                     <div class="items-grid">
                         @for (item of s.items; track item.id) {
                             <app-item-card
-                                [showSeries]="false"
-                                (shelfLocationClicked)="viewShelf($event)"
                                 [item]="item"
                                 (cardClicked)="editItem($event)"
                             ></app-item-card>

@@ -1,5 +1,7 @@
-import { AddItemPageComponent } from './add-item-page.component';
+import { TestBed } from '@angular/core/testing';
 
+import { AddItemPageComponent } from './add-item-page.component';
+import { addItemDeactivateGuard } from './add-item.guard';
 import { AddItemPageHarness, setupAddItemPageTest } from './add-item-page.testing';
 
 describe(`${AddItemPageComponent.name} CSV import tab`, () => {
@@ -65,5 +67,10 @@ describe(`${AddItemPageComponent.name} CSV import tab`, () => {
             'Dismiss',
             expect.anything(),
         );
+        expect(
+            TestBed.runInInjectionContext(() =>
+                addItemDeactivateGuard(page, {} as never, {} as never, { url: '/' } as never),
+            ),
+        ).toBe(false);
     });
 });

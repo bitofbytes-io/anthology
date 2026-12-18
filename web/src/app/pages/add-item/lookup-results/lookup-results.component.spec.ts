@@ -36,6 +36,10 @@ describe('LookupResultsComponent', () => {
         fixture.detectChanges();
     });
 
+    it('should create', () => {
+        expect(component).toBeTruthy();
+    });
+
     it('should not display preview when results are empty', () => {
         component.results = [];
         fixture.detectChanges();

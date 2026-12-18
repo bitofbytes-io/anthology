@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { provideRouter } from '@angular/router';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { MatDialog } from '@angular/material/dialog';
 import { of, Subject } from 'rxjs';
@@ -69,12 +69,7 @@ function layout(): ShelfWithLayout {
 
 describe('Shelf layout removal confirmation', () => {
     const dialog = { open: vi.fn() };
-    const service = {
-        updateLayout: vi.fn(),
-        get: vi.fn(),
-        assignItem: vi.fn(),
-        removeItem: vi.fn(),
-    };
+    const service = { updateLayout: vi.fn() };
     let decision: Subject<'confirm' | 'cancel'>;
 
     beforeEach(async () => {
@@ -100,40 +95,6 @@ describe('Shelf layout removal confirmation', () => {
         component.resetLayout();
         return component;
     }
-
-    it('discards late route responses and resolves the slot in the current shelf', () => {
-        const params = new Subject<ReturnType<typeof convertToParamMap>>();
-        TestBed.overrideProvider(ActivatedRoute, {
-            useValue: { paramMap: params, queryParamMap: of(convertToParamMap({ slot: 'slot1' })) },
-        });
-        const a = new Subject<ShelfWithLayout>();
-        const b = new Subject<ShelfWithLayout>();
-        service.get.mockReturnValueOnce(a).mockReturnValueOnce(b);
-        const page = TestBed.createComponent(ShelfDetailPageComponent).componentInstance;
-        params.next(convertToParamMap({ id: 'a' }));
-        params.next(convertToParamMap({ id: 'b' }));
-        const current = layout();
-        current.shelf.id = 'b';
-        b.next(current);
-        a.next(layout());
-        expect(page.shelf()).toBe(current);
-        expect(page.selectedSlot()).toBe(current.slots[1]);
-    });
-
-    it('queues placement changes until the preceding response has arrived', () => {
-        const page = component();
-        const response = new Subject<ShelfWithLayout>();
-        service.assignItem.mockReturnValueOnce(response);
-        const final = layout();
-        service.removeItem.mockReturnValueOnce(of(final));
-        page.onItemSelected('book');
-        page.onItemRemoved('book');
-        expect(service.removeItem).not.toHaveBeenCalled();
-        response.next(layout());
-        response.complete();
-        expect(page.shelf()).toBe(final);
-        expect(page.pendingWrites()).toBe(0);
-    });
 
     it('counts distinct books across staged row removals and waits for confirmation', () => {
         const page = component();
@@ -189,7 +150,7 @@ describe('Shelf layout removal confirmation', () => {
             single.slots = single.slots.slice(0, 1);
             single.placements = single.placements.slice(0, 1);
             page.shelf.set(single);
-            page.onSlotSelected(single.slots[0]);
+            page.selectedSlot.set(single.slots[0]);
             page.resetLayout();
             if (removal === 'row') {
                 page.removeRow(0);

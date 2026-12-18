@@ -11,44 +11,119 @@ describe(LoginPageComponent.name, () => {
         logout: ReturnType<typeof vi.fn>;
     };
 
-    beforeEach(() => {
-        authServiceSpy = { loginWithGoogle: vi.fn(), logout: vi.fn() };
-    });
+    beforeEach(async () => {
+        authServiceSpy = {
+            loginWithGoogle: vi.fn().mockName('AuthService.loginWithGoogle'),
+            logout: vi.fn().mockName('AuthService.logout'),
+        };
 
-    function createComponent(params: Record<string, string> = {}) {
-        TestBed.configureTestingModule({
+        await TestBed.configureTestingModule({
             imports: [LoginPageComponent],
             providers: [
                 { provide: AuthService, useValue: authServiceSpy },
                 {
                     provide: ActivatedRoute,
-                    useValue: { snapshot: { queryParamMap: convertToParamMap(params) } },
+                    useValue: {
+                        snapshot: { queryParamMap: convertToParamMap({ redirectTo: '/items' }) },
+                    },
                 },
             ],
-        });
+        }).compileComponents();
+    });
+
+    function createComponent() {
         const fixture = TestBed.createComponent(LoginPageComponent);
         fixture.detectChanges();
         return fixture;
     }
 
-    it.each(['/items', undefined])('starts Google login with redirect %s', (redirectTo) => {
-        const fixture = createComponent(redirectTo ? { redirectTo } : {});
-        fixture.nativeElement.querySelector('.google-button').click();
-        expect(authServiceSpy.loginWithGoogle).toHaveBeenCalledWith(redirectTo);
-        expect(fixture.componentInstance.submitting()).toBe(true);
+    it('calls loginWithGoogle with redirectTo when clicking Google button', () => {
+        const fixture = createComponent();
+        const component = fixture.componentInstance;
+
+        component.loginWithGoogle();
+
+        expect(authServiceSpy.loginWithGoogle).toHaveBeenCalledWith('/items');
+        expect(component.submitting()).toBe(true);
     });
 
-    it('shows the error message from the query parameters', () => {
-        const fixture = createComponent({
-            error: 'access_denied',
-            message: 'Your account is not authorized.',
-        });
-        expect(fixture.componentInstance.errorMessage()).toBe('Your account is not authorized.');
+    it('calls loginWithGoogle without redirectTo when none is provided', async () => {
+        await TestBed.resetTestingModule();
+        await TestBed.configureTestingModule({
+            imports: [LoginPageComponent],
+            providers: [
+                { provide: AuthService, useValue: authServiceSpy },
+                {
+                    provide: ActivatedRoute,
+                    useValue: {
+                        snapshot: { queryParamMap: convertToParamMap({}) },
+                    },
+                },
+            ],
+        }).compileComponents();
+
+        const fixture = TestBed.createComponent(LoginPageComponent);
+        fixture.detectChanges();
+        const component = fixture.componentInstance;
+
+        component.loginWithGoogle();
+
+        expect(authServiceSpy.loginWithGoogle).toHaveBeenCalledWith(undefined);
+        expect(component.submitting()).toBe(true);
     });
 
-    it('shows a default error message without a custom message', () => {
-        const fixture = createComponent({ error: 'unknown_error' });
-        expect(fixture.componentInstance.errorMessage()).toContain('An error occurred');
+    it('shows error message when query params contain error', async () => {
+        // Reconfigure with error params
+        await TestBed.resetTestingModule();
+        await TestBed.configureTestingModule({
+            imports: [LoginPageComponent],
+            providers: [
+                { provide: AuthService, useValue: authServiceSpy },
+                {
+                    provide: ActivatedRoute,
+                    useValue: {
+                        snapshot: {
+                            queryParamMap: convertToParamMap({
+                                error: 'access_denied',
+                                message: 'Your account is not authorized.',
+                            }),
+                        },
+                    },
+                },
+            ],
+        }).compileComponents();
+
+        const fixture = TestBed.createComponent(LoginPageComponent);
+        fixture.detectChanges();
+        const component = fixture.componentInstance;
+
+        expect(component.errorMessage()).toBe('Your account is not authorized.');
+    });
+
+    it('shows default error message when error code has no custom message', async () => {
+        await TestBed.resetTestingModule();
+        await TestBed.configureTestingModule({
+            imports: [LoginPageComponent],
+            providers: [
+                { provide: AuthService, useValue: authServiceSpy },
+                {
+                    provide: ActivatedRoute,
+                    useValue: {
+                        snapshot: {
+                            queryParamMap: convertToParamMap({
+                                error: 'unknown_error',
+                            }),
+                        },
+                    },
+                },
+            ],
+        }).compileComponents();
+
+        const fixture = TestBed.createComponent(LoginPageComponent);
+        fixture.detectChanges();
+        const component = fixture.componentInstance;
+
+        expect(component.errorMessage()).toContain('An error occurred');
     });
 
     it('clears the session when clearSession is called', () => {
