@@ -466,6 +466,7 @@ func (r *PostgresRepository) ListSeries(ctx context.Context, ownerID uuid.UUID, 
 func (r *PostgresRepository) GetSeriesByName(ctx context.Context, name string, ownerID uuid.UUID) (SeriesSummary, error) {
 	return getSeries(ctx, r.db, name, ownerID)
 }
+
 func getSeries(ctx context.Context, db sqlx.QueryerContext, name string, ownerID uuid.UUID) (SeriesSummary, error) {
 	query := baseSelect + ` WHERE i.owner_id = $1 AND i.series_name = $2 AND i.item_type = 'book' ORDER BY i.volume_number NULLS LAST, i.title`
 

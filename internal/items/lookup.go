@@ -1,6 +1,7 @@
 package items
 
 import (
+	"slices"
 	"strings"
 
 	"anthology/internal/catalog"
@@ -24,6 +25,20 @@ func NormalizeIdentifier(value string) string {
 		}
 	}
 	return builder.String()
+}
+
+// MatchesScannedISBN checks that every identifier supplied by the catalog
+// belongs to the scanned edition. A missing identifier can be filled in.
+func MatchesScannedISBN(scan, isbn13, isbn10 string) bool {
+	keys := isbnLookupKeys(scan)
+	matches := func(value string, length int) bool {
+		if strings.TrimSpace(value) == "" {
+			return true
+		}
+		key := catalog.NormalizeISBN(value)
+		return len(key) == length && slices.Contains(keys, key)
+	}
+	return len(keys) > 0 && matches(isbn13, 13) && matches(isbn10, 10)
 }
 
 // isbnLookupKeys returns the match keys a scanned ISBN may be stored under: its

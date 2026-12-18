@@ -56,11 +56,32 @@ func TestScanAndAssignRejectsNonISBN(t *testing.T) {
 	}
 }
 
-func TestScanRejectsConflictingCatalogISBN(t *testing.T) {
-	lookup := &catalogStub{metadata: []catalog.Metadata{{Title: "Other edition", ISBN13: "9780000000002", ItemType: "book"}}}
-	svc, shelf := newShelfFixture(t, items.NewInMemoryRepository(nil), lookup)
-	_, err := svc.ScanAndAssign(t.Context(), shelf.Shelf.ID, shelf.Slots[0].ID, "9780306406157", testOwnerID)
-	if !errors.Is(err, ErrISBNNotFound) {
-		t.Fatalf("conflicting edition: got %v, want ErrISBNNotFound", err)
+func TestScanChecksBothCatalogIdentifiers(t *testing.T) {
+	for _, tc := range []struct {
+		scan, isbn13, isbn10 string
+		wantErr              error
+	}{
+		{"9780306406157", "9780000000002", "", ErrISBNNotFound},
+		{"9780306406157", "", "0000000000", ErrISBNNotFound},
+		{"0306406152", "9780000000002", "0306406152", ErrISBNNotFound},
+		{"9780306406157", "", "0-306-40615-2", nil},
+		{"0306406152", "9780306406157", "", nil},
+	} {
+		lookup := &catalogStub{metadata: []catalog.Metadata{{Title: "Catalog book", ISBN13: tc.isbn13, ISBN10: tc.isbn10, ItemType: "book"}}}
+		repo := items.NewInMemoryRepository(nil)
+		svc, shelf := newShelfFixture(t, repo, lookup)
+		result, err := svc.ScanAndAssign(t.Context(), shelf.Shelf.ID, shelf.Slots[0].ID, tc.scan, testOwnerID)
+		if !errors.Is(err, tc.wantErr) {
+			t.Fatalf("scan %+v: got %v, want %v", tc, err, tc.wantErr)
+		}
+		if err == nil && (result.Status != ScanStatusCreated || result.Item.ISBN13 == "" || result.Item.ISBN10 == "") {
+			t.Fatalf("scan %+v: missing identifier on created book", tc)
+		}
+		if err != nil {
+			books, listErr := repo.List(t.Context(), items.ListOptions{OwnerID: testOwnerID})
+			if listErr != nil || len(books) != 0 {
+				t.Fatalf("scan %+v: unexpected library after rejection: %d books, %v", tc, len(books), listErr)
+			}
+		}
 	}
 }

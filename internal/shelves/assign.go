@@ -82,14 +82,14 @@ func (s *Service) ScanAndAssign(ctx context.Context, shelfID, slotID uuid.UUID, 
 		// A fallback catalog search can omit the scanned identifier. Keep the
 		// scan searchable and never assign a conflicting edition.
 		meta := metadata[0]
-		identifier := &meta.ISBN13
-		if len(isbn) == 10 {
-			identifier = &meta.ISBN10
-		}
-		if *identifier != "" && catalog.NormalizeISBN(*identifier) != isbn {
+		if !items.MatchesScannedISBN(isbn, meta.ISBN13, meta.ISBN10) {
 			return ScanAndAssignResult{}, ErrISBNNotFound
 		}
-		*identifier = isbn
+		if len(isbn) == 10 {
+			meta.ISBN10 = isbn
+		} else {
+			meta.ISBN13 = isbn
+		}
 
 		createInput := items.CreateItemInput{
 			OwnerID:        ownerID,

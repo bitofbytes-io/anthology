@@ -80,6 +80,7 @@ func (r *postgresRepository) RemoveItemFromSlot(ctx context.Context, shelfID uui
 func (r *postgresRepository) CheckSlot(ctx context.Context, shelfID, ownerID, slotID uuid.UUID) error {
 	return checkSlot(ctx, r.db, shelfID, ownerID, slotID)
 }
+
 func checkSlot(ctx context.Context, db sqlx.QueryerContext, shelfID, ownerID, slotID uuid.UUID) error {
 	var exists bool
 	err := sqlx.GetContext(ctx, db, &exists, `SELECT EXISTS(SELECT 1 FROM shelf_slots WHERE id=$3 AND shelf_id=$1)
