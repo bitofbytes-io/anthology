@@ -3,10 +3,28 @@ package items
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 )
+
+func TestSeriesNameLengthCountsTrimmedCodePoints(t *testing.T) {
+	service := NewService(NewInMemoryRepository(nil))
+	name := strings.Repeat("📚", 200)
+	input := CreateItemInput{OwnerID: testOwnerID, ItemType: ItemTypeBook, Title: "One", SeriesName: "  " + name}
+	book, err := service.Create(t.Context(), input)
+	if err != nil || book.SeriesName != name {
+		t.Fatalf("create at limit: %v", err)
+	}
+	if _, err := service.UpdateSeriesName(t.Context(), name, name+"a", testOwnerID); !errors.Is(err, ErrValidation) {
+		t.Fatalf("rename beyond limit: %v", err)
+	}
+	renamed := strings.Repeat("🌍", 200)
+	if summary, err := service.UpdateSeriesName(t.Context(), name, renamed+"  ", testOwnerID); err != nil || summary.SeriesName != renamed {
+		t.Fatalf("rename at limit: %v", err)
+	}
+}
 
 func TestServiceUpdateSeriesNameReturnsUnexpectedLookupError(t *testing.T) {
 	ctx := context.Background()
