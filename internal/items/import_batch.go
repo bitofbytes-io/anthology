@@ -97,11 +97,11 @@ func (b *ImportBatch) Close() {
 // stampNewItem sets a new item's timestamps: now, unless input supplies them.
 func stampNewItem(item *Item, input CreateItemInput) {
 	item.CreatedAt = time.Now().UTC()
-	if input.CreatedAt != nil && !input.CreatedAt.IsZero() {
+	if input.CreatedAt != nil {
 		item.CreatedAt = input.CreatedAt.UTC()
 	}
 	item.UpdatedAt = item.CreatedAt
-	if input.UpdatedAt != nil && !input.UpdatedAt.IsZero() {
+	if input.UpdatedAt != nil {
 		item.UpdatedAt = input.UpdatedAt.UTC()
 	}
 }

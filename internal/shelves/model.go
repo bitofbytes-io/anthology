@@ -25,8 +25,8 @@ var ErrDuplicateName = errors.New("a shelf with this name already exists")
 // ErrISBNNotFound is returned when a scanned barcode cannot be found in the catalog.
 var ErrISBNNotFound = errors.New("no results found for scanned barcode")
 
-// ErrPlacementChanged indicates another request placed a book during lookup.
-var ErrPlacementChanged = errors.New("this book was placed elsewhere during lookup. Scan again to move it")
+// ErrPlacementChanged indicates another request changed placement during lookup.
+var ErrPlacementChanged = errors.New("the shelf placement changed during lookup. Scan again to move this book")
 
 // PlacementMode distinguishes deliberate moves from scans that initially
 // found no book and must preserve an assignment made during catalog lookup.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -77,16 +78,15 @@ func (s *Service) ScanAndAssign(ctx context.Context, shelfID, slotID uuid.UUID, 
 			return ScanAndAssignResult{}, fmt.Errorf("failed to lookup ISBN: %w", lookupErr)
 		}
 
-		if len(metadata) == 0 {
+		// Exact lookups supply the scanned ISBN. Keyword fallbacks must
+		// independently identify the edition before we save a match.
+		match := slices.IndexFunc(metadata, func(m catalog.Metadata) bool {
+			return items.MatchesScannedISBN(isbn, m.ISBN13, m.ISBN10)
+		})
+		if match < 0 {
 			return ScanAndAssignResult{}, ErrISBNNotFound
 		}
-
-		// A fallback catalog search can omit the scanned identifier. Keep the
-		// scan searchable and never assign a conflicting edition.
-		meta := metadata[0]
-		if !items.MatchesScannedISBN(isbn, meta.ISBN13, meta.ISBN10) {
-			return ScanAndAssignResult{}, ErrISBNNotFound
-		}
+		meta := metadata[match]
 		if len(isbn) == 10 {
 			meta.ISBN10 = isbn
 		} else {

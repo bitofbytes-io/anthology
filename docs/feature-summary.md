@@ -35,7 +35,7 @@ This document summarizes application features based on the current API and UI co
 
 ## CSV import and export
 - Imports accept up to 1,000 data rows and 5 MiB per file. The importer skips duplicates and can look up missing book titles through Google Books.
-- The UI offers a template, a preview, a choice of catalog editions and a result for each row. After an interruption, preview the file again to see which rows were saved.
+- The UI offers a template, a preview, a choice of catalog editions and a result for each row. Direct uploads look up missing titles before writing. Canceling during that step leaves the whole file unsaved. After any interruption, preview the file again to see which rows were saved.
 - An export includes all matching catalog rows. It omits inline cover images and shelf placements. Keep both timestamps to restore legacy series names longer than the 200-character limit for new entries and renames.
 - For large exports, use a CSV-aware tool to split the file between records. Repeat the header and keep quoted multiline fields intact. If a single record plus its header exceeds 5 MiB, splitting cannot make it fit. Keep the original as a backup and shorten the oversized field in a copy before importing.
 
@@ -44,7 +44,7 @@ This document summarizes application features based on the current API and UI co
 - Shelf layouts modeled as rows, columns, and slots with normalized coordinates for visual placement on photos.
 - Edit shelf layouts, save updates, and surface displaced items after layout changes.
 - Assign items to slots, remove items, and track unplaced items.
-- Scan ISBNs to create or move items into shelf slots, with status feedback (created, moved, present). If another device places a newly found book during lookup, the first placement is kept. Scan again to move it.
+- Scan ISBNs to create or move items into shelf slots, with status feedback (created, moved, present). If another device places or removes a newly found book during lookup, that change is kept. Scan again to move it.
 
 ## Authentication and sessions
 - Google OAuth is required in all environments; OAuth sets an HttpOnly session cookie for API access.

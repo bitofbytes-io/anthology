@@ -107,8 +107,8 @@ func (e *CSVExporter) itemToRow(item items.Item) []string {
 	row[19] = string(item.ReadingStatus)
 	row[20] = formatOptionalTime(item.ReadAt)
 	row[21] = item.Notes
-	row[22] = formatTime(item.CreatedAt)
-	row[23] = formatTime(item.UpdatedAt)
+	row[22] = item.CreatedAt.Format(time.RFC3339Nano)
+	row[23] = item.UpdatedAt.Format(time.RFC3339Nano)
 	row[24] = item.SeriesName
 	row[25] = formatPositiveInt(item.VolumeNumber)
 	row[26] = formatPositiveInt(item.TotalVolumes)
@@ -193,14 +193,6 @@ func formatOptionalFloat(value *float64) string {
 // formatOptionalTime formats an optional time pointer to RFC3339 string.
 func formatOptionalTime(value *time.Time) string {
 	if value == nil {
-		return ""
-	}
-	return value.Format(time.RFC3339Nano)
-}
-
-// formatTime formats a time to RFC3339 string.
-func formatTime(value time.Time) string {
-	if value.IsZero() {
 		return ""
 	}
 	return value.Format(time.RFC3339Nano)

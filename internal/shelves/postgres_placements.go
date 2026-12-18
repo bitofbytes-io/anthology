@@ -21,23 +21,25 @@ func (r *postgresRepository) AssignItemToSlot(ctx context.Context, shelfID uuid.
 		return ItemPlacement{}, err
 	}
 
-	// Lock the item even when it has no placement. The following DELETE then
+	// Lock the item even when it has no placement. The following query then
 	// sees any placement committed by a concurrent assignment while we waited.
 	if _, err := tx.ExecContext(ctx, `SELECT 1 FROM items WHERE id=$1 FOR NO KEY UPDATE`, itemID); err != nil {
 		return ItemPlacement{}, err
 	}
 	if mode == PlaceIfUnassigned {
-		var placedElsewhere bool
-		if err := tx.GetContext(ctx, &placedElsewhere, `SELECT EXISTS(
-			SELECT 1 FROM item_shelf_locations WHERE item_id=$1 AND shelf_slot_id<>$2
-		)`, itemID, slotID); err != nil {
+		// Never rewrite an intervening placement, including a removal (NULL slot).
+		var current ItemPlacement
+		err := tx.GetContext(ctx, &current, `SELECT * FROM item_shelf_locations WHERE item_id=$1`, itemID)
+		if err == nil {
+			if current.ShelfSlotID == nil || *current.ShelfSlotID != slotID {
+				return ItemPlacement{}, ErrPlacementChanged
+			}
+			return current, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
 			return ItemPlacement{}, err
 		}
-		if placedElsewhere {
-			return ItemPlacement{}, ErrPlacementChanged
-		}
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM item_shelf_locations WHERE item_id=$1`, itemID); err != nil {
+	} else if _, err := tx.ExecContext(ctx, `DELETE FROM item_shelf_locations WHERE item_id=$1`, itemID); err != nil {
 		return ItemPlacement{}, err
 	}
 

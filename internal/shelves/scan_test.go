@@ -61,6 +61,7 @@ func TestScanChecksBothCatalogIdentifiers(t *testing.T) {
 		scan, isbn13, isbn10 string
 		wantErr              error
 	}{
+		{"9780306406157", "", "", ErrISBNNotFound},
 		{"9780306406157", "9780000000002", "", ErrISBNNotFound},
 		{"9780306406157", "", "0000000000", ErrISBNNotFound},
 		{"0306406152", "9780000000002", "0306406152", ErrISBNNotFound},

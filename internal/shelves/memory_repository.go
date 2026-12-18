@@ -162,8 +162,11 @@ func (m *inMemoryRepository) AssignItemToSlot(ctx context.Context, shelfID uuid.
 
 	if mode == PlaceIfUnassigned {
 		for _, placements := range m.placements {
-			if id := placements[itemID].ShelfSlotID; id != nil && *id != slotID {
-				return ItemPlacement{}, ErrPlacementChanged
+			if p, ok := placements[itemID]; ok {
+				if p.ShelfSlotID == nil || *p.ShelfSlotID != slotID {
+					return ItemPlacement{}, ErrPlacementChanged
+				}
+				return p, nil
 			}
 		}
 	}

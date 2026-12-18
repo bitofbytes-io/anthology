@@ -27,9 +27,11 @@ func NormalizeIdentifier(value string) string {
 	return builder.String()
 }
 
-// MatchesScannedISBN checks that every identifier supplied by the catalog
-// belongs to the scanned edition. A missing identifier can be filled in.
+// MatchesScannedISBN requires at least one identifier and rejects conflicting editions.
 func MatchesScannedISBN(scan, isbn13, isbn10 string) bool {
+	if strings.TrimSpace(isbn13) == "" && strings.TrimSpace(isbn10) == "" {
+		return false
+	}
 	keys := isbnLookupKeys(scan)
 	matches := func(value string, length int) bool {
 		if strings.TrimSpace(value) == "" {

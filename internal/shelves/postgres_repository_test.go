@@ -241,7 +241,10 @@ func (c simultaneousCatalog) Lookup(ctx context.Context, _ string, _ catalog.Cat
 	c.ready <- struct{}{}
 	select {
 	case <-c.release:
-		return []catalog.Metadata{{Title: "Scanned", ItemType: "book"}}, nil
+		return []catalog.Metadata{
+			{Title: "Unverified", ItemType: "book"},
+			{Title: "Scanned", ItemType: "book", ISBN13: "9780306406157"},
+		}, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
@@ -279,7 +282,7 @@ func TestConcurrentScansCreateOneBook(t *testing.T) {
 		}
 	}
 	books, err := ir.List(ctx, items.ListOptions{OwnerID: owner})
-	if err != nil || len(books) != 1 || books[0].ShelfPlacement == nil || books[0].ShelfPlacement.SlotID != shelf.Slots[0].ID {
+	if err != nil || len(books) != 1 || books[0].Title != "Scanned" || books[0].ShelfPlacement == nil || books[0].ShelfPlacement.SlotID != shelf.Slots[0].ID {
 		t.Fatalf("expected one placed book, got %+v, %v", books, err)
 	}
 }
@@ -323,6 +326,12 @@ func TestDelayedScanPreservesInterveningPlacement(t *testing.T) {
 	got, err := library.Get(ctx, book.ID, owner)
 	if err != nil || got.ShelfPlacement == nil || got.ShelfPlacement.SlotID != second.Slots[0].ID {
 		t.Fatalf("intervening placement lost: %+v, %v", got.ShelfPlacement, err)
+	}
+	if _, err := svc.RemoveItem(ctx, second.Shelf.ID, second.Slots[0].ID, book.ID, owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.repo.AssignItemToSlot(ctx, first.Shelf.ID, owner, first.Slots[0].ID, book.ID, PlaceIfUnassigned); !errors.Is(err, ErrPlacementChanged) {
+		t.Fatalf("delayed placement after removal: %v, want placement conflict", err)
 	}
 	moved, err := svc.ScanAndAssign(ctx, first.Shelf.ID, first.Slots[0].ID, isbn, owner)
 	if err != nil || moved.Status != ScanStatusMoved || moved.Item.ID != book.ID {
