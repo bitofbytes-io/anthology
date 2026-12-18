@@ -48,6 +48,7 @@ type DraftSlot = Omit<LayoutSlotData, 'rowIndex' | 'colIndex'>;
 
 @Component({
     selector: 'app-shelf-detail-page',
+    host: { '(window:beforeunload)': 'handleBeforeUnload($event)' },
     standalone: true,
     imports: [
         NgClass,
@@ -75,7 +76,6 @@ export class ShelfDetailPageComponent {
     private readonly destroyRef = inject(DestroyRef);
 
     private pendingSlotId: string | null = null;
-    private readonly loads = new Subject<string | null>();
     private readonly mutations = new Subject<() => Observable<ShelfWithLayout>>();
     private readonly highlightTimers = new Map<string, ReturnType<typeof setTimeout>>();
     readonly pendingWrites = signal(0);
@@ -84,6 +84,7 @@ export class ShelfDetailPageComponent {
 
     readonly loading = signal(false);
     readonly savingLayout = signal(false);
+    private readonly saving = computed(() => this.pendingWrites() > 0 || this.savingLayout());
     readonly shelf = signal<ShelfWithLayout | null>(null);
     private readonly selectedId = signal<string | null>(null);
     readonly selectedSlot = computed(() => {
@@ -115,9 +116,10 @@ export class ShelfDetailPageComponent {
     );
 
     constructor() {
-        this.loads
+        this.route.paramMap
             .pipe(
-                switchMap((id) => {
+                switchMap((params) => {
+                    const id = params.get('id');
                     this.shelf.set(null);
                     this.mode.set('view');
                     this.savingLayout.set(false);
@@ -139,7 +141,7 @@ export class ShelfDetailPageComponent {
             )
             .subscribe((shelf) => {
                 this.shelf.set(shelf);
-                this.highlightSlotFromQuery();
+                if (!this.highlightSlotFromQuery()) this.selectedId.set(shelf.slots[0]?.id ?? null);
                 this.resetLayout();
             });
 
@@ -162,13 +164,23 @@ export class ShelfDetailPageComponent {
                 if (this.shelf()?.shelf.id === updated.shelf.id) this.shelf.set(updated);
             });
         this.destroyRef.onDestroy(() => this.clearHighlights());
-        this.route.paramMap
-            .pipe(takeUntilDestroyed(this.destroyRef))
-            .subscribe((params) => this.loads.next(params.get('id')));
         this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
             this.pendingSlotId = params.get('slot');
             this.highlightSlotFromQuery();
         });
+    }
+
+    canDeactivate(): boolean {
+        if (!this.saving()) return true;
+        this.notification.warn('Your shelf is still saving. Wait for it to finish before leaving.');
+        return false;
+    }
+
+    handleBeforeUnload(event: BeforeUnloadEvent): void {
+        if (this.saving()) {
+            event.preventDefault();
+            event.returnValue = '';
+        }
     }
 
     private enqueue(run: () => Observable<ShelfWithLayout>): void {

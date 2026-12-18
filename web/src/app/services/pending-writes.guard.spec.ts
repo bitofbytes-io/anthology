@@ -5,25 +5,19 @@ import { TestBed } from '@angular/core/testing';
 import { Router, RouterStateSnapshot, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 
-import { addItemDeactivateGuard } from './add-item.guard';
-import type { AddItemPageComponent } from './add-item-page.component';
-import { environment } from '../../config/environment';
-import { authInterceptor } from '../../services/auth.interceptor';
-import { AuthService } from '../../services/auth.service';
+import { pendingWritesGuard } from './pending-writes.guard';
+import { environment } from '../config/environment';
+import { authInterceptor } from './auth.interceptor';
+import { AuthService } from './auth.service';
 
-describe('addItemDeactivateGuard', () => {
+describe('pendingWritesGuard', () => {
     describe('destinations', () => {
         let signedIn: boolean;
-        let page: { canDeactivate: ReturnType<typeof vi.fn> };
+        let page: { canDeactivate: ReturnType<typeof vi.fn<() => boolean>> };
 
         const guard = (url: string) =>
             TestBed.runInInjectionContext(() =>
-                addItemDeactivateGuard(
-                    page as unknown as AddItemPageComponent,
-                    {} as never,
-                    {} as never,
-                    { url } as RouterStateSnapshot,
-                ),
+                pendingWritesGuard(page, {} as never, {} as never, { url } as RouterStateSnapshot),
             );
 
         beforeEach(() => {
@@ -94,7 +88,7 @@ describe('addItemDeactivateGuard', () => {
                         {
                             path: 'items/add',
                             component: SavingPageStub,
-                            canDeactivate: [addItemDeactivateGuard],
+                            canDeactivate: [pendingWritesGuard],
                         },
                         { path: 'login', component: BlankStub },
                         { path: '', component: BlankStub },

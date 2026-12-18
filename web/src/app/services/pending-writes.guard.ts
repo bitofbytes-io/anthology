@@ -1,15 +1,14 @@
 import { inject } from '@angular/core';
 import { CanDeactivateFn, PRIMARY_OUTLET, Router } from '@angular/router';
 
-import { AuthService } from '../../services/auth.service';
-import type { AddItemPageComponent } from './add-item-page.component';
+import { AuthService } from './auth.service';
 
 /**
- * Keeps the Add Item page open while a CSV import is saving, except for the
+ * Keeps a page open while writes are pending, except for the
  * redirect to sign-in that follows a logout or an expired session: once the
  * session is cleared, the user must be able to reach the login page.
  */
-export const addItemDeactivateGuard: CanDeactivateFn<AddItemPageComponent> = (
+export const pendingWritesGuard: CanDeactivateFn<{ canDeactivate(): boolean }> = (
     component,
     _currentRoute,
     _currentState,

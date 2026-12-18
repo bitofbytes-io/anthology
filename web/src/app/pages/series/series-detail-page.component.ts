@@ -96,6 +96,7 @@ export class SeriesDetailPageComponent implements OnInit {
     viewShelf(item: Item): void {
         openShelf(this.router, item);
     }
+
     editItem(item: Item): void {
         this.router.navigate(['/items', item.id, 'edit']);
     }
@@ -185,6 +186,7 @@ export class SeriesDetailPageComponent implements OnInit {
                 switchMap(() =>
                     this.seriesService.delete(currentSeries.seriesName).pipe(
                         tap((response) => {
+                            if (this.series() !== currentSeries) return;
                             this.notification.success(
                                 `Series deleted. ${response.itemsUpdated} item${response.itemsUpdated === 1 ? '' : 's'} updated.`,
                             );

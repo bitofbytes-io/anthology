@@ -90,7 +90,8 @@ describe(ItemFormComponent.name, () => {
         ['currentPage', 'pageCount', 'maxPages', 150],
         ['volumeNumber', 'totalVolumes', 'exceedsTotal', null],
     ] as const)('revalidates %s when its total changes', (field, total, error, corrected) => {
-        const component = createComponent().componentInstance;
+        const fixture = createComponent();
+        const component = fixture.componentInstance;
         const saveSpy = vi.fn();
         component.save.subscribe(saveSpy);
         component.form.patchValue({
@@ -102,6 +103,10 @@ describe(ItemFormComponent.name, () => {
 
         component.submit();
         expect(component.form.get(field)?.hasError(error)).toBe(true);
+        fixture.detectChanges();
+        expect(
+            fixture.nativeElement.querySelector(`input[formControlName="${field}"]`),
+        ).toBeTruthy();
         expect(saveSpy).not.toHaveBeenCalled();
 
         component.form.patchValue({ [total]: corrected });

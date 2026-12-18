@@ -129,10 +129,15 @@ describe('Shelf layout removal confirmation', () => {
         page.onItemSelected('book');
         page.onItemRemoved('book');
         expect(service.removeItem).not.toHaveBeenCalled();
+        expect(page.canDeactivate()).toBe(false);
+        const leave = new Event('beforeunload', { cancelable: true });
+        page.handleBeforeUnload(leave as BeforeUnloadEvent);
+        expect(leave.defaultPrevented).toBe(true);
         response.next(layout());
         response.complete();
         expect(page.shelf()).toBe(final);
         expect(page.pendingWrites()).toBe(0);
+        expect(page.canDeactivate()).toBe(true);
     });
 
     it('counts distinct books across staged row removals and waits for confirmation', () => {

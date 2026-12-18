@@ -6,6 +6,7 @@ import {
     OnInit,
     Output,
     SimpleChanges,
+    viewChild,
     inject,
     ChangeDetectionStrategy,
 } from '@angular/core';
@@ -83,6 +84,7 @@ export class ItemFormComponent implements OnChanges, OnInit {
     @Output() readonly deleteRequested = new EventEmitter<void>();
     @Output() readonly resyncRequested = new EventEmitter<void>();
 
+    private readonly bookDetails = viewChild(BookDetailsComponent);
     readonly itemTypeOptions = Object.entries(ITEM_TYPE_LABELS) as [ItemType, string][];
     coverImageError: string | null = null;
 
@@ -193,6 +195,7 @@ export class ItemFormComponent implements OnChanges, OnInit {
     submit(): void {
         if (this.form.invalid) {
             this.form.markAllAsTouched();
+            this.revealSeriesErrors();
             return;
         }
 
@@ -215,10 +218,21 @@ export class ItemFormComponent implements OnChanges, OnInit {
         }
 
         if (!this.validateBookTotals('submit')) {
+            this.revealSeriesErrors();
             return;
         }
 
         this.save.emit(value);
+    }
+
+    private revealSeriesErrors(): void {
+        if (
+            ['seriesName', 'volumeNumber', 'totalVolumes'].some(
+                (key) => this.form.get(key)?.invalid,
+            )
+        ) {
+            this.bookDetails()?.expandSeries(true);
+        }
     }
 
     clearReleaseYear(): void {
