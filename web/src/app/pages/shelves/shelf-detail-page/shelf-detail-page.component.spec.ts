@@ -1,9 +1,10 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { MatDialog } from '@angular/material/dialog';
-import { of, Subject } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { ShelfDetailPageComponent } from './shelf-detail-page.component';
+import { NotificationService } from '../../../services/notification.service';
 import { ShelfService } from '../../../services/shelf.service';
 import { ShelfWithLayout } from '../../../models/shelf';
 
@@ -69,7 +70,13 @@ function layout(): ShelfWithLayout {
 
 describe('Shelf layout removal confirmation', () => {
     const dialog = { open: vi.fn() };
-    const service = { updateLayout: vi.fn() };
+    const service = {
+        updateLayout: vi.fn(),
+        get: vi.fn(),
+        assignItem: vi.fn(),
+        removeItem: vi.fn(),
+        scanAndAssign: vi.fn(),
+    };
     let decision: Subject<'confirm' | 'cancel'>;
 
     beforeEach(async () => {
@@ -95,6 +102,85 @@ describe('Shelf layout removal confirmation', () => {
         component.resetLayout();
         return component;
     }
+
+    it('discards late route responses and resolves the slot in the current shelf', () => {
+        const params = new Subject<ReturnType<typeof convertToParamMap>>();
+        TestBed.overrideProvider(ActivatedRoute, {
+            useValue: { paramMap: params, queryParamMap: of(convertToParamMap({ slot: 'slot1' })) },
+        });
+        const a = new Subject<ShelfWithLayout>();
+        const b = new Subject<ShelfWithLayout>();
+        service.get.mockReturnValueOnce(a).mockReturnValueOnce(b);
+        const page = TestBed.createComponent(ShelfDetailPageComponent).componentInstance;
+        params.next(convertToParamMap({ id: 'a' }));
+        params.next(convertToParamMap({ id: 'b' }));
+        const current = layout();
+        current.shelf.id = 'b';
+        b.next(current);
+        a.next(layout());
+        expect(page.shelf()).toBe(current);
+        expect(page.selectedSlot()).toBe(current.slots[1]);
+    });
+
+    it('queues placement changes until the preceding response has arrived', () => {
+        const page = component();
+        const response = new Subject<ShelfWithLayout>();
+        service.assignItem.mockReturnValueOnce(response);
+        const final = layout();
+        service.removeItem.mockReturnValueOnce(throwError(() => ({ status: 409 })));
+        service.get.mockReturnValueOnce(of(final));
+        page.onItemSelected('book');
+        page.onItemRemoved('book0');
+        expect(service.removeItem).not.toHaveBeenCalled();
+        expect(page.canDeactivate()).toBe(false);
+        const leave = new Event('beforeunload', { cancelable: true });
+        page.handleBeforeUnload(leave as BeforeUnloadEvent);
+        expect(leave.defaultPrevented).toBe(true);
+        const replaced = layout();
+        replaced.placements[0].placement.id = 'replacement';
+        response.next(replaced);
+        response.complete();
+        expect(service.removeItem).toHaveBeenCalledWith(
+            expect.objectContaining({ id: 'p0', itemId: 'book0' }),
+        );
+        expect(service.get).toHaveBeenCalledWith('shelf');
+        expect(page.shelf()).toBe(final);
+        expect(page.pendingWrites()).toBe(0);
+        expect(page.canDeactivate()).toBe(true);
+    });
+
+    it('reloads a conflicting scan before permitting the next shelf change', () => {
+        const page = component();
+        const warn = vi.spyOn(TestBed.inject(NotificationService), 'warn');
+        const refresh = new Subject<ShelfWithLayout>();
+        service.scanAndAssign.mockReturnValueOnce(throwError(() => ({ status: 409 })));
+        service.get.mockReturnValueOnce(refresh);
+        page.onBarcodeScanned('9780306406157');
+        expect(service.get).toHaveBeenCalledWith('shelf');
+        expect(page.pendingWrites()).toBe(1);
+        expect(warn).not.toHaveBeenCalled();
+        const current = layout();
+        current.placements = [];
+        refresh.next(current);
+        refresh.complete();
+        expect(page.shelf()).toBe(current);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('current placement'));
+        expect(page.pendingWrites()).toBe(0);
+        expect(service.scanAndAssign).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports discarded work when sign-out closes the page with a queued action', () => {
+        const warn = vi.spyOn(TestBed.inject(NotificationService), 'warn');
+        const fixture = TestBed.createComponent(ShelfDetailPageComponent);
+        const page = fixture.componentInstance;
+        page.shelf.set(layout());
+        service.assignItem.mockReturnValueOnce(new Subject<ShelfWithLayout>());
+        page.onItemSelected('first');
+        page.onItemRemoved('book0');
+        fixture.destroy();
+        expect(service.removeItem).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('Queued shelf changes'));
+    });
 
     it('counts distinct books across staged row removals and waits for confirmation', () => {
         const page = component();
@@ -150,7 +236,7 @@ describe('Shelf layout removal confirmation', () => {
             single.slots = single.slots.slice(0, 1);
             single.placements = single.placements.slice(0, 1);
             page.shelf.set(single);
-            page.selectedSlot.set(single.slots[0]);
+            page.onSlotSelected(single.slots[0]);
             page.resetLayout();
             if (removal === 'row') {
                 page.removeRow(0);

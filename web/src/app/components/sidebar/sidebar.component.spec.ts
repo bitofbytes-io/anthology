@@ -65,20 +65,21 @@ describe(SidebarComponent.name, () => {
         expect(footerActions.length).toBe(1);
     });
 
-    it('emits navigation and action events', () => {
-        const navigateSpy = vi.spyOn(fixture.componentInstance.navigate, 'emit');
+    it('closes routed links and emits commands only for actions', () => {
+        const closeSpy = vi.spyOn(fixture.componentInstance.closed, 'emit');
         const actionSpy = vi.spyOn(fixture.componentInstance.actionTriggered, 'emit');
         const compiled = fixture.nativeElement as HTMLElement;
 
         const firstNav = compiled.querySelector('.nav a.nav-link') as HTMLAnchorElement;
         firstNav.click();
-        expect(navigateSpy).toHaveBeenCalledWith('/');
+        expect(closeSpy).toHaveBeenCalledOnce();
 
         const contextualAction = compiled.querySelector(
             '.nav-section__actions .action-button',
         ) as HTMLButtonElement;
         contextualAction.click();
-        expect(actionSpy).toHaveBeenCalledWith('add-item');
+        expect(closeSpy).toHaveBeenCalledTimes(2);
+        expect(actionSpy).not.toHaveBeenCalled();
 
         const logoutAction = compiled.querySelector('.actions .action-button') as HTMLButtonElement;
         logoutAction.click();

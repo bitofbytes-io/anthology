@@ -19,9 +19,11 @@
             <mat-card>
                 @if (loading()) {
                     <mat-progress-bar mode="indeterminate"></mat-progress-bar>
-                }
-
-                @if (!hasResults()) {
+                } @else if (loadError()) {
+                    <p role="alert">{{ loadError() }}</p>
+                } @else if (isSeriesView() && !hasResults()) {
+                    <p>No series yet. Add a series name to a book to see it here.</p>
+                } @else if (!hasResults()) {
                     <app-items-empty-state
                         [isUnfiltered]="isUnfiltered"
                         [loading]="loading"
@@ -31,8 +33,9 @@
                     <app-items-series-view
                         [seriesData]="seriesData"
                         [expandedSeries]="expandedSeries"
-                        (seriesToggled)="toggleSeriesExpanded($event)"
+                        (seriesToggled)="setSeriesExpanded($event)"
                         (itemSelected)="startEdit($event)"
+                        (shelfLocationRequested)="viewShelfPlacement($event)"
                         (addMissingVolume)="addMissingVolume($event)"
                         (viewSeriesDetail)="viewSeriesDetail($event)"
                     ></app-items-series-view>
@@ -67,12 +70,14 @@
             </mat-card>
         </section>
 
-        <app-alpha-rail
-            [letters]="letterCounts()"
-            [activeLetter]="activeLetter()"
-            [style.top.px]="alphaRailTop()"
-            [style.--alpha-rail-max-height]="alphaRailMaxHeight()"
-            (letterSelected)="scrollToLetter($event)"
-        ></app-alpha-rail>
+        @if (!isSeriesView() && !loading() && !loadError()) {
+            <app-alpha-rail
+                [letters]="letterCounts()"
+                [activeLetter]="activeLetter()"
+                [style.top.px]="alphaRailTop()"
+                [style.--alpha-rail-max-height]="alphaRailMaxHeight()"
+                (letterSelected)="scrollToLetter($event)"
+            ></app-alpha-rail>
+        }
     </div>
 </div>

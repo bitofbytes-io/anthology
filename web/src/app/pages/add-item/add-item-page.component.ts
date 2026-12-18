@@ -23,6 +23,7 @@ import {
     DuplicateDialogResult,
 } from '../../components/duplicate-dialog/duplicate-dialog.component';
 import { DuplicateMatch, ItemForm } from '../../models';
+import { normalizeForm } from '../../models/item-form';
 import { ItemService } from '../../services/item.service';
 import { CsvImportComponent } from './csv-import/csv-import.component';
 import { LookupResultsComponent } from './lookup-results/lookup-results.component';
@@ -129,7 +130,7 @@ export class AddItemPageComponent implements OnInit {
         }
     }
 
-    async handleSave(formValue: ItemForm): Promise<void> {
+    async handleSave(raw: ItemForm): Promise<void> {
         if (this.busy()) {
             return;
         }
@@ -137,6 +138,7 @@ export class AddItemPageComponent implements OnInit {
         this.busy.set(true);
 
         try {
+            const formValue = normalizeForm(raw);
             const duplicates = await firstValueFrom(
                 this.itemService
                     .checkDuplicates({

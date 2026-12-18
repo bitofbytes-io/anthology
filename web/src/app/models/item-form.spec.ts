@@ -1,5 +1,5 @@
-import { BookStatus, Formats, Item } from '../../models';
-import { toFormValue } from './item-form.utils';
+import { BookStatus, Formats, Item } from './index';
+import { editConflict, seriesLength, toFormValue } from './item-form';
 
 describe('toFormValue', () => {
     const item: Item = {
@@ -15,6 +15,31 @@ describe('toFormValue', () => {
         createdAt: '2024-01-01T00:00:00Z',
         updatedAt: '2024-01-01T00:00:00Z',
     };
+
+    it('counts trimmed series names in Unicode code points like the API', () => {
+        expect(seriesLength('  ' + '📚'.repeat(200) + '  ')).toBe(200);
+        expect(seriesLength('📚'.repeat(201))).toBe(201);
+    });
+
+    it('recognizes edits discarded by concurrent type or status changes', () => {
+        const read = { ...item, readingStatus: BookStatus.Read, currentPage: null };
+        expect(editConflict(read, { currentPage: 30 })).toBe(true);
+        expect(editConflict(read, { title: 'New title' })).toBe(false);
+        const game: Item = {
+            ...item,
+            itemType: 'game',
+            pageCount: null,
+            readingStatus: BookStatus.None,
+            currentPage: null,
+        };
+        expect(editConflict(game, { isbn13: '9780306406157' })).toBe(true);
+        expect(
+            editConflict(game, { isbn13: '', pageCount: null, readingStatus: BookStatus.None }),
+        ).toBe(false);
+        expect(editConflict(item, { platform: '', ageGroup: '  ' })).toBe(false);
+        expect(editConflict(item, { platform: 'PC' })).toBe(true);
+        expect(editConflict(item, { currentPage: 30 })).toBe(false);
+    });
 
     it('returns empty defaults when neither item nor draft is given', () => {
         expect(toFormValue(null, null)).toEqual(

@@ -1,3 +1,4 @@
+import { openShelf } from '../items/items.utils';
 import {
     Component,
     DestroyRef,
@@ -14,7 +15,7 @@ import { MatChipsModule } from '@angular/material/chips';
 import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
-import { catchError, EMPTY, filter, finalize, switchMap, tap } from 'rxjs';
+import { catchError, EMPTY, filter, finalize, Subject, switchMap, takeUntil, tap } from 'rxjs';
 
 import { Item, SeriesSummary, SERIES_STATUS_LABELS } from '../../models';
 import { SeriesService } from '../../services/series.service';
@@ -54,26 +55,28 @@ export class SeriesDetailPageComponent implements OnInit {
     private readonly dialog = inject(MatDialog);
     private readonly destroyRef = inject(DestroyRef);
 
+    private readonly seriesSaved = new Subject<void>();
+
     readonly statusLabels = SERIES_STATUS_LABELS;
     readonly series = signal<SeriesSummary | null>(null);
     readonly loading = signal(true);
     readonly busy = signal(false);
 
     ngOnInit(): void {
-        this.route.queryParams
+        this.route.queryParamMap
             .pipe(
                 switchMap((params) => {
-                    const name = params['name'];
+                    const name = params.get('name')?.trim();
                     if (!name) {
-                        this.router.navigate(['/items']);
+                        this.router.navigate(['/']);
                         return EMPTY;
                     }
+                    if (this.series()?.seriesName === name) return EMPTY;
+                    this.series.set(null);
                     this.loading.set(true);
                     return this.seriesService.get(name).pipe(
-                        tap((series) => {
-                            this.series.set(series);
-                            this.loading.set(false);
-                        }),
+                        takeUntil(this.seriesSaved),
+                        tap((series) => this.showSeries(series)),
                         catchError(() => {
                             this.notification.error('Unable to load series details.');
                             this.loading.set(false);
@@ -87,7 +90,11 @@ export class SeriesDetailPageComponent implements OnInit {
     }
 
     goBack(): void {
-        this.router.navigate(['/items']);
+        this.router.navigate(['/']);
+    }
+
+    viewShelf(item: Item): void {
+        openShelf(this.router, item);
     }
 
     editItem(item: Item): void {
@@ -105,6 +112,15 @@ export class SeriesDetailPageComponent implements OnInit {
                 volumeNumber,
             },
         });
+    }
+
+    private showSeries(series: SeriesSummary): void {
+        this.series.set(series);
+        this.loading.set(false);
+    }
+
+    private isCurrentSeries(series: SeriesSummary): boolean {
+        return this.route.snapshot.queryParamMap.get('name')?.trim() === series.seriesName;
     }
 
     openEditDialog(): void {
@@ -131,7 +147,9 @@ export class SeriesDetailPageComponent implements OnInit {
                 switchMap((result) =>
                     this.seriesService.update(currentSeries.seriesName, result.newName).pipe(
                         tap((updated) => {
-                            this.series.set(updated);
+                            if (!this.isCurrentSeries(currentSeries)) return;
+                            this.seriesSaved.next();
+                            this.showSeries(updated);
                             this.notification.success('Series renamed successfully.');
                             // Update URL without reloading
                             this.router.navigate([], {
@@ -178,10 +196,12 @@ export class SeriesDetailPageComponent implements OnInit {
                 switchMap(() =>
                     this.seriesService.delete(currentSeries.seriesName).pipe(
                         tap((response) => {
+                            if (!this.isCurrentSeries(currentSeries)) return;
+                            this.seriesSaved.next();
                             this.notification.success(
                                 `Series deleted. ${response.itemsUpdated} item${response.itemsUpdated === 1 ? '' : 's'} updated.`,
                             );
-                            this.router.navigate(['/items']);
+                            this.router.navigate(['/']);
                         }),
                         catchError(() => {
                             this.notification.error('Unable to delete series.');

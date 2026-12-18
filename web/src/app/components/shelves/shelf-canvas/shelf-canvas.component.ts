@@ -32,13 +32,6 @@ export interface SlotSelectionEvent {
     colIndex: number;
 }
 
-export interface CornerDragStartEvent {
-    rowIndex: number;
-    colIndex: number;
-    corner: CornerPosition;
-    event: PointerEvent;
-}
-
 export interface SlotPositionUpdate {
     rowIndex: number;
     colIndex: number;

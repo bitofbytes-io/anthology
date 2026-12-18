@@ -1,4 +1,4 @@
-import { parseInteger, parseNumber } from '../../../components/item-form/item-form.utils';
+import { parseInteger, parseNumber } from '../../../models/item-form';
 import { ItemForm } from '../../../models';
 import { SearchCategoryConfig } from './search-categories';
 

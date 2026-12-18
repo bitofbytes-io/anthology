@@ -1,3 +1,4 @@
+import { editConflict, itemChanges } from '../../models/item-form';
 import { Component, DestroyRef, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -53,17 +54,29 @@ export class EditItemPageComponent {
 
     handleSave(formValue: ItemForm): void {
         const current = this.item();
-        if (!current || this.busy()) {
+        if (!current || this.busy() || this.resyncing()) {
             return;
         }
 
+        const changes = itemChanges(current, formValue);
+        if (!Object.keys(changes).length) {
+            this.navigateBack();
+            return;
+        }
         this.busy.set(true);
         this.itemService
-            .update(current.id, formValue)
+            .update(current.id, changes)
             .pipe(takeUntilDestroyed(this.destroyRef))
             .subscribe({
                 next: (item) => {
                     this.busy.set(false);
+                    if (editConflict(item, changes)) {
+                        this.item.set(item);
+                        this.notification.warn(
+                            'The item type or reading status changed. Some details were not saved. Review them before saving again.',
+                        );
+                        return;
+                    }
                     this.notification.success(`Updated "${item.title}"`);
                     this.navigateBack();
                 },
@@ -78,7 +91,7 @@ export class EditItemPageComponent {
 
     handleDelete(): void {
         const current = this.item();
-        if (!current || this.busy()) {
+        if (!current || this.busy() || this.resyncing()) {
             return;
         }
 

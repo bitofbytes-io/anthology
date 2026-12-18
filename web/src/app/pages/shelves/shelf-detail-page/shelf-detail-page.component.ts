@@ -14,7 +14,17 @@ import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { finalize } from 'rxjs';
+import {
+    EMPTY,
+    Observable,
+    Subject,
+    catchError,
+    concatMap,
+    finalize,
+    of,
+    switchMap,
+    tap,
+} from 'rxjs';
 import { MatDialog } from '@angular/material/dialog';
 import {
     ConfirmDeleteDialogComponent,
@@ -48,6 +58,7 @@ type DraftSlot = Omit<LayoutSlotData, 'rowIndex' | 'colIndex'>;
 
 @Component({
     selector: 'app-shelf-detail-page',
+    host: { '(window:beforeunload)': 'handleBeforeUnload($event)' },
     standalone: true,
     imports: [
         NgClass,
@@ -66,7 +77,6 @@ type DraftSlot = Omit<LayoutSlotData, 'rowIndex' | 'colIndex'>;
 })
 export class ShelfDetailPageComponent {
     private static readonly DEFAULT_SLOT_MARGIN = 0.02;
-    private static readonly SCAN_DEBOUNCE_MS = 3000;
 
     private readonly route = inject(ActivatedRoute);
     private readonly dialog = inject(MatDialog);
@@ -76,22 +86,27 @@ export class ShelfDetailPageComponent {
     private readonly destroyRef = inject(DestroyRef);
 
     private pendingSlotId: string | null = null;
-    private lastScannedISBN: string | null = null;
-    private lastScanTime: number = 0;
-    private recentlyScannedItems = new Set<string>();
+    private readonly mutations = new Subject<() => Observable<ShelfWithLayout>>();
+    private readonly highlightTimers = new Map<string, ReturnType<typeof setTimeout>>();
+    readonly pendingWrites = signal(0);
 
     @ViewChild(SlotSidebarComponent) sidebarComponent?: SlotSidebarComponent;
 
     readonly loading = signal(false);
     readonly savingLayout = signal(false);
+    private readonly saving = computed(() => this.pendingWrites() > 0 || this.savingLayout());
     readonly shelf = signal<ShelfWithLayout | null>(null);
-    readonly selectedSlot = signal<ShelfSlot | null>(null);
+    private readonly selectedId = signal<string | null>(null);
+    readonly selectedSlot = computed(() => {
+        const slots = this.shelf()?.slots ?? [];
+        return slots.find((slot) => slot.id === this.selectedId()) ?? slots[0] ?? null;
+    });
     readonly displaced = signal<PlacementWithItem[]>([]);
     readonly mode = signal<'view' | 'edit'>('view');
     readonly activeLayoutSelection = signal<SlotSelectionEvent | null>(null);
 
     readonly unplacedItems = computed(() => this.shelf()?.unplaced ?? []);
-    readonly recentlyScannedIds = computed(() => this.recentlyScannedItems);
+    readonly recentlyScannedIds = signal(new Set<string>());
 
     /**
      * The layout being edited, as rows of slots. A row stays, empty, after its
@@ -111,44 +126,85 @@ export class ShelfDetailPageComponent {
     );
 
     constructor() {
-        this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
-            const id = params.get('id');
-            if (!id) {
-                this.shelf.set(null);
-                return;
-            }
-            this.mode.set('view');
-            this.displaced.set([]);
-            this.selectedSlot.set(null);
-            this.loadShelf(id);
-        });
+        this.route.paramMap
+            .pipe(
+                switchMap((params) => {
+                    const id = params.get('id');
+                    this.shelf.set(null);
+                    this.mode.set('view');
+                    this.savingLayout.set(false);
+                    this.activeLayoutSelection.set(null);
+                    this.displaced.set([]);
+                    this.selectedId.set(null);
+                    this.clearHighlights();
+                    this.loading.set(!!id);
+                    if (!id) return EMPTY;
+                    return this.shelfService.get(id).pipe(
+                        catchError(() => {
+                            this.notification.error('Could not load shelf.');
+                            return EMPTY;
+                        }),
+                        finalize(() => this.loading.set(false)),
+                    );
+                }),
+                takeUntilDestroyed(this.destroyRef),
+            )
+            .subscribe((shelf) => {
+                this.shelf.set(shelf);
+                if (!this.highlightSlotFromQuery()) this.selectedId.set(shelf.slots[0]?.id ?? null);
+                this.resetLayout();
+            });
 
+        // Apply full-layout responses in write order. A navigation must never
+        // replace the newly selected shelf with an earlier action's response.
+        this.mutations
+            .pipe(
+                concatMap((run) =>
+                    run().pipe(
+                        catchError(() => {
+                            this.notification.error('Unable to update shelf.');
+                            return EMPTY;
+                        }),
+                        finalize(() => this.pendingWrites.update((n) => n - 1)),
+                    ),
+                ),
+                takeUntilDestroyed(this.destroyRef),
+            )
+            .subscribe((updated) => {
+                if (this.shelf()?.shelf.id === updated.shelf.id) this.shelf.set(updated);
+            });
+        this.destroyRef.onDestroy(() => {
+            this.clearHighlights();
+            // The navigation guard always permits sign-out. After teardown the
+            // active request has finalized and only unsent actions remain.
+            if (this.pendingWrites() > 0) {
+                this.notification.warn(
+                    'Queued shelf changes were canceled. Check the shelf after signing in again.',
+                );
+            }
+        });
         this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
             this.pendingSlotId = params.get('slot');
             this.highlightSlotFromQuery();
         });
     }
 
-    loadShelf(id: string): void {
-        this.loading.set(true);
-        this.shelfService
-            .get(id)
-            .pipe(takeUntilDestroyed(this.destroyRef))
-            .subscribe({
-                next: (shelf) => {
-                    this.shelf.set(shelf);
-                    this.loading.set(false);
-                    const highlighted = this.highlightSlotFromQuery();
-                    if (!highlighted && !this.selectedSlot()) {
-                        this.selectedSlot.set(shelf.slots[0] ?? null);
-                    }
-                    this.resetLayout();
-                },
-                error: () => {
-                    this.loading.set(false);
-                    this.notification.error('Could not load shelf.');
-                },
-            });
+    canDeactivate(): boolean {
+        if (!this.saving()) return true;
+        this.notification.warn('Your shelf is still saving. Wait for it to finish before leaving.');
+        return false;
+    }
+
+    handleBeforeUnload(event: BeforeUnloadEvent): void {
+        if (this.saving()) {
+            event.preventDefault();
+            event.returnValue = '';
+        }
+    }
+
+    private enqueue(run: () => Observable<ShelfWithLayout>): void {
+        this.pendingWrites.update((n) => n + 1);
+        this.mutations.next(run);
     }
 
     resetLayout(): void {
@@ -184,13 +240,14 @@ export class ShelfDetailPageComponent {
         if (!slot) {
             return false;
         }
-        this.selectedSlot.set(slot);
+        this.selectedId.set(slot.id);
         this.pendingSlotId = null;
         return true;
     }
 
     // Mode management
     startEdit(): void {
+        if (this.pendingWrites()) return;
         this.mode.set('edit');
         this.activeLayoutSelection.set(null);
         this.resetLayout();
@@ -322,13 +379,9 @@ export class ShelfDetailPageComponent {
             .pipe(takeUntilDestroyed(this.destroyRef))
             .subscribe({
                 next: (response) => {
+                    if (this.shelf()?.shelf.id !== shelfID) return;
                     this.shelf.set(response.shelf);
-                    const selectedId = this.selectedSlot()?.id;
-                    this.selectedSlot.set(
-                        response.shelf.slots.find((slot) => slot.id === selectedId) ??
-                            response.shelf.slots[0] ??
-                            null,
-                    );
+                    this.selectedId.set(this.selectedSlot()?.id ?? null);
                     this.displaced.set(response.displaced ?? []);
                     this.savingLayout.set(false);
                     this.mode.set('view');
@@ -336,6 +389,7 @@ export class ShelfDetailPageComponent {
                     this.notification.success('Layout updated');
                 },
                 error: (err) => {
+                    if (this.shelf()?.shelf.id !== shelfID) return;
                     this.savingLayout.set(false);
                     const message = err?.error?.error ?? 'Could not save layout';
                     this.notification.error(message);
@@ -345,7 +399,7 @@ export class ShelfDetailPageComponent {
 
     // Canvas event handlers
     onSlotSelected(slot: ShelfSlot): void {
-        this.selectedSlot.set(slot);
+        this.selectedId.set(slot.id);
     }
 
     onLayoutSlotSelected(event: SlotSelectionEvent): void {
@@ -367,100 +421,115 @@ export class ShelfDetailPageComponent {
     }
 
     // Sidebar event handlers
-    assignedItems(slotId: string): PlacementWithItem[] {
+    readonly assignedItems = computed(() => {
+        const slotId = this.selectedSlot()?.id;
         return (this.shelf()?.placements ?? [])
             .filter((p) => p.placement.shelfSlotId === slotId)
             .sort((a, b) =>
                 a.item.title.localeCompare(b.item.title, undefined, { sensitivity: 'base' }),
             );
-    }
+    });
 
     onItemRemoved(itemId: string): void {
-        const slot = this.selectedSlot();
-        const shelf = this.shelf();
-        if (!slot || !shelf) {
-            return;
-        }
-        this.shelfService
-            .removeItem(shelf.shelf.id, slot.id, itemId)
-            .pipe(takeUntilDestroyed(this.destroyRef))
-            .subscribe({
-                next: (updated) => this.shelf.set(updated),
-                error: () => this.notification.error('Unable to remove item'),
-            });
+        // Keep the identity the owner saw, even if the queue refreshes the shelf first.
+        const placement = this.assignedItems().find((p) => p.item.id === itemId)?.placement;
+        if (!placement) return;
+        this.enqueue(() =>
+            this.shelfService.removeItem(placement).pipe(
+                catchError((err) => {
+                    if (err.status === 409) return this.reloadShelf(placement.shelfId, 'conflict');
+                    throw err;
+                }),
+            ),
+        );
     }
 
     onItemSelected(itemId: string): void {
         const slot = this.selectedSlot();
-        const shelf = this.shelf();
-        if (!slot || !shelf) {
-            return;
-        }
-        this.shelfService
-            .assignItem(shelf.shelf.id, slot.id, itemId)
-            .pipe(takeUntilDestroyed(this.destroyRef))
-            .subscribe({
-                next: (updated) => this.shelf.set(updated),
-                error: () => this.notification.error('Unable to assign item'),
-            });
+        if (slot) this.enqueue(() => this.shelfService.assignItem(slot.shelfId, slot.id, itemId));
     }
 
     onBarcodeScanned(isbn: string): void {
-        const now = Date.now();
-
-        if (
-            isbn === this.lastScannedISBN &&
-            now - this.lastScanTime < ShelfDetailPageComponent.SCAN_DEBOUNCE_MS
-        ) {
-            this.notification.info('Item already scanned. Wait a moment before scanning again.', {
-                duration: 2000,
-            });
-            this.sidebarComponent?.reportScanComplete();
-            return;
-        }
-
-        this.lastScannedISBN = isbn;
-        this.lastScanTime = now;
-
-        const shelf = this.shelf();
         const slot = this.selectedSlot();
-
-        if (!shelf || !slot) {
+        const sidebar = this.sidebarComponent;
+        if (!slot) {
             this.notification.warn('No slot selected', { duration: 3000 });
-            this.sidebarComponent?.reportScanComplete();
+            sidebar?.reportScanComplete();
             return;
         }
-
-        this.shelfService
-            .scanAndAssign(shelf.shelf.id, slot.id, isbn)
-            .pipe(
-                takeUntilDestroyed(this.destroyRef),
-                finalize(() => this.sidebarComponent?.reportScanComplete()),
-            )
-            .subscribe({
-                next: (result) => {
-                    this.handleScanSuccess(result.item.id, result.item.title, result.status);
-                    this.loadShelf(shelf.shelf.id);
-                },
-                error: (err) => {
-                    console.error('Scan failed', err);
-                    const message = err.error?.error || 'Could not scan item. Please try again.';
-                    this.notification.error(message);
-                },
-            });
+        // ScanFeedback already suppresses repeated detections and concurrent scans.
+        this.enqueue(() =>
+            this.shelfService.scanAndAssign(slot.shelfId, slot.id, isbn).pipe(
+                catchError((err) => {
+                    if (err.status === 409) return of(null);
+                    this.notification.error(
+                        err.error?.error || 'Could not scan item. Please try again.',
+                    );
+                    return EMPTY;
+                }),
+                switchMap((result) => {
+                    if (this.shelf()?.shelf.id !== slot.shelfId) return EMPTY;
+                    if (result) {
+                        this.handleScanSuccess(
+                            result.item.id,
+                            result.item.title,
+                            result.status,
+                            slot,
+                        );
+                    }
+                    return this.reloadShelf(slot.shelfId, result ? 'saved' : 'conflict');
+                }),
+                finalize(() => sidebar?.reportScanComplete()),
+            ),
+        );
     }
 
-    private handleScanSuccess(itemId: string, title: string, status: ScanStatus): void {
-        this.recentlyScannedItems.add(itemId);
+    private reloadShelf(
+        shelfId: string,
+        outcome: 'saved' | 'conflict',
+    ): Observable<ShelfWithLayout> {
+        return this.shelfService.get(shelfId).pipe(
+            tap(() => {
+                if (outcome === 'conflict' && this.shelf()?.shelf.id === shelfId) {
+                    this.notification.warn(
+                        'The shelf changed. Check the current placement before trying again.',
+                    );
+                }
+            }),
+            catchError(() => {
+                if (this.shelf()?.shelf.id === shelfId) {
+                    this.notification.error(
+                        outcome === 'saved'
+                            ? 'Scan saved. Reload to see the updated shelf.'
+                            : 'The shelf changed. Reload before trying again.',
+                    );
+                }
+                return EMPTY;
+            }),
+        );
+    }
 
-        setTimeout(() => {
-            this.recentlyScannedItems.delete(itemId);
-        }, 5000);
+    private clearHighlights(): void {
+        for (const timer of this.highlightTimers.values()) clearTimeout(timer);
+        this.highlightTimers.clear();
+        this.recentlyScannedIds.set(new Set());
+    }
 
-        const slot = this.selectedSlot();
-        if (!slot) {
-            return;
-        }
+    private handleScanSuccess(
+        itemId: string,
+        title: string,
+        status: ScanStatus,
+        slot: ShelfSlot,
+    ): void {
+        clearTimeout(this.highlightTimers.get(itemId));
+        this.highlightTimers.set(
+            itemId,
+            setTimeout(() => {
+                this.highlightTimers.delete(itemId);
+                this.recentlyScannedIds.set(new Set(this.highlightTimers.keys()));
+            }, 5000),
+        );
+        this.recentlyScannedIds.set(new Set(this.highlightTimers.keys()));
 
         if (status === 'created') {
             this.notification.success(`Added: ${title}`);

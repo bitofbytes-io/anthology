@@ -29,10 +29,6 @@ export class AuthService {
         return this.session?.authenticated === true;
     }
 
-    getUser(): User | null {
-        return this.session?.user ?? null;
-    }
-
     ensureSession(): Observable<boolean> {
         if (this.session) {
             return of(this.session.authenticated);
@@ -44,8 +40,8 @@ export class AuthService {
             }),
             map((status) => status.authenticated),
             catchError((error: HttpErrorResponse) => {
-                this.markUnauthenticated();
-                if (error.status === 401 || error.status === 0) {
+                if (error.status === 401) {
+                    this.markUnauthenticated();
                     return of(false);
                 }
                 return throwError(() => error);

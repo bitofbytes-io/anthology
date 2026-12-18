@@ -155,6 +155,14 @@ describe(ItemsPageComponent.name, () => {
         await fixture.whenStable();
         expect(header.getAttribute('aria-expanded')).toBe('true');
         expect(page.querySelector('.volumes-grid .item-card')?.textContent).toContain('Anathem');
+        expect(page.querySelector('.type-select')).toBeNull();
+        expect(page.querySelector('app-alpha-rail')).toBeNull();
+        page.querySelector<HTMLButtonElement>('.volumes-grid .shelf-location-button')!.click();
+        page.querySelector<HTMLButtonElement>('.volumes-grid .series-button')!.click();
+        expect(navigate.mock.calls).toEqual([
+            [['/shelves', 's1'], { queryParams: { slot: 'slot1' } }],
+            [['/series'], { queryParams: { name: 'Test Series' } }],
+        ]);
     });
 
     it('renders a cover or placeholder and only offers series navigation for a series', () => {

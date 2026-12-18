@@ -20,7 +20,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
     catchError,
     combineLatest,
-    debounceTime,
+    timer,
     distinctUntilChanged,
     finalize,
     map,
@@ -29,7 +29,7 @@ import {
     switchMap,
 } from 'rxjs';
 
-import { Item, ItemType, ITEM_TYPE_LABELS } from '../../../models';
+import { Item, ItemType, TYPE_OPTIONS } from '../../../models';
 import { ItemService } from '../../../services/item.service';
 import { NotificationService } from '../../../services/notification.service';
 
@@ -67,14 +67,7 @@ export class ItemSearchComponent implements OnChanges {
     readonly searching = signal(false);
     readonly minSearchLength = ItemSearchComponent.MIN_SEARCH_LENGTH;
 
-    readonly typeOptions: Array<{ value: ItemTypeFilter; label: string }> = [
-        { value: 'all', label: 'All items' },
-        { value: 'book', label: ITEM_TYPE_LABELS.book },
-        { value: 'game', label: ITEM_TYPE_LABELS.game },
-        { value: 'movie', label: ITEM_TYPE_LABELS.movie },
-        { value: 'music', label: ITEM_TYPE_LABELS.music },
-    ];
-
+    readonly typeOptions = TYPE_OPTIONS;
     constructor() {
         this.initializeSearch();
     }
@@ -101,14 +94,14 @@ export class ItemSearchComponent implements OnChanges {
 
     handleSelection(itemId: string): void {
         this.itemSelected.emit(itemId);
-        this.searchControl.setValue('', { emitEvent: false });
+        this.searchControl.setValue('');
         this.searchResults.set([]);
     }
 
     private initializeSearch(): void {
         const query$ = this.searchControl.valueChanges.pipe(
             startWith(this.searchControl.value),
-            debounceTime(250),
+
             map((value) => (value ?? '').trim()),
             distinctUntilChanged(),
         );
@@ -116,7 +109,11 @@ export class ItemSearchComponent implements OnChanges {
 
         combineLatest([query$, type$])
             .pipe(
-                switchMap(([query, type]) => this.queryItems(query, type)),
+                switchMap(([query, type]) =>
+                    query.length < this.minSearchLength
+                        ? of<Item[]>([])
+                        : timer(250).pipe(switchMap(() => this.queryItems(query, type))),
+                ),
                 takeUntilDestroyed(this.destroyRef),
             )
             .subscribe((results) => {
@@ -125,12 +122,6 @@ export class ItemSearchComponent implements OnChanges {
     }
 
     private queryItems(query: string, typeFilter: ItemTypeFilter) {
-        if (query.length < this.minSearchLength) {
-            this.searchResults.set([]);
-            this.searching.set(false);
-            return of<Item[]>([]);
-        }
-
         this.searching.set(true);
         const filters: { itemType?: ItemType; query: string; limit: number } = {
             query,

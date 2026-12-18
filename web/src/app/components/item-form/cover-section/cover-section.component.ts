@@ -1,3 +1,4 @@
+import { ImageFileReader, validateImageFile } from '../../image-file';
 import {
     Component,
     ElementRef,
@@ -28,23 +29,8 @@ import { MatInputModule } from '@angular/material/input';
     styleUrl: './cover-section.component.scss',
 })
 export class CoverSectionComponent {
+    private readonly reader = new ImageFileReader();
     private static readonly MAX_COVER_BYTES = 500 * 1024;
-    private static readonly ALLOWED_IMAGE_TYPES = [
-        'image/jpeg',
-        'image/png',
-        'image/gif',
-        'image/webp',
-        'image/svg+xml',
-    ];
-    private static readonly ALLOWED_IMAGE_EXTENSIONS = [
-        '.jpg',
-        '.jpeg',
-        '.png',
-        '.gif',
-        '.webp',
-        '.svg',
-    ];
-
     @ViewChild('coverInput') coverInput?: ElementRef<HTMLInputElement>;
 
     @Input({ required: true }) form!: FormGroup;
@@ -60,6 +46,7 @@ export class CoverSectionComponent {
     }
 
     clearCoverError(): void {
+        this.reader.cancel();
         this.coverErrorCleared.emit();
     }
 
@@ -75,10 +62,10 @@ export class CoverSectionComponent {
             return;
         }
 
-        const validationError = this.validateImageFile(
+        const validationError = validateImageFile(
             file,
             CoverSectionComponent.MAX_COVER_BYTES,
-            '500KB',
+            'Cover images must be under 500KB.',
         );
         if (validationError) {
             this.coverErrorSet.emit(validationError);
@@ -86,36 +73,21 @@ export class CoverSectionComponent {
             return;
         }
 
-        const reader = new FileReader();
-        reader.onload = () => {
-            const result = reader.result as string;
-            this.form.patchValue({ coverImage: result });
-            this.coverErrorCleared.emit();
-        };
-        reader.readAsDataURL(file);
-    }
-
-    private validateImageFile(file: File, maxBytes: number, maxSizeLabel: string): string | null {
-        const fileName = file.name.toLowerCase();
-        const hasValidExtension = CoverSectionComponent.ALLOWED_IMAGE_EXTENSIONS.some((ext) =>
-            fileName.endsWith(ext),
+        this.reader.read(
+            file,
+            (coverImage) => {
+                this.form.patchValue({ coverImage });
+                this.coverErrorCleared.emit();
+            },
+            () => {
+                this.coverErrorSet.emit('Could not read the cover image.');
+                this.resetCoverInput();
+            },
         );
-        if (!hasValidExtension) {
-            return 'Only image files (JPEG, PNG, GIF, WebP, SVG) are allowed.';
-        }
-
-        if (file.type && !CoverSectionComponent.ALLOWED_IMAGE_TYPES.includes(file.type)) {
-            return 'Only image files (JPEG, PNG, GIF, WebP, SVG) are allowed.';
-        }
-
-        if (file.size > maxBytes) {
-            return `Cover images must be under ${maxSizeLabel}.`;
-        }
-
-        return null;
     }
 
     private resetCoverInput(): void {
+        this.reader.cancel();
         if (this.coverInput?.nativeElement) {
             this.coverInput.nativeElement.value = '';
         }

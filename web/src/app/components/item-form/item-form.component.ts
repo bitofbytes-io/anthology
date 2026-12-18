@@ -6,10 +6,17 @@ import {
     OnInit,
     Output,
     SimpleChanges,
+    viewChild,
     inject,
     ChangeDetectionStrategy,
 } from '@angular/core';
-import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import {
+    AbstractControl,
+    FormBuilder,
+    FormGroup,
+    ReactiveFormsModule,
+    Validators,
+} from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
@@ -29,7 +36,20 @@ import {
 import { BookDetailsComponent } from './book-details/book-details.component';
 import { CoverSectionComponent } from './cover-section/cover-section.component';
 import { GameDetailsComponent } from './game-details/game-details.component';
-import { normalizeDateOutput, parseInteger, parseNumber, toFormValue } from './item-form.utils';
+import {
+    BOOK_FIELDS,
+    GAME_FIELDS,
+    INTEGER_FIELDS,
+    normalizeDateOutput,
+    parseInteger,
+    seriesLength,
+    toFormValue,
+} from '../../models/item-form';
+
+function wholeNumber(control: AbstractControl) {
+    const value = control.value;
+    return value == null || value === '' || parseInteger(value) !== null ? null : { integer: true };
+}
 
 @Component({
     selector: 'app-item-form',
@@ -64,6 +84,7 @@ export class ItemFormComponent implements OnChanges, OnInit {
     @Output() readonly deleteRequested = new EventEmitter<void>();
     @Output() readonly resyncRequested = new EventEmitter<void>();
 
+    private readonly bookDetails = viewChild(BookDetailsComponent);
     readonly itemTypeOptions = Object.entries(ITEM_TYPE_LABELS) as [ItemType, string][];
     coverImageError: string | null = null;
 
@@ -89,7 +110,15 @@ export class ItemFormComponent implements OnChanges, OnInit {
         readingStatus: [BookStatus.None],
         readAt: [null],
         notes: ['', [Validators.maxLength(500)]],
-        seriesName: ['', [Validators.maxLength(200)]],
+        seriesName: [
+            '',
+            [
+                (control: AbstractControl) =>
+                    seriesLength(control.value) > 200 && control.value !== this.item?.seriesName
+                        ? { maxlength: true }
+                        : null,
+            ],
+        ],
         volumeNumber: [null, [Validators.min(1), Validators.max(200)]],
         totalVolumes: [null, [Validators.min(1), Validators.max(200)]],
     });
@@ -112,27 +141,71 @@ export class ItemFormComponent implements OnChanges, OnInit {
     ngOnInit(): void {
         // Keep validation on submit, but clear a reported error as soon as the total allows it.
         this.form.valueChanges.subscribe(() => this.validateBookTotals('change'));
-        this.form
-            .get('itemType')
-            ?.valueChanges.subscribe((type: ItemType) => this.handleItemTypeChange(type));
+        for (const key of INTEGER_FIELDS) {
+            const field = this.form.get(key)!;
+            field.addValidators(wholeNumber);
+            field.updateValueAndValidity({ emitEvent: false });
+        }
+        this.form.get('itemType')!.valueChanges.subscribe(() => this.syncActiveFields());
+        this.form.get('readingStatus')!.valueChanges.subscribe(() => this.syncActiveFields());
+        this.syncActiveFields();
     }
 
     ngOnChanges(changes: SimpleChanges): void {
-        if (changes['item'] || changes['draft']) {
-            this.form.reset(toFormValue(this.item, this.draft));
+        if (!changes['item'] && !changes['draft']) return;
+        const previous: Item | undefined = changes['item']?.previousValue;
+        const next = toFormValue(this.item, this.draft);
+        if (this.item && previous?.id === this.item.id && this.mode === 'edit') {
+            // Re-sync can finish after the user starts typing. Only replace untouched values.
+            const before = toFormValue(previous, null);
+            const draft: ItemForm = this.form.getRawValue();
+            for (const key of Object.keys(next) as (keyof ItemForm)[]) {
+                const unchanged =
+                    key === 'readAt'
+                        ? normalizeDateOutput(draft[key]) === normalizeDateOutput(before[key])
+                        : draft[key] === before[key];
+                if (unchanged) this.form.get(key)?.setValue(next[key]);
+            }
+        } else {
+            this.form.reset(next);
+            this.coverImageError = null;
         }
+        this.syncActiveFields();
+    }
+
+    private syncActiveFields(): void {
+        const status = this.form.get('readingStatus')!.value;
+        const toggle = (key: string, active: boolean) => {
+            const control = this.form.get(key)!;
+            if (active && control.disabled) control.enable({ emitEvent: false });
+            if (!active && control.enabled) control.disable({ emitEvent: false });
+        };
+        for (const key of BOOK_FIELDS) {
+            toggle(
+                key,
+                this.isBook &&
+                    (key !== 'readAt' || status === BookStatus.Read) &&
+                    (key !== 'currentPage' || status === BookStatus.Reading),
+            );
+        }
+        for (const key of GAME_FIELDS) toggle(key, this.isGame);
+        toggle('description', this.isGame || this.isBook);
     }
 
     submit(): void {
         if (this.form.invalid) {
             this.form.markAllAsTouched();
+            this.revealSeriesErrors();
             return;
         }
 
-        const value = this.form.value as ItemForm;
+        const value = this.form.getRawValue() as ItemForm;
 
         // Validate cover image URL
-        const coverImageError = this.validateCoverImageUrl(value.coverImage);
+        const coverImageError =
+            this.mode === 'edit' && value.coverImage === this.item?.coverImage
+                ? null
+                : this.validateCoverImageUrl(value.coverImage);
         if (coverImageError) {
             this.coverImageError = coverImageError;
             return;
@@ -145,41 +218,21 @@ export class ItemFormComponent implements OnChanges, OnInit {
         }
 
         if (!this.validateBookTotals('submit')) {
+            this.revealSeriesErrors();
             return;
         }
 
-        const readingStatus =
-            value.itemType === 'book' ? (value.readingStatus ?? BookStatus.None) : undefined;
-        const readAt = value.itemType === 'book' ? normalizeDateOutput(value.readAt) : null;
-        const currentPage =
-            value.itemType === 'book'
-                ? value.readingStatus === BookStatus.Reading
-                    ? parseInteger(value.currentPage)
-                    : null
-                : undefined;
+        this.save.emit(value);
+    }
 
-        this.save.emit({
-            ...value,
-            releaseYear: parseInteger(value.releaseYear),
-            pageCount: parseInteger(value.pageCount),
-            currentPage,
-            description: value.description ?? '',
-            isbn13: value.isbn13 ?? '',
-            isbn10: value.isbn10 ?? '',
-            coverImage: value.coverImage ?? '',
-            format: value.format ?? Formats.Unknown,
-            rating: parseInteger(value.rating),
-            retailPriceUsd: parseNumber(value.retailPriceUsd),
-            googleVolumeId: value.googleVolumeId ?? '',
-            platform: value.platform ?? '',
-            ageGroup: value.ageGroup ?? '',
-            playerCount: value.playerCount ?? '',
-            readingStatus,
-            readAt,
-            seriesName: value.itemType === 'book' ? (value.seriesName ?? '') : undefined,
-            volumeNumber: value.itemType === 'book' ? parseInteger(value.volumeNumber) : undefined,
-            totalVolumes: value.itemType === 'book' ? parseInteger(value.totalVolumes) : undefined,
-        });
+    private revealSeriesErrors(): void {
+        if (
+            ['seriesName', 'volumeNumber', 'totalVolumes'].some(
+                (key) => this.form.get(key)?.invalid,
+            )
+        ) {
+            this.bookDetails()?.expandSeries(true);
+        }
     }
 
     clearReleaseYear(): void {
@@ -196,24 +249,6 @@ export class ItemFormComponent implements OnChanges, OnInit {
 
     onCoverErrorCleared(): void {
         this.coverImageError = null;
-    }
-
-    private handleItemTypeChange(type: ItemType): void {
-        if (type !== 'book') {
-            this.form.patchValue({
-                readingStatus: BookStatus.None,
-                readAt: null,
-                currentPage: null,
-                format: Formats.Unknown,
-                genre: '',
-                rating: null,
-                retailPriceUsd: null,
-                googleVolumeId: '',
-                seriesName: '',
-                volumeNumber: null,
-                totalVolumes: null,
-            });
-        }
     }
 
     private validateBookTotals(mode: 'submit' | 'change'): boolean {

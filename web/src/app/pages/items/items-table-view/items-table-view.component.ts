@@ -14,7 +14,14 @@ import { MatTableModule } from '@angular/material/table';
 import { Item, ItemType } from '../../../models';
 import { LetterGroup } from '../items-page.component';
 import { ItemTypeFilter } from '../items-filter-panel/items-filter-panel.component';
-import { chipClassFor, labelFor, readingProgress } from '../items.utils';
+import {
+    shelfLabel,
+    progressLabel,
+    activateItem,
+    chipClassFor,
+    labelFor,
+    readingProgress,
+} from '../items.utils';
 
 @Component({
     selector: 'app-items-table-view',
@@ -30,20 +37,15 @@ export class ItemsTableViewComponent {
     readonly displayedColumns = ['title', 'creator', 'itemType', 'releaseYear', 'updatedAt'];
 
     @Output() itemSelected = new EventEmitter<Item>();
-    @Output() shelfLocationRequested = new EventEmitter<{ item: Item; event: MouseEvent }>();
+    @Output() shelfLocationRequested = new EventEmitter<Item>();
     @Output() typeFilterRequested = new EventEmitter<ItemType>();
     @Output() seriesRequested = new EventEmitter<string>();
 
     handleRowKeydown(event: KeyboardEvent, item: Item): void {
-        if (event.target !== event.currentTarget) {
-            return;
-        }
-        if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            this.itemSelected.emit(item);
-        }
+        if (activateItem(event)) this.itemSelected.emit(item);
     }
-
+    readonly shelfLabel = shelfLabel;
+    readonly progressLabel = progressLabel;
     trackById(_: number, item: Item): string {
         return item.id;
     }

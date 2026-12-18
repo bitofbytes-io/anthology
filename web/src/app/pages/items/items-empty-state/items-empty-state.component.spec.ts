@@ -23,10 +23,6 @@ describe('ItemsEmptyStateComponent', () => {
         fixture.detectChanges();
     });
 
-    it('should create', () => {
-        expect(component).toBeTruthy();
-    });
-
     it('should show empty state when unfiltered and not loading', () => {
         const compiled = fixture.nativeElement as HTMLElement;
         expect(compiled.querySelector('.empty-state')).toBeTruthy();

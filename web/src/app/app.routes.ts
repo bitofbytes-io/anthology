@@ -1,6 +1,6 @@
 import { Routes } from '@angular/router';
 
-import { addItemDeactivateGuard } from './pages/add-item/add-item.guard';
+import { pendingWritesGuard } from './services/pending-writes.guard';
 import { authGuard } from './services/auth.guard';
 
 export const routes: Routes = [
@@ -31,6 +31,7 @@ export const routes: Routes = [
             },
             {
                 path: 'shelves/:id',
+                canDeactivate: [pendingWritesGuard],
                 loadComponent: () =>
                     import('./pages/shelves/shelf-detail-page/shelf-detail-page.component').then(
                         (m) => m.ShelfDetailPageComponent,
@@ -38,7 +39,7 @@ export const routes: Routes = [
             },
             {
                 path: 'items/add',
-                canDeactivate: [addItemDeactivateGuard],
+                canDeactivate: [pendingWritesGuard],
                 loadComponent: () =>
                     import('./pages/add-item/add-item-page.component').then(
                         (m) => m.AddItemPageComponent,

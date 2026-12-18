@@ -14,7 +14,7 @@ npm install
 npm start
 ```
 
-The client listens on `http://localhost:4200`. API calls target the URL exposed through the `<meta name="anthology-api">` tag in `src/index.html` (defaults to `http://localhost:8080/api`). The Material 3 theme is defined in [`src/styles.scss`](src/styles.scss) so design updates live alongside global styles.
+The client listens on `http://localhost:4200`. API calls use the runtime URL in `assets/runtime-config.js` when provided, then the `anthology-api` meta tag in `src/index.html` (default `http://localhost:8080/api`). The Material 3 theme is defined in [`src/styles.scss`](src/styles.scss) so design updates live alongside global styles.
 
 ## Building for production
 
@@ -31,4 +31,4 @@ npm test -- --watch=false
 npm run lint
 ```
 
-The default Karma/Jasmine setup covers unit tests. Add e2e tooling (such as Playwright) once the app grows beyond the MVP.
+Angular runs the component and unit tests with Vitest. For authenticated browser checks, use `make auth-capture` in the repository root to save a manual session under the ignored `.auth/` directory.
