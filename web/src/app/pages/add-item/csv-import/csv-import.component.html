@@ -30,6 +30,7 @@
                 @if (!previewBusy()) {
                     <app-import-sources
                         [remaining]="1000 - rows().length"
+                        (cameraChange)="syncCameraUrl($event)"
                         (working)="working.set($event)"
                         (upload)="csvInput.click()"
                         (append)="append([$event])"

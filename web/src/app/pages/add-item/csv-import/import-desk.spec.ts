@@ -37,6 +37,21 @@ describe('Import desk', () => {
         expect(validISBN('0-8044-2957-X')).toBe(true);
         expect(validISBN('9780261102218')).toBe(false);
     });
+    it('clears the scan link when the camera stops without losing the queue', () => {
+        const { c, navigate } = setup();
+        const route = TestBed.inject(ActivatedRoute);
+        route.snapshot.queryParams = { scan: '1' };
+        c.append([rowWithItem(2, 'ready', { title: 'One' })]);
+        c.sources()!.toggleCamera();
+        c.sources()!.stop();
+        expect(navigate).toHaveBeenCalledWith([], {
+            relativeTo: route,
+            queryParams: { scan: null },
+            queryParamsHandling: 'merge',
+            replaceUrl: true,
+        });
+        expect(c.rows()).toHaveLength(1);
+    });
     it('reviews five rows, resolves an edition and navigates once with saved IDs', () => {
         const { c, fixture, navigate } = setup();
         const rows: CsvPreviewRow[] = ['One', 'Two', 'Three'].map((title, i) =>

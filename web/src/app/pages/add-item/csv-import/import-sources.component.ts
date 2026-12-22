@@ -4,6 +4,7 @@ import {
     DestroyRef,
     inject,
     input,
+    model,
     output,
     signal,
     viewChild,
@@ -134,7 +135,7 @@ export class ImportSourcesComponent {
     readonly upload = output<void>();
     readonly corrected = output<CsvPreviewRow>();
     readonly working = output<boolean>();
-    readonly camera = signal(false);
+    readonly camera = model(false);
     readonly busy = signal(false);
     readonly results = signal<Partial<ItemForm>[]>([]);
     readonly message = signal('');

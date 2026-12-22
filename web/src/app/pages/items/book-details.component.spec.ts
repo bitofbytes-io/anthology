@@ -5,6 +5,31 @@ import { ItemService } from '../../services/item.service';
 import { BookDetailsComponent } from './book-details.component';
 
 describe('Book details', () => {
+    it('protects unsaved notes when navigating away or reloading', () => {
+        const book = { id: '1', itemType: 'book', title: 'A book', notes: 'Original' };
+        TestBed.configureTestingModule({
+            providers: [
+                provideRouter([]),
+                { provide: ItemService, useValue: { get: () => of(book) } },
+            ],
+        });
+        const page = TestBed.createComponent(BookDetailsComponent).componentInstance;
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+        try {
+            expect(page.canDeactivate()).toBe(true);
+            page.notes.set('Another thought');
+            expect(page.canDeactivate()).toBe(false);
+            const event = new Event('beforeunload', { cancelable: true }) as BeforeUnloadEvent;
+            page.beforeUnload(event);
+            expect(event.defaultPrevented).toBe(true);
+            page.notes.set(book.notes);
+            expect(page.canDeactivate()).toBe(true);
+            expect(confirm).toHaveBeenCalledTimes(1);
+        } finally {
+            confirm.mockRestore();
+        }
+    });
+
     it('sends only the changed page and retains the typed value after a failed save', () => {
         const book = {
             id: 'book',

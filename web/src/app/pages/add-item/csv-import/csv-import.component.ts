@@ -270,14 +270,30 @@ export class CsvImportComponent {
     private previewedFile: File | null = null;
     private previewSubscription: Subscription | null = null;
 
+    // Keep the navigation link usable after stopping or losing camera access.
+    syncCameraUrl(active: boolean) {
+        if ((this.route.snapshot.queryParamMap.get('scan') === '1') === active) return;
+        void this.router.navigate([], {
+            relativeTo: this.route,
+            queryParams: { scan: active ? 1 : null },
+            queryParamsHandling: 'merge',
+            replaceUrl: true,
+        });
+    }
+
     constructor() {
         if (this.desk) {
             this.route.queryParamMap?.pipe(takeUntilDestroyed()).subscribe((params) => {
+                const scan = params.get('scan') === '1';
+                if (scan && this.stage() === 'review') this.back();
                 afterNextRender(
                     () => {
                         const source = this.sources();
-                        if (!source || source.busy()) return;
-                        if ((params.get('scan') === '1') !== source.camera()) source.toggleCamera();
+                        if (!source || source.busy()) {
+                            this.syncCameraUrl(source?.camera() ?? false);
+                            return;
+                        }
+                        if (scan !== source.camera()) source.toggleCamera();
                     },
                     { injector: this.injector },
                 );

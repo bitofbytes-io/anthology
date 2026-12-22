@@ -74,11 +74,22 @@ export class BookDetailsComponent {
         if (this.router.lastSuccessfulNavigation()?.previousNavigation) this.location.back();
         else void this.router.navigate(['/']);
     }
+    private hasUnsavedChanges(): boolean {
+        const item = this.book();
+        return (
+            !!item &&
+            (this.notes() !== (item.notes ?? '') ||
+                this.page() !== String(item.currentPage ?? '') ||
+                this.rating() !== String(item.rating ?? '') ||
+                this.status() !== (item.readingStatus ?? BookStatus.None))
+        );
+    }
     canDeactivate() {
-        return !this.busy();
+        if (this.busy()) return false;
+        return !this.hasUnsavedChanges() || window.confirm('Discard unsaved book changes?');
     }
     beforeUnload(event: BeforeUnloadEvent) {
-        if (this.busy()) event.preventDefault();
+        if (this.busy() || this.hasUnsavedChanges()) event.preventDefault();
     }
     changeStatus(value: string) {
         const status = this.statuses.find((v) => v === value);

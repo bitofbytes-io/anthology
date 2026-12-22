@@ -479,7 +479,7 @@ html[data-density='compact'] {
 
 @media (width<=700px) {
     .desk-footer {
-        bottom: calc(68px + env(safe-area-inset-bottom));
+        bottom: calc(64px + env(safe-area-inset-bottom));
     }
 
     .desk-toolbar {
