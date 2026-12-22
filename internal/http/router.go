@@ -133,6 +133,7 @@ func NewRouter(cfg config.Config, svc *items.Service, catalogSvc *catalog.Servic
 				r.Get("/export", handler.ExportCSV)
 				r.Post("/", handler.Create)
 				r.Post("/import", handler.ImportCSV)
+				r.Post("/import/drafts", handler.PreviewDrafts)
 				r.Post("/import/preview", handler.PreviewCSVImport)
 				r.Post("/import/commit", handler.CommitCSVImport)
 				r.Route("/{id}", func(r chi.Router) {

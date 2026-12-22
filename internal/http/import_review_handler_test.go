@@ -358,3 +358,18 @@ func TestImportReviewRoutesRequireAuthAndSameOrigin(t *testing.T) {
 		})
 	}
 }
+
+func TestPreviewCatalogDrafts(t *testing.T) {
+	handler, service := newReviewHandler(t, nil)
+	req := commitRequest(`{"rows":[{"source":"search","row":2,"item":{"itemType":"book","title":"  Foundation  ","createdAt":"2024-01-01T00:00:00Z"}}]}`)
+	req.URL.Path = "/api/items/import/drafts"
+	rec := httptest.NewRecorder()
+	handler.PreviewDrafts(rec, req)
+	var results []importer.Candidate
+	if err := json.Unmarshal(rec.Body.Bytes(), &results); err != nil || rec.Code != http.StatusOK || len(results) != 1 || results[0].Item.Title != "Foundation" || results[0].Item.CreatedAt != nil || len(results[0].Keys) == 0 {
+		t.Fatalf("draft preview: %d %s", rec.Code, rec.Body.String())
+	}
+	if len(ownedItems(t, service)) != 0 {
+		t.Fatal("draft preview wrote items")
+	}
+}

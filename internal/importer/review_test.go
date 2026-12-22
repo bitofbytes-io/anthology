@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -741,5 +742,33 @@ func TestRowNumbersMatchSpreadsheetRows(t *testing.T) {
 	}
 	if !slices.Equal(numbers, []int{2, 5}) {
 		t.Fatalf("row numbers %v, want [2 5]", numbers)
+	}
+}
+
+func TestMixedDraftsAndCommit(t *testing.T) {
+	ctx := context.Background()
+	store := newLibraryStore(t, items.CreateItemInput{OwnerID: otherOwnerID, Title: "Dune", ItemType: items.ItemTypeBook})
+	service := NewCSVImporter(store, nil)
+	original := time.Now().AddDate(-10, 0, 0)
+	item := ReviewedItem{CreateItemInput: items.CreateItemInput{Title: " Dune ", ItemType: items.ItemTypeBook}, CreatedAt: &original}
+	request := CommitRequest{Rows: []ReviewedRow{{Row: 2, Source: SourceSearch, Item: item}, {Row: 3, Source: SourceScan, Item: item}, {Row: 4, Source: SourceCSV, Item: item}, {Row: 5, Source: SourcePaste, Item: item}}}
+	candidates, err := service.PreviewDrafts(ctx, request, testOwnerID)
+	if err != nil || len(candidates) != 4 || len(store.owned(t, testOwnerID)) != 0 {
+		t.Fatalf("preview: %v %v", candidates, err)
+	}
+	if candidates[0].Item.Title != "Dune" || candidates[0].Item.CreatedAt != nil || candidates[2].Item.CreatedAt == nil || len(candidates[0].LibraryMatches) != 0 || candidates[0].Keys[0] != candidates[2].Keys[0] {
+		t.Fatalf("normalization: %+v", candidates)
+	}
+	result, err := service.Commit(ctx, request, testOwnerID)
+	if err != nil || result.Added != 1 || result.Skipped != 3 || result.Rows[3].Row != 5 {
+		t.Fatalf("commit: %+v %v", result, err)
+	}
+	checked, err := service.PreviewDrafts(ctx, request, testOwnerID)
+	if err != nil || len(checked[0].LibraryMatches) != 1 {
+		t.Fatalf("recheck: %v %v", checked, err)
+	}
+	request.Rows[0].Source = "unknown"
+	if _, err := service.Commit(ctx, request, testOwnerID); !errors.Is(err, ErrInvalidCommit) {
+		t.Fatalf("invalid source: %v", err)
 	}
 }
