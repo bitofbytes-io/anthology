@@ -1,23 +1,91 @@
-.login-wrapper {
-    min-height: 100vh;
+header {
+    max-width: var(--page-width);
+    padding: 12px var(--gutter);
+    margin: auto;
     display: flex;
+    justify-content: space-between;
     align-items: center;
-    justify-content: center;
-    background: linear-gradient(
-        135deg,
-        color-mix(in srgb, var(--mat-sys-primary) 12%, transparent),
-        color-mix(in srgb, var(--mat-sys-tertiary) 14%, transparent)
-    );
-    padding: 2rem;
+    border-bottom: 1px solid var(--line);
+}
+
+.login-wrapper {
+    display: grid;
+    place-items: center;
+    min-height: calc(100dvh - 66px);
+    text-align: center;
 }
 
 .login-card {
-    max-width: 420px;
-    width: 100%;
+    padding: 50px 20px;
+    width: min(100%, 420px);
+    box-sizing: border-box;
+}
 
-    mat-card-header {
-        margin-bottom: 1rem;
-    }
+h1 {
+    font: 540 clamp(30px, 5vw, 40px) var(--serif);
+    letter-spacing: -0.04em;
+    margin: 36px 0 12px;
+}
+
+p {
+    color: var(--subtle);
+    margin: 0 auto 26px;
+    max-width: 270px;
+}
+
+.books {
+    display: flex;
+    justify-content: center;
+    align-items: flex-end;
+}
+
+.books span {
+    font: 550 23px var(--serif);
+    padding-top: 14px;
+    color: #fff0d5;
+    width: 90px;
+    height: 122px;
+    background: repeating-radial-gradient(
+        ellipse at bottom left,
+        #286890 2%,
+        #82afc9 5%,
+        #17456c 6%,
+        #16406b 10%
+    );
+    transform: rotate(-16deg);
+    border-radius: 2px;
+    box-shadow:
+        0 6px 14px #20171945,
+        inset 4px 0 1px #160c0b26;
+}
+
+.books span:nth-child(2) {
+    z-index: 1;
+    background: radial-gradient(
+        circle at 50% 66%,
+        #1c2c44 15%,
+        #f0d9a1 16%,
+        #f0d9a1 22%,
+        #273758 23%,
+        #273758 33%,
+        #dbb168 34%,
+        #132945 35%
+    );
+    transform: translateY(-6px) scale(1.08);
+    margin: 0 -18px;
+}
+
+.books span:last-child {
+    transform: rotate(16deg);
+    background:
+        radial-gradient(
+            ellipse 160% 45% at bottom left,
+            #522215 55%,
+            #b43f20 56%,
+            #b43f20 82%,
+            transparent 83%
+        ),
+        radial-gradient(circle at 55% 60%, #fff0ae 21%, #d87d31 22%);
 }
 
 .error {

@@ -13,6 +13,7 @@ const book: Item = {
     id: '1',
     title: 'Anathem',
     creator: 'Neal Stephenson',
+    isbn13: '978-0-06-147409-5',
     itemType: ItemTypes.Book,
     readingStatus: BookStatus.Reading,
     currentPage: 50,
@@ -69,14 +70,39 @@ describe(ItemsPageComponent.name, () => {
         });
         fixture = TestBed.createComponent(ItemsPageComponent);
         page = fixture.nativeElement;
+        fixture.componentInstance.alphabetical.set(true);
+        fixture.componentInstance.viewMode.set('table');
+        fixture.componentInstance.filtersOpen.set(true);
         fixture.autoDetectChanges();
     });
 
     afterEach(() => {
+        history.replaceState({}, '');
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
     });
 
+    it('keeps server order for recent covers and searches across the whole set before slicing', () => {
+        const c = fixture.componentInstance;
+        c.alphabetical.set(false);
+        c.viewMode.set('grid');
+        expect(c.groupedItems()[0].items[0].title).toBe('Babel');
+        c.items.set([
+            ...Array.from({ length: 20 }, (_, i) => ({
+                ...book,
+                title: 'Other',
+                creator: 'Other',
+                id: String(i + 2),
+                isbn13: '',
+            })),
+            book,
+        ]);
+        expect(c.pageCount()).toBeGreaterThan(1);
+        for (const q of ['ANATHEM', 'stephenson', '9780061474095']) {
+            c.query.set(q);
+            expect(c.groupedItems()[0].items).toEqual([book]);
+        }
+    });
     it.each([
         ['list', '.clickable-row'],
         ['grid', '.item-card'],
@@ -117,11 +143,11 @@ describe(ItemsPageComponent.name, () => {
             item.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
             expect(navigate).not.toHaveBeenCalled();
             item.click();
-            expect(navigate).toHaveBeenCalledWith(['/items', '1', 'edit']);
+            expect(navigate).toHaveBeenCalledWith(['/items', '1']);
             for (const key of ['Enter', ' ']) {
                 navigate.mockClear();
                 item.dispatchEvent(new KeyboardEvent('keydown', { key }));
-                expect(navigate).toHaveBeenCalledWith(['/items', '1', 'edit']);
+                expect(navigate).toHaveBeenCalledWith(['/items', '1']);
             }
         },
     );
@@ -169,8 +195,8 @@ describe(ItemsPageComponent.name, () => {
         page.querySelector<HTMLButtonElement>('[aria-label="Switch to grid view"]')!.click();
         fixture.detectChanges();
         const [first, second] = page.querySelectorAll('.item-card');
-        expect(first.querySelector('.card-cover-placeholder')).toBeTruthy();
-        expect(second.querySelector('img')?.alt).toBe('Babel cover');
+        expect(first.querySelector('app-cover span')).toBeTruthy();
+        expect(second.querySelector('img')?.src).toContain('cover.jpg');
         expect(second.querySelector('.series-button')).toBeNull();
     });
 
@@ -246,5 +272,42 @@ describe(ItemsPageComponent.name, () => {
         TestBed.inject(LibraryActionsService).requestExport();
         expect(notification.error).toHaveBeenCalledWith('Failed to export library');
         expect(download).not.toHaveBeenCalled();
+    });
+
+    it('bounds the alphabetical page and jumps directly to a later letter', () => {
+        const c = fixture.componentInstance;
+        c.width.set(390);
+        c.items.set([
+            ...Array.from({ length: 21 }, (_, i) => ({ ...book, id: String(i), title: 'A' + i })),
+            { ...book, id: 'last', title: 'Zodiac' },
+        ]);
+        expect(c.letterCounts()).toEqual([
+            { letter: 'A', count: 21 },
+            { letter: 'Z', count: 1 },
+        ]);
+        expect(c.groupedItems()[0].items).toHaveLength(8);
+        c.scrollToLetter('Z');
+        expect(c.currentPage()).toBe(3);
+        expect(c.groupedItems().map((group) => group.items.length)).toEqual([5, 1]);
+        expect(c.groupedItems()[1].items[0].title).toBe('Zodiac');
+    });
+
+    it('shows a different detail for each reading filter without a repeated status column', async () => {
+        const buttons = page.querySelectorAll<HTMLButtonElement>('.tabs button');
+        expect(Array.from(buttons, (b) => b.textContent.trim())).toEqual([
+            'All books',
+            'Reading',
+            'Up next',
+            'Finished',
+        ]);
+        for (const [i, heading] of ['Published', 'Progress', 'Length', 'Your rating'].entries()) {
+            fixture.componentInstance.page.set(2);
+            buttons[i].click();
+            await fixture.whenStable();
+            expect(fixture.componentInstance.page()).toBe(1);
+            expect(buttons[i].getAttribute('aria-pressed')).toBe('true');
+            expect(page.querySelector('th.metric')?.textContent.trim()).toBe(heading);
+        }
+        expect(list).toHaveBeenLastCalledWith({ status: BookStatus.Read });
     });
 });

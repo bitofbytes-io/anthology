@@ -1,4 +1,5 @@
-import { Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { Router, Routes } from '@angular/router';
 
 import { pendingWritesGuard } from './services/pending-writes.guard';
 import { authGuard } from './services/auth.guard';
@@ -17,6 +18,7 @@ export const routes: Routes = [
             },
             {
                 path: 'shelves',
+                canDeactivate: [pendingWritesGuard],
                 loadComponent: () =>
                     import('./pages/shelves/shelves-page/shelves-page.component').then(
                         (m) => m.ShelvesPageComponent,
@@ -39,6 +41,25 @@ export const routes: Routes = [
             },
             {
                 path: 'items/add',
+                pathMatch: 'full',
+                data: { desk: true },
+                canMatch: [
+                    () => {
+                        const router = inject(Router);
+                        const queryParams = router.currentNavigation()?.initialUrl.queryParams;
+                        return queryParams?.['prefill'] === 'series'
+                            ? router.createUrlTree(['/items/add/single'], { queryParams })
+                            : true;
+                    },
+                ],
+                canDeactivate: [pendingWritesGuard],
+                loadComponent: () =>
+                    import('./pages/add-item/csv-import/csv-import.component').then(
+                        (m) => m.CsvImportComponent,
+                    ),
+            },
+            {
+                path: 'items/add/single',
                 canDeactivate: [pendingWritesGuard],
                 loadComponent: () =>
                     import('./pages/add-item/add-item-page.component').then(
@@ -50,6 +71,14 @@ export const routes: Routes = [
                 loadComponent: () =>
                     import('./pages/edit-item/edit-item-page.component').then(
                         (m) => m.EditItemPageComponent,
+                    ),
+            },
+            {
+                path: 'items/:id',
+                canDeactivate: [pendingWritesGuard],
+                loadComponent: () =>
+                    import('./pages/items/book-details.component').then(
+                        (m) => m.BookDetailsComponent,
                     ),
             },
             {

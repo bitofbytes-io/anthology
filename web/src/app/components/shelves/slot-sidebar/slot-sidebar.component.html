@@ -3,7 +3,6 @@
         <div class="sidebar__header">
             <div>
                 <h3>{{ slotLabel }}</h3>
-                <p class="helper">Assign items to this slot.</p>
             </div>
             <div class="badge">{{ placedCount }} placed</div>
         </div>
@@ -18,12 +17,13 @@
             [selectedIndex]="selectedTab()"
             (selectedIndexChange)="handleTabChange($event)"
         >
-            <mat-tab label="From Library">
+            <mat-tab label="Add from Library">
                 <div class="sidebar__section">
                     <app-item-search (itemSelected)="onItemSelected($event)"></app-item-search>
                 </div>
             </mat-tab>
-            <mat-tab label="Scan New">
+            <mat-tab label="Scan to this slot">
+                <p class="helper">Scanning saves or moves a book immediately to {{ slotLabel }}.</p>
                 <app-barcode-scanner-panel
                     [active]="isScannerTabActive"
                     (barcodeScanned)="onBarcodeScanned($event)"

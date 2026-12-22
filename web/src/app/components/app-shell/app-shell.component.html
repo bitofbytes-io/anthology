@@ -1,21 +1,82 @@
-<div class="app-shell">
-    <app-header (menuToggle)="toggleSidebar()"></app-header>
-
-    <main class="main-content">
-        <div class="content-inner">
-            <router-outlet></router-outlet>
+<header class="mast">
+    <div class="bar">
+        <a routerLink="/" class="wordmark">Anthology</a>
+        <nav aria-label="Main">
+            <a routerLink="/" [attr.aria-current]="active() === 'library' ? 'page' : null"
+                ><mat-icon>menu_book</mat-icon>Library</a
+            >
+            <a routerLink="/shelves" [attr.aria-current]="active() === 'shelves' ? 'page' : null"
+                ><mat-icon>library_books</mat-icon>Shelves</a
+            >
+            <a
+                class="scan"
+                routerLink="/items/add"
+                [queryParams]="{ scan: 1 }"
+                [attr.aria-current]="active() === 'scan' ? 'page' : null"
+                ><mat-icon>qr_code_scanner</mat-icon>Scan</a
+            >
+        </nav>
+        <button
+            class="profile"
+            type="button"
+            aria-label="Account and settings"
+            aria-haspopup="dialog"
+            (click)="account.showModal()"
+        >
+            <span class="avatar">
+                @if (initial) {
+                    {{ initial }}
+                } @else {
+                    <mat-icon>person_outline</mat-icon>
+                }
+            </span>
+        </button>
+    </div>
+</header>
+<dialog #account aria-labelledby="account-title" closedby="any">
+    <div class="desk-row">
+        <h2 id="account-title">Account</h2>
+        <button mat-icon-button aria-label="Close account" (click)="account.close()">
+            <mat-icon>close</mat-icon>
+        </button>
+    </div>
+    @if (user) {
+        <div class="identity">
+            <span class="avatar">{{ initial }}</span>
+            <div>
+                <strong>{{ user.name }}</strong><small>{{ user.email }}</small>
+            </div>
         </div>
-    </main>
-
-    <app-sidebar
-        [open]="sidebarOpen()"
-        [navItems]="navItems"
-        [actionItems]="actionItems"
-        (closed)="closeSidebar()"
-        (actionTriggered)="handleAction($event)"
-    ></app-sidebar>
-
-    @if (sidebarOpen()) {
-        <div class="backdrop" (click)="closeSidebar()"></div>
     }
-</div>
+    <h3>Appearance</h3>
+    <div class="modes">
+        @for (mode of modes; track mode.label) {
+            <button
+                type="button"
+                (click)="theme.setPreference(mode.value)"
+                [attr.aria-pressed]="theme.selectedTheme() === mode.value"
+            >
+                <mat-icon>{{ mode.icon }}</mat-icon>{{ mode.label }}
+            </button>
+        }
+    </div>
+    @if (!theme.selectedTheme()) {
+        <small>Following your device’s {{ theme.effectiveTheme() }} setting</small>
+    }
+    <div class="account-actions">
+        <a routerLink="/items/add" (click)="account.close()"
+            ><mat-icon>file_upload</mat-icon>Import books</a
+        >
+        <button (click)="account.close(); handleAction('export-library')">
+            <mat-icon>file_download</mat-icon>Export library
+        </button>
+        <button (click)="theme.toggleDensity()">
+            <mat-icon>density_medium</mat-icon>Use
+            {{ theme.density() === 'compact' ? 'default' : 'compact' }} spacing
+        </button>
+        <button (click)="account.close(); handleAction('logout')">
+            <mat-icon>logout</mat-icon>Log out
+        </button>
+    </div>
+</dialog>
+<main><router-outlet (activate)="onPageOpened()" /></main>

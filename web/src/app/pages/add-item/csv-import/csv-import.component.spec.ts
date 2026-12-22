@@ -194,7 +194,7 @@ describe('CsvImportComponent', () => {
         fixture.detectChanges();
 
         expect(component.announcement()).toContain(
-            'Row 10 will now be skipped: Same title as row 6 of this file.',
+            'Row 10 will now be skipped: Same title as row 6 in this list.',
         );
         expect(component.counts()).toEqual({
             ready: 6,

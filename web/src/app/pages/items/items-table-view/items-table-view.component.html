@@ -1,109 +1,120 @@
-<div class="table-wrapper">
-    @for (group of groupedItems(); track group.letter) {
-        <section class="letter-section" [attr.data-letter]="group.letter">
-            <table
-                mat-table
-                [dataSource]="group.items"
-                [trackBy]="trackById"
-                class="items-table"
-                data-testid="items-table"
-            >
-                <colgroup>
-                    <col class="col-title" />
-                    <col class="col-creator" />
-                    <col class="col-itemType" />
-                    <col class="col-releaseYear" />
-                    <col class="col-updatedAt" />
-                </colgroup>
-                <ng-container matColumnDef="title">
-                    <th mat-header-cell *matHeaderCellDef class="title-header">
-                        <span class="header-letter">{{ group.letter }}</span>
-                        Title
-                    </th>
-                    <td mat-cell *matCellDef="let item">
-                        <div class="item-title-row">
-                            <div class="item-title">{{ item.title }}</div>
-                            @if (item.shelfPlacement) {
+@for (group of groupedItems(); track group.letter) {
+    <section [attr.data-letter]="group.letter">
+        @if (group.letter) {
+            <h3>{{ group.letter }}</h3>
+        }
+        <table data-testid="items-table">
+            <thead>
+                <tr>
+                    <th scope="col">Title &amp; author</th>
+                    <th scope="col" class="shelf">Shelf</th>
+                    <th scope="col" class="metric">{{ heading[status] }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                @for (item of group.items; track item.id) {
+                    <tr
+                        class="clickable-row"
+                        tabindex="0"
+                        (click)="itemSelected.emit(item)"
+                        (keydown)="handleRowKeydown($event, item)"
+                    >
+                        <td>
+                            <div class="info">
+                                <app-cover
+                                    [src]="item.coverImage | thumbnail"
+                                    [title]="item.title"
+                                />
+                                <div class="title">
+                                    <strong>{{ item.title }}</strong><span>{{
+                                        item.creator || 'Unknown creator'
+                                    }}</span>
+                                    @if (status !== statuses.Reading) {
+                                        @if (readingProgress(item); as progress) {
+                                            <span class="cdk-visually-hidden">{{
+                                                progressLabel(progress)
+                                            }}</span>
+                                        }
+                                    }
+                                </div>
                                 <button
-                                    mat-icon-button
-                                    type="button"
-                                    class="shelf-location-button"
+                                    class="item-type-chip"
+                                    [class.book]="item.itemType === 'book'"
+                                    (click)="
+                                        $event.stopPropagation();
+                                        typeFilterRequested.emit(item.itemType)
+                                    "
+                                    [attr.aria-label]="'Filter by ' + labelFor(item)"
+                                    [attr.aria-pressed]="typeFilter() === item.itemType"
+                                >
+                                    {{ labelFor(item) }}
+                                </button>
+                                @if (item.seriesName) {
+                                    <button
+                                        mat-icon-button
+                                        class="series-button"
+                                        (click)="
+                                            $event.stopPropagation();
+                                            seriesRequested.emit(item.seriesName)
+                                        "
+                                        [attr.aria-label]="'View series: ' + item.seriesName"
+                                    >
+                                        <mat-icon>collections_bookmark</mat-icon>
+                                    </button>
+                                }
+                            </div>
+                        </td>
+                        <td class="shelf">
+                            @if (item.shelfPlacement; as place) {
+                                <button
+                                    class="location"
                                     (click)="
                                         $event.stopPropagation(); shelfLocationRequested.emit(item)
                                     "
-                                    [attr.aria-label]="shelfLabel(item.shelfPlacement)"
+                                    [attr.aria-label]="shelfLabel(place)"
                                 >
-                                    <mat-icon aria-hidden="true">visibility</mat-icon>
+                                    {{ place.shelfName }}
                                 </button>
+                            } @else {
+                                —
                             }
-                            @if (item.seriesName) {
-                                <button
-                                    mat-icon-button
-                                    type="button"
-                                    class="series-button"
-                                    (click)="
-                                        $event.stopPropagation();
-                                        seriesRequested.emit(item.seriesName)
-                                    "
-                                    [attr.aria-label]="'View series: ' + item.seriesName"
-                                >
-                                    <mat-icon aria-hidden="true">collections_bookmark</mat-icon>
-                                </button>
+                        </td>
+                        <td class="metric">
+                            @switch (status) {
+                                @case (statuses.Reading) {
+                                    @if (readingProgress(item); as progress) {
+                                        @if (progress.percent !== undefined) {
+                                            <strong>{{ progress.percent }}%</strong
+                                            ><progress
+                                                max="100"
+                                                [value]="progress.percent"
+                                                [attr.aria-label]="progressLabel(progress)"
+                                            ></progress>
+                                        } @else {
+                                            Page {{ progress.current }}
+                                        }
+                                    } @else {
+                                        —
+                                    }
+                                }
+                                @case (statuses.WantToRead) {
+                                    {{ item.pageCount ? item.pageCount + ' pages' : '—' }}
+                                }
+                                @case (statuses.Read) {
+                                    {{
+                                        item.rating !== undefined && item.rating !== null
+                                            ? item.rating + ' / 10'
+                                            : '—'
+                                    }}
+                                }
+                                @default {
+                                    {{ item.releaseYear || '—' }}
+                                }
                             }
-                        </div>
-                        @if (readingProgress(item); as progress) {
-                            <div class="item-subtext">
-                                Reading •
-                                {{ progressLabel(progress) }}
-                            </div>
-                        }
-                    </td>
-                </ng-container>
-                <ng-container matColumnDef="creator">
-                    <th mat-header-cell *matHeaderCellDef>Creator</th>
-                    <td mat-cell *matCellDef="let item">
-                        {{ item.creator || '—' }}
-                    </td>
-                </ng-container>
-                <ng-container matColumnDef="itemType">
-                    <th mat-header-cell *matHeaderCellDef>Type</th>
-                    <td mat-cell *matCellDef="let item">
-                        <button
-                            type="button"
-                            class="item-type-chip"
-                            [ngClass]="chipClassFor(item.itemType)"
-                            (click)="
-                                $event.stopPropagation(); typeFilterRequested.emit(item.itemType)
-                            "
-                            [attr.aria-label]="'Filter by ' + labelFor(item)"
-                            [attr.aria-pressed]="typeFilter() === item.itemType"
-                        >
-                            {{ labelFor(item) }}
-                        </button>
-                    </td>
-                </ng-container>
-                <ng-container matColumnDef="releaseYear">
-                    <th mat-header-cell *matHeaderCellDef>Year</th>
-                    <td mat-cell *matCellDef="let item">
-                        {{ item.releaseYear || '—' }}
-                    </td>
-                </ng-container>
-                <ng-container matColumnDef="updatedAt">
-                    <th mat-header-cell *matHeaderCellDef>Updated</th>
-                    <td mat-cell *matCellDef="let item">
-                        {{ item.updatedAt | date: 'mediumDate' }}
-                    </td>
-                </ng-container>
-                <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
-                <tr
-                    mat-row
-                    *matRowDef="let row; columns: displayedColumns"
-                    class="clickable-row"
-                    tabindex="0"
-                    (click)="itemSelected.emit(row)"
-                    (keydown)="handleRowKeydown($event, row)"
-                ></tr>
-            </table>
-        </section>
-    }
-</div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </section>
+}

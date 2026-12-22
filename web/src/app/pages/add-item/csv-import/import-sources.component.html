@@ -1,0 +1,57 @@
+<div class="desk-toolbar source-bar">
+    <div class="desk-search">
+        <button mat-icon-button aria-label="Search" (click)="search()" [disabled]="busy()">
+            <mat-icon>search</mat-icon>
+        </button>
+        <input
+            aria-label="Search catalog or paste ISBNs"
+            placeholder="Search by title, author or paste ISBNs"
+            type="search"
+            [value]="query()"
+            (input)="query.set($event.target.value)"
+            (keydown.enter)="search()"
+            (paste)="paste($event)"
+            [disabled]="busy()"
+        />
+    </div>
+    <button mat-button (click)="toggleCamera()">
+        <mat-icon>qr_code_scanner</mat-icon>{{ camera() ? 'Stop scanning' : 'Scan' }}
+    </button>
+    <button mat-button (click)="stop(); upload.emit()" [disabled]="busy()">
+        <mat-icon>upload</mat-icon>Upload CSV
+    </button>
+</div>
+@if (camera()) {
+    <app-barcode-scanner-panel
+        [active]="true"
+        instructions="Scan each ISBN once to add it to the list. Review before importing."
+        (barcodeScanned)="scan($event)"
+        (scannerFailed)="stop(); message.set('Camera unavailable. Type or paste an ISBN above.')"
+    />
+}
+<div role="status">
+    @if (busy()) {
+        Checking books… <button mat-button (click)="stop()">Cancel</button>
+    }
+    {{ message() }}
+</div>
+@if (results().length) {
+    <ul class="results">
+        @for (item of results(); track $index) {
+            <li class="desk-toolbar">
+                <app-cover [title]="item.title || 'Book'" [src]="item.coverImage" /><span
+                    ><strong>{{ item.title }}</strong
+                    ><br />{{ item.creator }} {{ item.releaseYear }} ·
+                    {{ item.isbn13 || item.isbn10 }}</span
+                >
+                <button
+                    mat-stroked-button
+                    (click)="choose(item)"
+                    [disabled]="busy() || !remaining()"
+                >
+                    Add to list
+                </button>
+            </li>
+        }
+    </ul>
+}

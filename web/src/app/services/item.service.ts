@@ -13,7 +13,13 @@ import {
     ShelfStatusFilter,
     ShelfStatusFilters,
 } from '../models';
-import { CsvCommitResult, CsvCommitRow, CsvImportPreview } from '../models/import';
+import {
+    ImportSource,
+    CsvCandidate,
+    CsvCommitResult,
+    CsvCommitRow,
+    CsvImportPreview,
+} from '../models/import';
 
 export interface LibraryFilters {
     itemType?: ItemType;
@@ -89,6 +95,12 @@ export class ItemService {
     }
 
     /** Saves reviewed rows exactly as previewed; the server does no catalog lookups. */
+    previewDrafts(
+        rows: { row: number; source: ImportSource; item: object }[],
+    ): Observable<CsvCandidate[]> {
+        return this.http.post<CsvCandidate[]>(`${this.baseUrl}/import/drafts`, { rows });
+    }
+
     commitCsvImport(rows: CsvCommitRow[]): Observable<CsvCommitResult> {
         return this.http.post<CsvCommitResult>(`${this.baseUrl}/import/commit`, { rows });
     }

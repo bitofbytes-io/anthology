@@ -20,6 +20,7 @@ export class ThemeService {
         return this.systemPrefersDark() ? 'dark' : 'light';
     });
 
+    readonly selectedTheme = this.preference.asReadonly();
     readonly density = computed(() => this.densityPreference());
 
     constructor() {

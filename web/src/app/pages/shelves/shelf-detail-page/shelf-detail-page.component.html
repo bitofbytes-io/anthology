@@ -1,10 +1,10 @@
 @if (shelf(); as shelfData) {
-    <div class="page">
+    <div class="desk">
+        <app-page-header [title]="shelfData.shelf.name" />
         <div class="page__header">
             <div>
-                <h1>{{ shelfData.shelf.name }}</h1>
                 <p class="subtitle">
-                    {{ shelfData.shelf.description || 'Overlay slots onto your shelf photo.' }}
+                    {{ shelfData.shelf.description }}
                 </p>
             </div>
             <div class="actions">
@@ -25,15 +25,15 @@
                     <button mat-stroked-button (click)="cancelEdit()" [disabled]="savingLayout()">
                         Cancel
                     </button>
+                    <button
+                        mat-flat-button
+                        color="primary"
+                        (click)="saveLayout()"
+                        [disabled]="savingLayout()"
+                    >
+                        Save layout
+                    </button>
                 }
-                <button
-                    mat-flat-button
-                    color="primary"
-                    (click)="saveLayout()"
-                    [disabled]="savingLayout() || mode() !== 'edit'"
-                >
-                    Save layout
-                </button>
             </div>
         </div>
         @if (mode() === 'view' && !selectedSlot() && displaced().length > 0) {
@@ -50,6 +50,32 @@
                 </ul>
                 <a mat-stroked-button routerLink="/">Open library</a>
             </mat-card>
+        }
+        @if (mode() === 'view' && shelfData.slots.length) {
+            <div class="desk-toolbar slots">
+                <label for="slot-select">Selected slot</label>
+                <span class="desk-choice">
+                    <mat-icon aria-hidden="true">grid_view</mat-icon>
+                    <select id="slot-select" #chooser (change)="chooseSlot(chooser.value)">
+                        @if (!selectedSlot()) {
+                            <option value="">Choose a slot</option>
+                        }
+                        @for (s of shelfData.slots; track s.id) {
+                            <option [value]="s.id" [selected]="selectedSlot()?.id === s.id">
+                                Row {{ s.rowIndex + 1 }} · Column {{ s.colIndex + 1 }}
+                            </option>
+                        }
+                    </select>
+                </span>
+                <span
+                    >{{ shelfData.slots.length }}
+                    {{ shelfData.slots.length === 1 ? 'slot' : 'slots' }} ·
+                    {{ shelfData.placements.length }} items</span
+                >
+            </div>
+            @if (!selectedSlot()) {
+                <p role="alert">This slot is no longer available. Select a slot to continue.</p>
+            }
         }
         <div class="content" [class.content--single]="mode() === 'edit'">
             <mat-card class="canvas" [ngClass]="{ 'canvas--editing': mode() === 'edit' }">

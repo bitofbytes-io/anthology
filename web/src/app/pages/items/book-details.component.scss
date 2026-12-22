@@ -1,0 +1,92 @@
+.desk {
+    max-width: 1050px;
+}
+
+.detail-nav {
+    margin-top: 26px;
+}
+
+.author {
+    font-size: clamp(20px, 2vw, 32px);
+    margin: 8px 0 0;
+    color: var(--subtle);
+}
+
+.details {
+    display: grid;
+    grid-template-columns: minmax(180px, 30%) minmax(0, 1fr);
+    gap: 5%;
+    margin-top: 30px;
+}
+
+aside label {
+    margin-top: 16px;
+    justify-content: center;
+}
+
+.summary {
+    line-height: 1.65;
+    white-space: pre-line;
+}
+
+.edition {
+    color: var(--subtle);
+    font-weight: 500;
+}
+
+section {
+    border-top: 1px solid var(--line);
+    margin-top: 26px;
+}
+
+progress {
+    width: 100%;
+    height: 6px;
+    accent-color: var(--accent);
+    margin: 0 0 18px;
+}
+
+input {
+    width: 110px;
+}
+
+textarea {
+    width: 100%;
+    margin-bottom: 12px;
+}
+
+summary {
+    cursor: pointer;
+}
+
+@media (width<=750px) {
+    .details {
+        display: block;
+    }
+
+    aside {
+        margin: 0 auto 32px;
+        max-width: 170px;
+    }
+
+    .author {
+        max-width: 100%;
+    }
+}
+
+.star {
+    color: light-dark(#966600, #ffda68);
+}
+
+section.notice {
+    border: none;
+    margin: 28px 0;
+    padding: 18px;
+}
+
+select[aria-label='Reading status'] {
+    background: var(--wash);
+    border: 0;
+    color: var(--accent);
+    font-weight: 600;
+}

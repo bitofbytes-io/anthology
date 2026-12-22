@@ -1,4 +1,5 @@
-import { DatePipe, NgClass } from '@angular/common';
+import { CoverComponent } from '../../../components/cover.component';
+import { ThumbnailPipe } from '../../../pipes/thumbnail.pipe';
 import {
     ChangeDetectionStrategy,
     Component,
@@ -9,24 +10,16 @@ import {
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { MatTableModule } from '@angular/material/table';
 
-import { Item, ItemType } from '../../../models';
+import { Item, ItemType, BookStatusFilter, BookStatusFilters } from '../../../models';
 import { LetterGroup } from '../items-page.component';
 import { ItemTypeFilter } from '../items-filter-panel/items-filter-panel.component';
-import {
-    shelfLabel,
-    progressLabel,
-    activateItem,
-    chipClassFor,
-    labelFor,
-    readingProgress,
-} from '../items.utils';
+import { shelfLabel, progressLabel, activateItem, labelFor, readingProgress } from '../items.utils';
 
 @Component({
     selector: 'app-items-table-view',
     standalone: true,
-    imports: [DatePipe, NgClass, MatButtonModule, MatIconModule, MatTableModule],
+    imports: [CoverComponent, ThumbnailPipe, MatButtonModule, MatIconModule],
     templateUrl: './items-table-view.component.html',
     styleUrl: './items-table-view.component.scss',
     changeDetection: ChangeDetectionStrategy.OnPush,
@@ -34,7 +27,15 @@ import {
 export class ItemsTableViewComponent {
     @Input({ required: true }) groupedItems!: Signal<LetterGroup[]>;
     @Input({ required: true }) typeFilter!: Signal<ItemTypeFilter>;
-    readonly displayedColumns = ['title', 'creator', 'itemType', 'releaseYear', 'updatedAt'];
+    @Input() status: BookStatusFilter = BookStatusFilters.All;
+    readonly statuses = BookStatusFilters;
+    readonly heading = {
+        [BookStatusFilters.All]: 'Published',
+        [BookStatusFilters.None]: 'Published',
+        [BookStatusFilters.WantToRead]: 'Length',
+        [BookStatusFilters.Read]: 'Your rating',
+        [BookStatusFilters.Reading]: 'Progress',
+    };
 
     @Output() itemSelected = new EventEmitter<Item>();
     @Output() shelfLocationRequested = new EventEmitter<Item>();
@@ -46,11 +47,6 @@ export class ItemsTableViewComponent {
     }
     readonly shelfLabel = shelfLabel;
     readonly progressLabel = progressLabel;
-    trackById(_: number, item: Item): string {
-        return item.id;
-    }
-
     readonly labelFor = labelFor;
     readonly readingProgress = readingProgress;
-    readonly chipClassFor = chipClassFor;
 }

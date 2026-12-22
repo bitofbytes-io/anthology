@@ -185,9 +185,12 @@
     color: var(--mat-sys-on-tertiary-container);
 }
 
-.review-actions {
+.review-actions:not(.desk-footer) {
     position: sticky;
     bottom: 0;
+}
+
+.review-actions {
     display: flex;
     flex-wrap: wrap;
     gap: 0.75rem;
@@ -229,5 +232,210 @@
 
     .review-actions button {
         flex: 1 1 100%;
+    }
+}
+
+.hint-line {
+    font-size: 14px;
+    color: var(--subtle);
+    margin: 12px 0;
+    gap: 0;
+}
+
+.drop-zone {
+    padding: 8vh 24px;
+    text-align: center;
+    border: 2px dashed var(--line);
+    border-radius: 8px;
+    color: var(--subtle);
+
+    mat-icon {
+        color: var(--accent);
+        font-size: 46px;
+        width: 46px;
+        height: 46px;
+    }
+
+    h3 {
+        color: var(--ink);
+        font: bold 24px var(--serif);
+    }
+}
+
+.desk {
+    max-width: 950px;
+}
+
+.entry-grid {
+    padding-bottom: 18px;
+}
+
+.entry {
+    display: grid;
+    grid-template-columns: 32px 42px minmax(0, 1fr) minmax(92px, auto) 40px;
+    grid-template-areas: 'toggle cover book status remove' '. . issue issue .' '. . identifier retry .';
+    align-items: center;
+    column-gap: 14px;
+    border-bottom: 1px solid var(--line);
+    padding: 12px 0;
+}
+
+.entry app-cover {
+    grid-area: cover;
+    font-size: 9px;
+}
+
+.entry-book {
+    grid-area: book;
+}
+
+.entry-book small {
+    display: block;
+    margin-top: 2px;
+}
+
+.reference {
+    font-size: 12px;
+}
+
+.marker {
+    grid-area: toggle;
+    background: none;
+    border: none;
+    cursor: pointer;
+    color: var(--accent);
+    padding: 0;
+    height: 44px;
+}
+
+.marker:disabled {
+    color: var(--subtle);
+    cursor: default;
+}
+
+.entry span,
+.choose {
+    grid-area: status;
+    font-size: 14px;
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    justify-self: end;
+    color: var(--subtle);
+}
+
+.entry span mat-icon {
+    font-size: 17px;
+    width: 17px;
+    height: 17px;
+}
+
+.entry .choose {
+    color: var(--accent);
+    padding: 0;
+}
+
+.remove-entry {
+    grid-area: remove;
+}
+
+.entry p {
+    grid-area: issue;
+}
+
+.entry input {
+    grid-area: identifier;
+}
+
+.retry {
+    grid-area: retry;
+}
+
+.strip {
+    display: flex;
+    overflow: auto;
+    gap: 10px;
+
+    app-cover {
+        width: 52px;
+        flex-shrink: 0;
+        font-size: 9px;
+    }
+}
+
+.desk-heading small {
+    font:
+        400 16px 'DM Sans Variable',
+        sans-serif;
+    margin-left: 10px;
+}
+
+.review-actions.desk-footer {
+    background: var(--paper);
+
+    button:first-child {
+        margin-right: auto;
+    }
+}
+
+.desk-footer {
+    font-size: 16px;
+}
+
+@media (width<=600px) {
+    .entry {
+        grid-template-columns: 30px 38px minmax(0, 1fr) 36px;
+        column-gap: 9px;
+        grid-template-areas: 'toggle cover book remove' 'toggle cover status remove' '. issue issue issue' 'identifier identifier identifier identifier' 'retry retry retry retry';
+    }
+
+    .entry span,
+    .choose {
+        justify-self: start;
+        font-size: 12px;
+    }
+
+    .entry .retry {
+        justify-self: end;
+    }
+
+    .entry .choose {
+        min-height: 36px;
+        height: auto;
+    }
+
+    .hint-line > span,
+    .reference {
+        display: none;
+    }
+
+    .entry-book .reference {
+        display: none;
+    }
+
+    .entry-book strong {
+        font-size: 15px;
+    }
+
+    .desk-row.desk-footer .desk-action {
+        width: 100%;
+    }
+
+    .drop-zone {
+        padding: 28px 12px;
+    }
+
+    .desk-footer {
+        gap: 8px;
+        justify-content: center;
+        font-size: 14px;
+    }
+
+    .review-actions.desk-footer button {
+        flex: 1 1 auto;
+    }
+
+    .selected-count {
+        display: none;
     }
 }

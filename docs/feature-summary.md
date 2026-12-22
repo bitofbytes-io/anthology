@@ -10,9 +10,10 @@ This document summarizes application features based on the current API and UI co
 - Items can optionally include shelf placement metadata for shelf-aware views.
 
 ## Browse and filter
-- List view and grid view for the catalog, with sorting by title for display.
-- Filters by item type, reading status (books), shelf status (on/off shelf), and search query.
-- Alphabet rail with a histogram endpoint for A-Z and non-letter counts.
+- Library opens with recent covers. Search across titles, creators and ISBNs, switch to List, or browse A–Z. Both orders use pages, and a letter jumps to the page where that group starts.
+- The reading tabs switch the final list column between publication year, progress, length and personal rating. Filter also exposes media type, unmarked books, shelf status and the series view.
+- Open a book to update its reading progress, rating or notes, follow its shelf location, or edit the full entry.
+- The account menu at the top right contains import, export, logout, spacing and appearance. The default follows the device’s light or dark setting.
 
 ## Series handling
 - Series view groups book items by series with owned counts, missing volume detection, and completion status.
@@ -33,7 +34,10 @@ This document summarizes application features based on the current API and UI co
 - Duplicate check endpoint that matches by title, ISBN-10, or ISBN-13.
 - Add Item UI prompts with a duplicate dialog before creating an item.
 
-## CSV import and export
+## Import and export
+- Scan opens the barcode reader. From the account menu, choose Import books to combine barcode scans, pasted ISBNs, catalog searches and CSV files in a single review list of up to 1,000 rows.
+- The authenticated draft preview checks candidate metadata against the signed-in library without saving. Review duplicate warnings, resolve ambiguous ISBNs and confirm the selection before importing. A scan inside a shelf slot still acts directly on that slot.
+- Export respects type, reading and shelf filters across pages. Text search and the most recent import selection only affect the view.
 - Imports accept up to 1,000 data rows and 5 MiB per file. The importer skips duplicates and can look up missing book titles through Google Books.
 - The UI offers a template, a preview, a choice of catalog editions and a result for each row. Direct uploads look up missing titles before writing. Canceling during that step leaves the whole file unsaved. After any interruption, preview the file again to see which rows were saved.
 - An export includes all matching catalog rows. It omits inline cover images and shelf placements. CSV imports preserve older series names longer than the 200-character limit for new entries and renames, even when timestamps are blank.

@@ -67,7 +67,11 @@ export interface CsvCandidate {
     csvOverrides: string[];
 }
 
+export type ImportSource = 'csv' | 'search' | 'scan' | 'paste';
+
 export interface CsvPreviewRow {
+    source?: ImportSource;
+    reference?: string;
     /** Row number in the file; the header is row 1. */
     row: number;
     status: CsvRowStatus;
@@ -92,6 +96,7 @@ export interface CsvImportPreview {
 }
 
 export interface CsvCommitRow {
+    source?: ImportSource;
     row: number;
     item: CsvReviewedItem;
 }

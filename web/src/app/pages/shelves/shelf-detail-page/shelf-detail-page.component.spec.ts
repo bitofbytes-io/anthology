@@ -103,6 +103,19 @@ describe('Shelf layout removal confirmation', () => {
         return component;
     }
 
+    it('never assigns to the first slot on a stale link', () => {
+        TestBed.overrideProvider(ActivatedRoute, {
+            useValue: {
+                paramMap: of(convertToParamMap({ id: 'a' })),
+                queryParamMap: of(convertToParamMap({ slot: 'removed' })),
+            },
+        });
+        service.get.mockReturnValueOnce(of(layout()));
+        const page = TestBed.createComponent(ShelfDetailPageComponent).componentInstance;
+        expect(page.selectedSlot()).toBeNull();
+        page.onItemSelected('item');
+        expect(service.assignItem).not.toHaveBeenCalled();
+    });
     it('discards late route responses and resolves the slot in the current shelf', () => {
         const params = new Subject<ReturnType<typeof convertToParamMap>>();
         TestBed.overrideProvider(ActivatedRoute, {

@@ -1,0 +1,180 @@
+<div class="desk">
+    @if (book(); as item) {
+        <div class="desk-row detail-nav">
+            <button mat-button (click)="back()"><mat-icon>arrow_back</mat-icon>Back</button>
+            <a mat-stroked-button [routerLink]="['/items', item.id, 'edit']"
+                ><mat-icon>edit</mat-icon>Edit book</a
+            >
+        </div>
+        @if (error()) {
+            <p class="notice" role="alert">{{ error() }}</p>
+        }
+        <div class="details">
+            <aside>
+                <app-cover [title]="item.title" [src]="item.coverImage" />
+                <label class="desk-toolbar"
+                    >Your rating
+                    <span class="desk-choice">
+                        <mat-icon class="star" aria-hidden="true">star</mat-icon>
+                        <select
+                            #score
+                            [value]="rating()"
+                            [disabled]="busy()"
+                            (change)="setRating(score.value)"
+                        >
+                            <option value="">Unrated</option>
+                            @for (n of ratings; track n) {
+                                <option [value]="n" [selected]="rating() === '' + n">
+                                    {{ n }} / 10
+                                </option>
+                            }
+                        </select>
+                    </span>
+                    @if (rating() !== '' + (item.rating ?? '') && !busy()) {
+                        <button mat-button (click)="setRating(rating())">Retry rating</button>
+                    }
+                </label>
+            </aside>
+            <article>
+                <app-page-header [title]="item.title"
+                    ><p class="author">{{ item.creator || 'Unknown author' }}</p></app-page-header
+                >
+
+                <div class="edition desk-toolbar">
+                    @if (item.releaseYear) {
+                        <span>{{ item.releaseYear }}</span>
+                    }
+                    @if (item.pageCount) {
+                        <span>{{ item.pageCount }} pages</span>
+                    }
+                    @if (item.format && item.format !== 'UNKNOWN') {
+                        <span>{{ formats[item.format] }}</span>
+                    }
+                    @if (item.genre) {
+                        <span>{{ genres[item.genre] }}</span>
+                    }
+                    @if (item.isbn13 || item.isbn10) {
+                        <span>ISBN {{ item.isbn13 || item.isbn10 }}</span>
+                    }
+                </div>
+                @if (item.seriesName) {
+                    <a mat-button routerLink="/series" [queryParams]="{ name: item.seriesName }"
+                        >{{ item.seriesName }}
+                        @if (item.volumeNumber) {
+                            · Vol. {{ item.volumeNumber }}
+                        }
+                    </a>
+                }
+                @if (item.description) {
+                    <h2 class="desk-heading">About this book</h2>
+                    <p class="summary">{{ item.description }}</p>
+                }
+                <section>
+                    <div class="desk-row">
+                        <h2 class="desk-heading">Reading progress</h2>
+                        <span class="desk-choice">
+                            <mat-icon aria-hidden="true">auto_stories</mat-icon>
+                            <select
+                                #reading
+                                aria-label="Reading status"
+                                [value]="status()"
+                                [disabled]="busy()"
+                                (change)="changeStatus(reading.value)"
+                            >
+                                @for (option of statuses; track option) {
+                                    <option [value]="option" [selected]="status() === option">
+                                        {{ labels[option] }}
+                                    </option>
+                                }
+                            </select>
+                        </span>
+                    </div>
+                    @if (status() !== (item.readingStatus ?? 'none') && !busy()) {
+                        <button mat-button (click)="changeStatus(status())">Retry status</button>
+                    }
+                    @if (item.readingStatus === 'reading') {
+                        @if (progress(item); as p) {
+                            <div class="desk-row">
+                                <strong
+                                    >Page {{ p.current }}
+                                    @if (p.total) {
+                                        of {{ p.total }}
+                                    }
+                                </strong>
+                                @if (p.percent !== undefined) {
+                                    <strong>{{ p.percent }}%</strong
+                                    ><progress
+                                        max="100"
+                                        [value]="p.percent"
+                                        aria-label="Reading progress"
+                                    ></progress>
+                                }
+                            </div>
+                        }
+                        <div class="desk-toolbar">
+                            <label
+                                >Page
+                                <input
+                                    #current
+                                    class="field"
+                                    type="number"
+                                    min="0"
+                                    [value]="page()"
+                                    (input)="page.set(current.value)"
+                                    [disabled]="busy()" /></label
+                            ><button mat-flat-button [disabled]="busy()" (click)="updatePage()">
+                                Update page
+                            </button>
+                        </div>
+                    }
+                    @if (item.readingStatus === 'read') {
+                        <p>Finished {{ item.readAt | date: 'longDate' }}</p>
+                    }
+                </section>
+                <section class="desk-row notice">
+                    <div>
+                        <h2 class="cdk-visually-hidden">Shelf location</h2>
+                        @if (item.shelfPlacement; as place) {
+                            <strong>{{ place.shelfName }}</strong> · Row {{ place.rowIndex + 1 }},
+                            column {{ place.colIndex + 1 }}
+                        } @else {
+                            Off shelf
+                        }
+                    </div>
+                    @if (item.shelfPlacement; as place) {
+                        @if (place.shelfId && place.slotId) {
+                            <a
+                                mat-stroked-button
+                                [routerLink]="['/shelves', place.shelfId]"
+                                [queryParams]="{ slot: place.slotId }"
+                                >View shelf</a
+                            >
+                        }
+                    }
+                </section>
+                <details>
+                    <summary class="desk-heading">Notes</summary>
+                    <textarea
+                        class="field"
+                        #draft
+                        rows="5"
+                        aria-label="Notes"
+                        [disabled]="busy()"
+                        [value]="notes()"
+                        (input)="notes.set(draft.value)"
+                    ></textarea>
+                    <button
+                        mat-flat-button
+                        [disabled]="busy() || notes() === item.notes"
+                        (click)="save({ notes: notes() })"
+                    >
+                        Save notes
+                    </button>
+                </details>
+            </article>
+        </div>
+    } @else {
+        <p role="status">{{ error() || 'Loading book…' }}</p>
+        <a mat-button routerLink="/">Library</a>
+    }
+</div>

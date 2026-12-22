@@ -98,7 +98,7 @@ export class SeriesDetailPageComponent implements OnInit {
     }
 
     editItem(item: Item): void {
-        this.router.navigate(['/items', item.id, 'edit']);
+        this.router.navigate(['/items', item.id]);
     }
 
     addMissingVolume(volumeNumber: number): void {

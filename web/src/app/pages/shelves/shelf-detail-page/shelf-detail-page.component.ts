@@ -8,7 +8,8 @@ import {
     ChangeDetectionStrategy,
 } from '@angular/core';
 import { NgClass } from '@angular/common';
-import { ActivatedRoute, RouterModule } from '@angular/router';
+import { PageHeaderComponent } from '../../../components/page-header.component';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
@@ -63,6 +64,7 @@ type DraftSlot = Omit<LayoutSlotData, 'rowIndex' | 'colIndex'>;
     imports: [
         NgClass,
         RouterModule,
+        PageHeaderComponent,
         MatButtonModule,
         MatCardModule,
         MatIconModule,
@@ -78,6 +80,7 @@ type DraftSlot = Omit<LayoutSlotData, 'rowIndex' | 'colIndex'>;
 export class ShelfDetailPageComponent {
     private static readonly DEFAULT_SLOT_MARGIN = 0.02;
 
+    private readonly router = inject(Router);
     private readonly route = inject(ActivatedRoute);
     private readonly dialog = inject(MatDialog);
     private confirmingLayout = false;
@@ -99,7 +102,9 @@ export class ShelfDetailPageComponent {
     private readonly selectedId = signal<string | null>(null);
     readonly selectedSlot = computed(() => {
         const slots = this.shelf()?.slots ?? [];
-        return slots.find((slot) => slot.id === this.selectedId()) ?? slots[0] ?? null;
+        return this.selectedId()
+            ? (slots.find((slot) => slot.id === this.selectedId()) ?? null)
+            : (slots[0] ?? null);
     });
     readonly displaced = signal<PlacementWithItem[]>([]);
     readonly mode = signal<'view' | 'edit'>('view');
@@ -238,7 +243,9 @@ export class ShelfDetailPageComponent {
         }
         const slot = shelf.slots.find((s) => s.id === slotId);
         if (!slot) {
-            return false;
+            this.selectedId.set(slotId);
+            this.pendingSlotId = null;
+            return true;
         }
         this.selectedId.set(slot.id);
         this.pendingSlotId = null;
@@ -398,7 +405,16 @@ export class ShelfDetailPageComponent {
     }
 
     // Canvas event handlers
+    chooseSlot(id: string): void {
+        const slot = this.shelf()?.slots.find((candidate) => candidate.id === id);
+        if (slot) this.onSlotSelected(slot);
+    }
+
     onSlotSelected(slot: ShelfSlot): void {
+        void this.router.navigate(['/shelves', slot.shelfId], {
+            queryParams: { slot: slot.id },
+            replaceUrl: true,
+        });
         this.selectedId.set(slot.id);
     }
 

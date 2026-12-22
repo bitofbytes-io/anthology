@@ -24,6 +24,7 @@ const STATUS_LABELS: Record<OutcomeStatus, string> = {
     styleUrl: './import-result.component.scss',
 })
 export class CsvImportResultComponent {
+    readonly mixed = input(false);
     readonly outcome = input.required<ImportOutcome>();
     readonly importAnother = output<void>();
 

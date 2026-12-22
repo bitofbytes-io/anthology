@@ -1,5 +1,5 @@
 <div class="filters-panel">
-    <div class="filters">
+    <div class="filters" [class.folded]="!expanded">
         @if (viewMode() === 'series') {
             <span>Showing all series. Export Library includes all items.</span>
         } @else {
@@ -44,37 +44,44 @@
                 </mat-select>
             </mat-form-field>
         }
-        <div class="view-toggle" role="group" aria-label="Change view">
-            <button
-                mat-icon-button
-                type="button"
-                [class.active]="viewMode() === 'table'"
-                (click)="viewModeChange.emit('table')"
-                aria-label="Switch to list view"
-                [attr.aria-pressed]="viewMode() === 'table'"
-            >
-                <mat-icon>list</mat-icon>
+
+        @if (viewMode() !== 'series') {
+            <button class="sort" mat-button (click)="sortChange.emit()">
+                <mat-icon>sort_by_alpha</mat-icon
+                >{{ alphabetical ? 'Recently added' : 'Browse A–Z' }}
             </button>
-            <button
-                mat-icon-button
-                type="button"
-                [class.active]="viewMode() === 'grid'"
-                (click)="viewModeChange.emit('grid')"
-                aria-label="Switch to grid view"
-                [attr.aria-pressed]="viewMode() === 'grid'"
-            >
-                <mat-icon>grid_view</mat-icon>
-            </button>
-            <button
-                mat-icon-button
-                type="button"
-                [class.active]="viewMode() === 'series'"
-                (click)="viewModeChange.emit('series')"
-                aria-label="Switch to series view"
-                [attr.aria-pressed]="viewMode() === 'series'"
-            >
-                <mat-icon>collections_bookmark</mat-icon>
-            </button>
-        </div>
+        }
+        <button
+            mat-button
+            type="button"
+            aria-label="Switch to series view"
+            [attr.aria-pressed]="viewMode() === 'series'"
+            (click)="viewModeChange.emit('series')"
+        >
+            <mat-icon>collections_bookmark</mat-icon>Series
+        </button>
+    </div>
+    <div
+        class="view-toggle"
+        role="group"
+        aria-label="Change view"
+        [class.series]="viewMode() === 'series'"
+    >
+        <button
+            type="button"
+            (click)="viewModeChange.emit('grid')"
+            aria-label="Switch to grid view"
+            [attr.aria-pressed]="viewMode() === 'grid'"
+        >
+            <mat-icon>grid_view</mat-icon><span>Covers</span>
+        </button>
+        <button
+            type="button"
+            (click)="viewModeChange.emit('table')"
+            aria-label="Switch to list view"
+            [attr.aria-pressed]="viewMode() === 'table'"
+        >
+            <mat-icon>list</mat-icon><span>List</span>
+        </button>
     </div>
 </div>
