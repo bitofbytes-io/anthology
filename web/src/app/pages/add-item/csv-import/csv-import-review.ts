@@ -113,7 +113,10 @@ export function commitRows(rows: readonly ReviewRow[]): CsvCommitRow[] {
     return rows
         .filter((row) => row.selected && row.item)
         .map((row) => ({
-            ...(row.source.source ? { source: row.source.source } : {}),
+            // CSV is the default on both the original and mixed import APIs.
+            ...(row.source.source && row.source.source !== 'csv'
+                ? { source: row.source.source }
+                : {}),
             row: row.source.row,
             item: row.item as CsvReviewedItem,
         }));

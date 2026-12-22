@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
     ChangeDetectionStrategy,
     Component,
@@ -22,6 +23,7 @@ import {
     of,
     Subscription,
     switchMap,
+    throwError,
 } from 'rxjs';
 import { BarcodeScannerPanelComponent } from '../../../components/shelves/barcode-scanner-panel/barcode-scanner-panel.component';
 import { CoverComponent } from '../../../components/cover.component';
@@ -173,10 +175,21 @@ export class ImportSourcesComponent {
             this.addNumbers(batch, 'paste');
             return;
         }
-        this.run(this.lookup.lookup(q, 'book'), (items) => {
+        this.run(this.catalog(q), (items) => {
             this.results.set(items);
             this.message.set(items.length ? '' : 'No books found. Try another title or ISBN.');
         });
+    }
+    private catalog(query: string) {
+        return this.lookup
+            .lookup(query, 'book')
+            .pipe(
+                catchError((error: unknown) =>
+                    error instanceof HttpErrorResponse && error.status === 404
+                        ? of([])
+                        : throwError(() => error),
+                ),
+            );
     }
     scan(value: string) {
         if (this.busy() || !this.feedback.beginProcessing(value)) {
@@ -222,7 +235,7 @@ export class ImportSourcesComponent {
                 ...base,
                 problem: 'Enter a valid ISBN-10 or ISBN-13.',
             });
-        return this.lookup.lookup(digits(id), 'book').pipe(
+        return this.catalog(digits(id)).pipe(
             switchMap((items) => (items.length ? this.check(items.slice(0, 5), source) : of([]))),
             map((candidates: CsvCandidate[]) => {
                 if (!candidates.length)
@@ -235,7 +248,12 @@ export class ImportSourcesComponent {
                     );
                 return { ...base, title: first.title, ...(exact ? candidates[0] : { candidates }) };
             }),
-            catchError(() => of({ ...base, problem: 'Lookup failed. Retry this ISBN.' })),
+            catchError((error: unknown) =>
+                of({
+                    ...base,
+                    problem: this.failureMessage(error, 'Lookup failed. Retry this ISBN.'),
+                }),
+            ),
         );
     }
     choose(item: Partial<ItemForm>) {
@@ -262,6 +280,12 @@ export class ImportSourcesComponent {
             items.map((item, i) => ({ source, row: i + 2, item: { ...item, itemType: 'book' } })),
         );
     }
+    private failureMessage(error: unknown, fallback: string) {
+        // An older API can serve the catalog and CSV while draft preview is unavailable.
+        return error instanceof HttpErrorResponse && (error.status === 404 || error.status === 501)
+            ? 'Catalog import is unavailable on this server. Use manual entry or upload a CSV.'
+            : fallback;
+    }
     private run<T>(request: Observable<T>, next: (value: T) => void) {
         this.message.set('');
         this.busy.set(true);
@@ -278,8 +302,13 @@ export class ImportSourcesComponent {
             )
             .subscribe({
                 next,
-                error: () =>
-                    this.message.set('Could not check this book. Try again or add it manually.'),
+                error: (error: unknown) =>
+                    this.message.set(
+                        this.failureMessage(
+                            error,
+                            'Could not check this book. Try again or add it manually.',
+                        ),
+                    ),
             });
     }
 }

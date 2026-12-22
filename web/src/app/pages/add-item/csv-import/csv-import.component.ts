@@ -197,7 +197,17 @@ export class CsvImportComponent {
     recheck(): void {
         const preview = this.preview();
         if (!preview || this.previewBusy() || this.committing()) return;
-        const drafts = preview.rows.flatMap((row) =>
+        // A confirmed write stays complete even if the book is subsequently
+        // deleted or renamed. Only recheck the unfinished part of this list.
+        const completed = new Set(
+            this.outcome()
+                ?.rows.filter(
+                    (row) => row.sent && (row.status === 'added' || row.status === 'skipped'),
+                )
+                .map((row) => row.row),
+        );
+        const pending = preview.rows.filter((row) => !completed.has(row.row));
+        const drafts = pending.flatMap((row) =>
             (row.item ? [row.item] : (row.candidates ?? []).map((c) => c.item)).map((item) => ({
                 source: row.source ?? ('csv' as const),
                 item,
@@ -219,7 +229,7 @@ export class CsvImportComponent {
                 next: (parts) => {
                     const choices = parts.flat();
                     let index = 0;
-                    const rows = preview.rows.map((row) =>
+                    const rows = pending.map((row) =>
                         row.item
                             ? { ...row, ...choices[index++] }
                             : {
@@ -230,7 +240,9 @@ export class CsvImportComponent {
                                   })),
                               },
                     );
-                    this.preview.set({ ...preview, rows });
+                    this.preview.set({ ...preview, rows, totalRows: rows.length });
+                    this.initialRow.set(undefined);
+                    this.outcome.set(null);
                     this.setStage('review');
                 },
                 error: () => this.error.set('Unable to recheck the library. Please try again.'),

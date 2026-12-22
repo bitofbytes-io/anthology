@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, provideRouter, Router } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
@@ -91,6 +92,7 @@ describe('Import desk', () => {
         expect(commitCsvImport).toHaveBeenCalledTimes(1);
         const sent: CsvCommitRow[] = commitCsvImport.mock.calls[0][0];
         expect(sent.map((r) => r.row)).toEqual([2, 3, 4, 5]);
+        expect(sent.every((r) => !('source' in r))).toBe(true);
         result.next({
             added: 4,
             skipped: 0,
@@ -138,13 +140,13 @@ describe('Import desk', () => {
         expect(navigate).not.toHaveBeenCalled();
         expect(c.stage()).toBe('result');
         expect(fixture.nativeElement.textContent).toContain('Continue review');
-        previewDrafts.mockReturnValue(
-            of([candidate({ title: 'One' }, { libraryMatches: [libraryMatch()] }), edition]),
-        );
+        // Even if One has since been deleted, continuing must never resubmit it.
+        previewDrafts.mockReturnValue(of([edition]));
         c.recheck();
         expect(c.stage()).toBe('review');
-        expect(c.rows()[0].status).toBe('duplicate');
-        expect(c.rows()[1].status).toBe('needs_match');
+        expect(previewDrafts.mock.calls[0][0]).toHaveLength(1);
+        expect(c.rows()).toHaveLength(1);
+        expect(c.rows()[0].status).toBe('needs_match');
         c.handleChoose({ row: 3, index: 0 });
         expect(
             c
@@ -152,6 +154,23 @@ describe('Import desk', () => {
                 .filter((r) => r.selected)
                 .map((r) => r.item?.title),
         ).toEqual(['Two']);
+    });
+    it('distinguishes an empty catalog from unavailable draft preview', () => {
+        const { c } = setup();
+        const sources = c.sources()!;
+        const missing = throwError(() => new HttpErrorResponse({ status: 404 }));
+        lookup.mockReturnValue(missing);
+        sources.query.set('An unknown title');
+        sources.search();
+        expect(sources.message()).toContain('No books found');
+        sources.query.set('9780261102217');
+        sources.search();
+        expect(c.rows()[0].source.problem).toContain('No edition found');
+        lookup.mockReturnValue(of([candidate({ title: 'One' }).item]));
+        previewDrafts.mockReturnValue(missing);
+        sources.query.set('9780261102217');
+        sources.search();
+        expect(c.rows()[1].source.problem).toContain('manual entry or upload a CSV');
     });
     it('preserves order and provenance across two files, scans, paste and search', () => {
         const { c } = setup();
