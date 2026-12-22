@@ -117,6 +117,42 @@ describe('Import desk', () => {
             },
         });
     });
+    it('keeps unmatched entries after saving and rechecks before continuing review', () => {
+        const { c, fixture, navigate } = setup();
+        const edition = candidate({ title: 'Two' });
+        c.append([
+            rowWithItem(2, 'ready', { title: 'One' }),
+            {
+                ...rowWithItem(3, 'ready', { title: 'Two' }),
+                status: 'needs_match',
+                item: undefined,
+                candidates: [edition],
+            },
+        ]);
+        c.review();
+        commitCsvImport.mockReturnValue(
+            of({ rows: [{ row: 2, status: 'added', itemId: 'saved', title: 'One' }] }),
+        );
+        c.handleCommit();
+        fixture.detectChanges();
+        expect(navigate).not.toHaveBeenCalled();
+        expect(c.stage()).toBe('result');
+        expect(fixture.nativeElement.textContent).toContain('Continue review');
+        previewDrafts.mockReturnValue(
+            of([candidate({ title: 'One' }, { libraryMatches: [libraryMatch()] }), edition]),
+        );
+        c.recheck();
+        expect(c.stage()).toBe('review');
+        expect(c.rows()[0].status).toBe('duplicate');
+        expect(c.rows()[1].status).toBe('needs_match');
+        c.handleChoose({ row: 3, index: 0 });
+        expect(
+            c
+                .rows()
+                .filter((r) => r.selected)
+                .map((r) => r.item?.title),
+        ).toEqual(['Two']);
+    });
     it('preserves order and provenance across two files, scans, paste and search', () => {
         const { c } = setup();
         previewCsvImport.mockReturnValue(of({ rows: [rowWithItem(2, 'ready', { title: 'One' })] }));

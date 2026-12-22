@@ -428,6 +428,7 @@ export class CsvImportComponent {
                     if (
                         this.desk &&
                         !this.destroyRef.destroyed &&
+                        this.counts().needsMatch === 0 &&
                         outcome.rows.every(
                             (row) =>
                                 !row.sent || row.status === 'added' || row.status === 'skipped',

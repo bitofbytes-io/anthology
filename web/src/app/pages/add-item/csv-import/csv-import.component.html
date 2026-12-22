@@ -413,6 +413,17 @@
 
     @if (stage() === 'result') {
         @if (outcome(); as outcome) {
+            @if (desk && counts().needsMatch) {
+                <div class="notice desk-toolbar">
+                    <span
+                        >Saved books are in your library. Your unmatched entries are still
+                        here.</span
+                    >
+                    <button mat-flat-button [disabled]="previewBusy()" (click)="recheck()">
+                        {{ previewBusy() ? 'Checking library…' : 'Continue review' }}
+                    </button>
+                </div>
+            }
             <app-csv-import-result
                 [outcome]="outcome"
                 [mixed]="desk"
@@ -456,7 +467,7 @@
             }
         </section>
     }
-    @if (desk && (stage() === 'unknown' || stage() === 'result')) {
+    @if (desk && (stage() === 'unknown' || (stage() === 'result' && !counts().needsMatch))) {
         <button mat-flat-button [disabled]="previewBusy()" (click)="recheck()">
             Recheck list against library
         </button>
