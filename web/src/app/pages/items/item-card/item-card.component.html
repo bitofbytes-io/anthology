@@ -4,29 +4,19 @@
     (click)="cardClicked.emit(item)"
     (keydown)="handleCardKeydown($event)"
 >
-    <div class="card-cover" [class.card-cover--empty]="!item.coverImage">
-        @if (item.coverImage) {
-            <img [src]="item.coverImage | thumbnail" [alt]="item.title + ' cover'" loading="lazy" />
-        } @else {
-            <div class="card-cover-placeholder">
-                <mat-icon aria-hidden="true">book</mat-icon>
-                <span>Tap to edit</span>
-            </div>
-        }
-    </div>
+    <app-cover [src]="item.coverImage | thumbnail" [title]="item.title" />
     <div class="card-body">
         <div class="card-title-row">
             <h4>{{ item.title }}</h4>
-            <span class="card-chip item-type-chip" [ngClass]="chipClassFor(item.itemType)">
-                {{ labelFor(item) }}
-            </span>
+            @if (item.itemType !== 'book') {
+                <span class="card-chip item-type-chip" [ngClass]="chipClassFor(item.itemType)">
+                    {{ labelFor(item) }}
+                </span>
+            }
         </div>
         <p class="card-meta">
             {{ item.creator || 'Unknown creator' }}
         </p>
-        @if (item.releaseYear) {
-            <p class="card-sub">Released {{ item.releaseYear }}</p>
-        }
         @if (item.shelfPlacement || (showSeries && item.seriesName)) {
             <div class="card-actions">
                 @if (item.shelfPlacement) {
@@ -53,17 +43,8 @@
                 }
             </div>
         }
-        @if (readingStatusLabel(item); as statusLabel) {
-            <p class="card-sub">
-                <span class="status-chip">{{ statusLabel }}</span>
-                @if (item.readingStatus === BookStatus.Read && item.readAt) {
-                    • Read {{ item.readAt | date: 'mediumDate' }}
-                }
-                @if (readingProgress(item); as progress) {
-                    •
-                    {{ progressLabel(progress) }}
-                }
-            </p>
+        @if (readingProgress(item); as progress) {
+            <span class="cdk-visually-hidden">{{ progressLabel(progress) }}</span>
         }
     </div>
 </article>

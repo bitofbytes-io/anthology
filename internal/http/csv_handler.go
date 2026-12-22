@@ -242,3 +242,27 @@ func (h *ItemHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 }
+
+// PreviewDrafts checks proposed entries without opening an import batch.
+func (h *ItemHandler) PreviewDrafts(w http.ResponseWriter, r *http.Request) {
+	if h.importer == nil {
+		writeError(w, http.StatusNotImplemented, "import is not available")
+		return
+	}
+	var request importer.CommitRequest
+	if err := decodeJSONBodyLimit(w, r, &request, maxImportCommitBytes); err != nil {
+		writeJSONError(w, err)
+		return
+	}
+	candidates, err := h.importer.PreviewDrafts(r.Context(), request, UserFromContext(r.Context()).ID)
+	if err != nil {
+		if errors.Is(err, importer.ErrInvalidCommit) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		h.logger.Error("preview drafts", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not check library")
+		return
+	}
+	writeJSON(w, http.StatusOK, candidates)
+}

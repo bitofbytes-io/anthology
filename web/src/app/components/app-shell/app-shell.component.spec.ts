@@ -40,41 +40,42 @@ describe(AppShellComponent.name, () => {
                     ],
                     withDisabledInitialNavigation(),
                 ),
-                { provide: AuthService, useValue: authServiceSpy },
+                {
+                    provide: AuthService,
+                    useValue: {
+                        ...authServiceSpy,
+                        currentUser: { name: 'Reader', email: 'reader@example.test' },
+                    },
+                },
                 { provide: MatSnackBar, useValue: snackBarSpy },
             ],
         }).compileComponents();
     });
 
-    it('renders the header, sidebar, and router outlet', () => {
+    it('keeps destinations, settings and the routed page accessible', () => {
         const fixture = TestBed.createComponent(AppShellComponent);
         fixture.detectChanges();
-        const compiled = fixture.nativeElement as HTMLElement;
-
-        expect(compiled.querySelector('app-header')).not.toBeNull();
-        expect(compiled.querySelector('app-sidebar')).not.toBeNull();
-        expect(compiled.querySelector('router-outlet')).not.toBeNull();
+        const root = fixture.nativeElement as HTMLElement;
+        expect(
+            Array.from(root.querySelectorAll('nav a'), (link) => link.getAttribute('href')),
+        ).toEqual(['/', '/shelves', '/items/add?scan=1']);
+        expect(root.querySelector('router-outlet')).toBeTruthy();
+        root.querySelector<HTMLButtonElement>('button.profile')!.click();
+        fixture.detectChanges();
+        expect(root.querySelector('dialog[open]')?.textContent).toContain('Log out');
     });
 
-    it('can toggle the sidebar closed and reopen it again', () => {
+    it('shows the signed-in reader and lets them return to the system appearance', () => {
         const fixture = TestBed.createComponent(AppShellComponent);
         fixture.detectChanges();
-        const compiled = fixture.nativeElement as HTMLElement;
-
-        const menuButton = compiled.querySelector(
-            'app-header button[mat-icon-button]',
-        ) as HTMLButtonElement;
-
-        menuButton.click();
-        fixture.detectChanges();
-        expect(compiled.querySelector('.backdrop')).not.toBeNull();
-
-        menuButton.click();
-        fixture.detectChanges();
-        expect(compiled.querySelector('.backdrop')).toBeNull();
-
-        menuButton.click();
-        fixture.detectChanges();
-        expect(compiled.querySelector('.backdrop')).not.toBeNull();
+        const root = fixture.nativeElement as HTMLElement;
+        expect(root.querySelector('button.profile')?.textContent.trim()).toBe('R');
+        expect(root.querySelector('.identity')?.textContent).toContain('reader@example.test');
+        expect(root.querySelector('dialog a')?.getAttribute('href')).toBe('/items/add');
+        const modes = root.querySelectorAll<HTMLButtonElement>('.modes button');
+        modes[2].click();
+        expect(fixture.componentInstance.theme.effectiveTheme()).toBe('dark');
+        modes[0].click();
+        expect(fixture.componentInstance.theme.selectedTheme()).toBeNull();
     });
 });

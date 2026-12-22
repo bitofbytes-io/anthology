@@ -16,10 +16,13 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { RouterModule } from '@angular/router';
-import { Subscription, finalize } from 'rxjs';
+import { RouterModule, ActivatedRoute, Router } from '@angular/router';
+import { Subscription, finalize, from, concatMap, toArray, map, takeWhile } from 'rxjs';
 
-import { CsvImportPreview } from '../../../models/import';
+import { ImportSourcesComponent } from './import-sources.component';
+import { CoverComponent } from '../../../components/cover.component';
+import { PageHeaderComponent } from '../../../components/page-header.component';
+import { CsvImportPreview, CsvPreviewRow } from '../../../models/import';
 import { ItemService } from '../../../services/item.service';
 import { NotificationService } from '../../../services/notification.service';
 import {
@@ -55,7 +58,7 @@ const CSV_FIELDS = [
 ];
 const DEFAULT_PREVIEW_ERROR = 'We could not check this file. Confirm the CSV matches the template.';
 const SIGNED_OUT_WHILE_SAVING =
-    'You were signed out while your CSV import was saving, so some rows may have been saved. After you sign in, preview the file again: saved rows show as possible duplicates.';
+    'You were signed out during import, so some rows may have been saved. After signing in, check your library or preview the file again before retrying.';
 
 /**
  * - upload: choose a file and preview it (read-only).
@@ -76,6 +79,9 @@ export type CsvImportStage = 'upload' | 'review' | 'committing' | 'result' | 'un
     standalone: true,
     imports: [
         MatButtonModule,
+        ImportSourcesComponent,
+        PageHeaderComponent,
+        CoverComponent,
         MatIconModule,
         MatProgressSpinnerModule,
         RouterModule,
@@ -101,6 +107,148 @@ export class CsvImportComponent {
 
     private readonly csvInput = viewChild<ElementRef<HTMLInputElement>>('csvInput');
 
+    private readonly route = inject(ActivatedRoute);
+    readonly desk = this.route.snapshot?.data?.['desk'] === true;
+    private readonly router = inject(Router);
+    readonly working = signal(false);
+    readonly showList = signal(false);
+    readonly sources = viewChild(ImportSourcesComponent);
+    private nextId = 2;
+    private completed = false;
+
+    canDeactivate(): boolean {
+        if (this.committing()) {
+            this.notification.warn('Wait for the import to finish.');
+            return false;
+        }
+        return (
+            this.completed ||
+            (!this.rows().length && !this.working() && !this.previewBusy()) ||
+            window.confirm('Leave import and discard this list?')
+        );
+    }
+
+    append(entries: CsvPreviewRow[]): void {
+        if (this.stage() !== 'upload') return;
+        const existing = this.preview()?.rows ?? [];
+        if (entries.length + existing.length > 1000) {
+            this.error.set(
+                'The combined list exceeds 1,000 entries. Split this file and try again.',
+            );
+            return;
+        }
+        const rows = [...existing, ...entries.map((entry) => ({ ...entry, row: this.nextId++ }))];
+        this.preview.set({ rows, totalRows: rows.length, ready: 0, duplicates: 0, needsMatch: 0 });
+        this.error.set(null);
+    }
+
+    drop(event: DragEvent): void {
+        event.preventDefault();
+        this.addFiles(event.dataTransfer?.files);
+    }
+
+    addFiles(selection?: ArrayLike<File> | null): void {
+        if (!selection?.length || this.previewBusy() || this.working() || this.stage() !== 'upload')
+            return;
+        const files = Array.from(selection);
+        this.sources()?.stop();
+        this.resetInput();
+        for (const file of files) {
+            const problem = this.validateCsvFile(file);
+            if (problem) {
+                this.error.set(file.name + ' · ' + problem);
+                return;
+            }
+        }
+        this.runPreview(files);
+    }
+
+    correct(entry: CsvPreviewRow): void {
+        if (this.stage() !== 'upload') return;
+        this.preview.update(
+            (p) => p && { ...p, rows: p.rows.map((row) => (row.row === entry.row ? entry : row)) },
+        );
+    }
+    remove(id: number): void {
+        if (this.stage() !== 'upload') return;
+        this.preview.update(
+            (p) =>
+                p && {
+                    ...p,
+                    totalRows: p.totalRows - 1,
+                    rows: p.rows.filter((row) => row.row !== id),
+                },
+        );
+    }
+    readonly initialRow = signal<number | undefined>(undefined);
+    review(row?: number): void {
+        this.initialRow.set(row);
+        if (this.working() || this.previewBusy() || this.committing()) return;
+        this.sources()?.stop();
+        this.error.set(null);
+        this.setStage('review');
+    }
+    back(): void {
+        if (!this.committing()) this.setStage('upload');
+    }
+
+    // Recheck every alternative, including unselected rows, before allowing
+    // a second submission. Preserve choices and the order of the original list.
+    recheck(): void {
+        const preview = this.preview();
+        if (!preview || this.previewBusy() || this.committing()) return;
+        // A confirmed write stays complete even if the book is subsequently
+        // deleted or renamed. Only recheck the unfinished part of this list.
+        const completed = new Set(
+            this.outcome()
+                ?.rows.filter(
+                    (row) => row.sent && (row.status === 'added' || row.status === 'skipped'),
+                )
+                .map((row) => row.row),
+        );
+        const pending = preview.rows.filter((row) => !completed.has(row.row));
+        const drafts = pending.flatMap((row) =>
+            (row.item ? [row.item] : (row.candidates ?? []).map((c) => c.item)).map((item) => ({
+                source: row.source ?? ('csv' as const),
+                item,
+            })),
+        );
+        this.previewBusy.set(true);
+        this.error.set(null);
+        const batches = [];
+        for (let i = 0; i < drafts.length; i += 1000)
+            batches.push(drafts.slice(i, i + 1000).map((draft, j) => ({ ...draft, row: j + 2 })));
+        this.previewSubscription = from(batches)
+            .pipe(
+                concatMap((rows) => this.itemService.previewDrafts(rows)),
+                toArray(),
+                takeUntilDestroyed(this.destroyRef),
+                finalize(() => this.previewBusy.set(false)),
+            )
+            .subscribe({
+                next: (parts) => {
+                    const choices = parts.flat();
+                    let index = 0;
+                    const rows = pending.map((row) =>
+                        row.item
+                            ? { ...row, ...choices[index++] }
+                            : {
+                                  ...row,
+                                  candidates: row.candidates?.map((candidate) => ({
+                                      ...candidate,
+                                      libraryMatches: choices[index++].libraryMatches,
+                                  })),
+                              },
+                    );
+                    this.preview.set({ ...preview, rows, totalRows: rows.length });
+                    this.initialRow.set(undefined);
+                    this.outcome.set(null);
+                    this.setStage('review');
+                },
+                error: () => this.error.set('Unable to recheck the library. Please try again.'),
+            });
+    }
+
     readonly csvFields = CSV_FIELDS;
     readonly csvTemplateUrl = '/csv-import-template.csv';
 
@@ -121,6 +269,12 @@ export class CsvImportComponent {
         const preview = this.preview();
         return preview ? reviewRows(preview.rows, this.choices(), this.deselected()) : [];
     });
+    readonly noun = computed(() =>
+        this.rows().some((row) => row.source.itemType !== 'book') ? 'item' : 'book',
+    );
+    confirmClear(): void {
+        if (window.confirm('Clear all entries from the import list?')) this.handleReset();
+    }
     readonly counts = computed(() => countReview(this.rows()));
     readonly committing = computed(() => this.stage() === 'committing');
 
@@ -128,7 +282,35 @@ export class CsvImportComponent {
     private previewedFile: File | null = null;
     private previewSubscription: Subscription | null = null;
 
+    // Keep the navigation link usable after stopping or losing camera access.
+    syncCameraUrl(active: boolean) {
+        if ((this.route.snapshot.queryParamMap.get('scan') === '1') === active) return;
+        void this.router.navigate([], {
+            relativeTo: this.route,
+            queryParams: { scan: active ? 1 : null },
+            queryParamsHandling: 'merge',
+            replaceUrl: true,
+        });
+    }
+
     constructor() {
+        if (this.desk) {
+            this.route.queryParamMap?.pipe(takeUntilDestroyed()).subscribe((params) => {
+                const scan = params.get('scan') === '1';
+                if (scan && this.stage() === 'review') this.back();
+                afterNextRender(
+                    () => {
+                        const source = this.sources();
+                        if (!source || source.busy()) {
+                            this.syncCameraUrl(source?.camera() ?? false);
+                            return;
+                        }
+                        if (scan !== source.camera()) source.toggleCamera();
+                    },
+                    { injector: this.injector },
+                );
+            });
+        }
         // The page only lets this component go while saving when a sign-out
         // redirects to the login page. The request may still save rows.
         this.destroyRef.onDestroy(() => {
@@ -167,7 +349,7 @@ export class CsvImportComponent {
             this.error.set(validationError);
             return;
         }
-        this.runPreview(file);
+        this.runPreview([file]);
     }
 
     /** Stops a preview in progress. Previews never save anything. */
@@ -178,8 +360,11 @@ export class CsvImportComponent {
         this.announcement.set('Preview cancelled. Nothing was imported.');
     }
 
+    toggleEntry(row: ReviewRow): void {
+        this.handleToggle({ row: row.source.row, selected: !row.selected });
+    }
     handleToggle(change: RowToggle): void {
-        if (this.stage() !== 'review') {
+        if (this.stage() !== 'review' && !(this.desk && this.stage() === 'upload')) {
             return;
         }
         this.deselected.update((current) => {
@@ -252,6 +437,30 @@ export class CsvImportComponent {
                     const outcome = composeOutcome(rows, result);
                     this.outcome.set(outcome);
                     this.setStage('result');
+                    if (
+                        this.desk &&
+                        !this.destroyRef.destroyed &&
+                        this.counts().needsMatch === 0 &&
+                        outcome.rows.every(
+                            (row) =>
+                                !row.sent || row.status === 'added' || row.status === 'skipped',
+                        )
+                    ) {
+                        this.completed = true;
+                        const counts = outcome.counts;
+                        void this.router.navigate(['/'], {
+                            state: {
+                                importReport: {
+                                    added: counts.added,
+                                    skipped: counts.skipped,
+                                    unresolved: this.counts().needsMatch,
+                                    ids: outcome.rows.flatMap((row) =>
+                                        row.status === 'added' && row.itemId ? [row.itemId] : [],
+                                    ),
+                                },
+                            },
+                        });
+                    }
                     this.announcement.set(
                         `Import finished: ${outcome.counts.added} added, ${outcome.counts.skipped} skipped.`,
                     );
@@ -278,7 +487,7 @@ export class CsvImportComponent {
         this.clearReview();
         this.setStage('upload');
         this.selectedFile.set(file);
-        this.runPreview(file);
+        this.runPreview([file]);
     }
 
     /** Discards the review or result and starts over. Nothing is saved. */
@@ -290,6 +499,7 @@ export class CsvImportComponent {
         this.previewSubscription = null;
         this.previewBusy.set(false);
         this.clearReview();
+        this.completed = false;
         this.previewedFile = null;
         this.clearSelectedFile();
         this.error.set(null);
@@ -297,25 +507,58 @@ export class CsvImportComponent {
     }
 
     handleBeforeUnload(event: BeforeUnloadEvent): void {
-        if (this.committing()) {
+        if (
+            this.committing() ||
+            (this.desk &&
+                !this.completed &&
+                (this.rows().length || this.working() || this.previewBusy()))
+        ) {
             event.preventDefault();
             event.returnValue = '';
         }
     }
 
-    private runPreview(file: File): void {
+    private runPreview(files: File[]): void {
         this.previewBusy.set(true);
         this.error.set(null);
         this.announcement.set('');
 
-        this.previewSubscription = this.itemService
-            .previewCsvImport(file)
+        let checking = files[0];
+        // Preview serially to preserve drop order and the server lookup budget.
+        this.previewSubscription = from(files)
             .pipe(
+                concatMap((file) => {
+                    checking = file;
+                    return this.itemService
+                        .previewCsvImport(file)
+                        .pipe(map((preview) => ({ file, preview })));
+                }),
+                takeWhile(({ file, preview }) => {
+                    if (!this.desk || this.rows().length + (preview.rows?.length ?? 0) <= 1000)
+                        return true;
+                    this.error.set(
+                        'The list would exceed 1,000 entries. Stopped before ' +
+                            file.name +
+                            '. Split the file and try again.',
+                    );
+                    return false;
+                }),
                 takeUntilDestroyed(this.destroyRef),
                 finalize(() => this.previewBusy.set(false)),
             )
             .subscribe({
-                next: (preview) => {
+                next: ({ file, preview }) => {
+                    if (this.desk) {
+                        this.append(
+                            (preview.rows ?? []).map((row) => ({
+                                ...row,
+                                source: 'csv',
+                                reference: file.name + ' · line ' + row.row,
+                            })),
+                        );
+                        this.announcement.set('Checked ' + file.name);
+                        return;
+                    }
                     this.previewedFile = file;
                     this.preview.set({ ...preview, rows: preview.rows ?? [] });
                     this.choices.set(new Map());
@@ -328,7 +571,10 @@ export class CsvImportComponent {
                     );
                 },
                 error: (error: unknown) => {
-                    this.error.set(serverMessage(error) ?? DEFAULT_PREVIEW_ERROR);
+                    const message = serverMessage(error) ?? DEFAULT_PREVIEW_ERROR;
+                    this.error.set(
+                        files.length > 1 ? 'Stopped at ' + checking.name + '. ' + message : message,
+                    );
                 },
             });
     }
@@ -336,6 +582,7 @@ export class CsvImportComponent {
     private setStage(stage: CsvImportStage): void {
         const previous = this.stage();
         this.stage.set(stage);
+        if (this.desk && stage !== 'committing') window.scrollTo(0, 0);
         this.reviewActiveChange.emit(stage === 'review' || stage === 'committing');
         if (stage === 'committing') {
             this.busyChange.emit(true);
@@ -348,7 +595,13 @@ export class CsvImportComponent {
     private focusStageHeading(): void {
         afterNextRender(
             () =>
-                this.host.nativeElement.querySelector<HTMLElement>('[data-stage-heading]')?.focus(),
+                this.host.nativeElement
+                    .querySelector<HTMLElement>(
+                        this.desk && this.stage() === 'review'
+                            ? 'app-page-header h1'
+                            : '[data-stage-heading]',
+                    )
+                    ?.focus({ preventScroll: true }),
             { injector: this.injector },
         );
     }

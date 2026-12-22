@@ -1,112 +1,226 @@
-:host {
-    display: block;
+.library-head {
+    display: grid;
+    align-items: center;
+    grid-template-columns: 1fr minmax(220px, 390px) auto auto;
+    grid-template-areas: 'heading search filter view' 'tabs tabs summary summary' 'filters filters filters filters';
+    padding-top: clamp(36px, 3.3vw, 54px);
+    column-gap: 18px;
+    margin-bottom: 28px;
 }
 
-.page {
-    --layout-gap: 2rem;
+h1 {
+    grid-area: heading;
+    font: 530 clamp(42px, 4.45vw, 64px) var(--serif);
+    line-height: 1.1;
+    letter-spacing: -0.055em;
+    margin: 0;
+}
 
-    min-height: 100%;
-    padding: var(--layout-gap) clamp(1.5rem, 3vw, 4rem) 3rem;
+sup {
+    vertical-align: top;
+    font:
+        500 16px 'DM Sans Variable',
+        sans-serif;
+    color: var(--subtle);
+    letter-spacing: normal;
+}
+
+.desk-search {
+    grid-area: search;
+    background: none;
+    border-bottom: 1px solid var(--line);
+    padding: 0;
+    border-radius: 0;
+    color: var(--subtle);
+}
+
+.library-head button {
+    cursor: pointer;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 550;
     display: flex;
-    flex-direction: column;
-    gap: var(--layout-gap);
+    align-items: center;
+    gap: 8px;
+    color: inherit;
+    min-height: 44px;
+    border: none;
+    background: none;
+    padding: 0;
+}
+
+.library-head mat-icon {
+    font-size: 20px;
+    width: 20px;
+    height: 20px;
+}
+
+.filter {
+    grid-area: filter;
+    margin-right: 16px;
+}
+
+.tabs,
+.summary {
+    display: flex;
+    align-items: stretch;
+    margin-top: 20px;
+    height: 60px;
+    border-bottom: 1px solid var(--line);
+}
+
+.tabs {
+    grid-area: tabs;
+    gap: 34px;
+    color: var(--subtle);
+}
+
+.tabs button {
+    font-size: 15px;
+    position: relative;
+}
+
+.tabs [aria-pressed='true'],
+.filter[aria-expanded='true'] {
+    font-weight: 700;
+    color: var(--accent);
+}
+
+.tabs [aria-pressed='true']::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 -1px;
+    height: 2px;
+    background: currentcolor;
+}
+
+.summary {
+    grid-area: summary;
+    flex-direction: row-reverse;
+    align-items: center;
+    gap: 24px;
+    font-size: 14px;
+    color: var(--subtle);
+}
+
+.summary button {
+    color: var(--accent);
+}
+
+.library-head button:hover {
+    color: var(--accent);
 }
 
 .layout {
     display: flex;
-    flex: 1 1 auto;
-    gap: 0;
-    align-items: flex-start;
-    position: relative;
+    gap: 14px;
 }
 
 .items-panel {
-    display: flex;
-    flex-direction: column;
-    gap: 1.5rem;
-    flex: 1 1 0;
     min-width: 0;
-    max-height: calc(100vh - 200px);
-    overflow-y: auto;
-    scroll-behavior: smooth;
-}
-
-.grouped-content {
-    display: flex;
-    flex-direction: column;
-}
-
-.letter-section {
-    scroll-margin-top: 1rem;
-}
-
-.letter-header {
-    position: sticky;
-    top: 0;
-    background: var(--mat-sys-surface-container-high);
-    padding: 0.5rem 1rem;
-    margin: 0;
-    font-weight: 700;
-    font-size: 1.1rem;
-    color: var(--mat-sys-primary);
-    border-bottom: 1px solid var(--mat-sys-outline-variant);
-    z-index: 2;
+    flex: 1;
 }
 
 .card-grid {
     display: grid;
-    gap: 0.85rem;
-    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-    padding: 1rem;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 38px clamp(18px, 2.6vw, 42px);
 }
 
-// Alpha rail positioning
-app-alpha-rail {
-    position: fixed;
-    right: 16px;
-    z-index: 10;
+.pager {
+    justify-content: center;
+    margin-top: 24px;
 }
 
-mat-card {
-    border-radius: 20px;
-    box-shadow: var(--mat-app-elevation-shadow-level-4);
-    position: relative;
-    overflow: hidden;
-    flex: 0 0 auto; // prevent flex shrink so card content can overflow and be scrollable
-    width: 100%;
-}
-
-mat-progress-bar {
-    position: absolute;
-    inset: 0 0 auto;
-    pointer-events: none;
-    z-index: 1;
-}
-
-@media (width <= 715px) {
-    .layout {
-        flex-direction: column;
-        align-items: stretch;
+@media (width<=1150px) {
+    .card-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
     }
 
-    .items-panel {
-        flex: 1 1 auto;
-        width: 100%;
-        max-height: none;
+    .library-head {
+        grid-template-columns: 1fr minmax(180px, 32%) auto auto;
+    }
+}
+
+@media (width<=850px) {
+    .library-head {
+        padding: 0;
+        grid-template-columns: 1fr auto auto;
+        grid-template-areas: 'search search search' 'tabs tabs tabs' 'summary filter view' 'filters filters filters';
+        margin-bottom: 5px;
+        gap: 0;
     }
 
-    .page {
-        padding-top: 1.5rem;
+    h1 {
+        position: absolute;
+        clip-path: inset(100%);
+        height: 1px;
+        width: 1px;
+        overflow: hidden;
     }
 
-    // Keep the alpha rail anchored near the list rather than jumping to the filter row
+    .library-head:has(.series) {
+        padding-top: 14px;
+    }
+
+    .desk-search {
+        background: var(--wash);
+        padding: 0 14px;
+        border-radius: 10px;
+        border: none;
+        font-size: 15px;
+        min-height: 46px;
+    }
+
+    .tabs {
+        height: 52px;
+        margin: 0;
+        gap: 0;
+        justify-content: space-between;
+    }
+
+    .tabs button {
+        font-size: clamp(12px, 3.5vw, 14px);
+    }
+
+    .summary {
+        height: 52px;
+        margin: 0;
+        border: none;
+        justify-content: flex-end;
+        font-size: 13px;
+    }
+
+    .summary .browse {
+        display: none;
+    }
+
+    .library-head .filter {
+        font-size: 13px;
+        gap: 6px;
+    }
+
+    .card-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 24px 20px;
+    }
+}
+
+@media (width<=550px) {
+    .card-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (width>715px) {
     app-alpha-rail {
-        position: static;
-        left: auto;
-        right: auto;
-        width: auto;
-        flex: 0 0 auto;
-        margin-inline: auto;
-        align-self: center;
+        position: sticky;
+        align-self: flex-start;
+    }
+}
+
+@media (width<=715px) {
+    .layout:has(app-alpha-rail) {
+        padding-bottom: 140px;
     }
 }

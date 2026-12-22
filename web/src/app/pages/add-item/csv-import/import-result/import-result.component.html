@@ -3,11 +3,13 @@
         {{ stoppedEarly() ? 'Import stopped early' : 'Import finished' }}
     </h4>
     <p class="result-total">
-        {{ outcome().rows.length }} row{{ outcome().rows.length === 1 ? '' : 's' }} in the file.
+        {{ outcome().rows.length }} row{{ outcome().rows.length === 1 ? '' : 's' }} in the
+        {{ mixed() ? 'list' : 'file' }}.
         @if (stoppedEarly()) {
             The import stopped before every selected row was handled; each row below says why. Rows
-            already added stay in your library; preview the file again to check what was saved and
-            import the rest.
+            already added stay in your library;
+            {{ mixed() ? 'recheck the list' : 'preview the file again' }} to check what was saved
+            and import the rest.
         }
     </p>
 
@@ -34,6 +36,9 @@
             <li class="outcome-row" [class]="'outcome-' + row.status">
                 <span class="row-number">Row {{ row.row }}</span>
                 <span class="outcome-text">
+                    @if (row.reference) {
+                        <small>{{ row.reference }}</small>
+                    }
                     <span class="outcome-title">{{
                         row.title || row.identifier || 'Untitled row'
                     }}</span>
@@ -58,7 +63,7 @@
     <div class="result-actions">
         <a mat-flat-button color="primary" routerLink="/">Back to library</a>
         <button mat-stroked-button type="button" (click)="importAnother.emit()">
-            Import another CSV
+            {{ mixed() ? 'Start another import' : 'Import another CSV' }}
         </button>
     </div>
 </section>

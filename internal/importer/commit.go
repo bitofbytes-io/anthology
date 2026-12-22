@@ -16,11 +16,21 @@ import (
 // was saved.
 var ErrInvalidCommit = errors.New("invalid import request")
 
-// ReviewedRow is one previewed CSV row the user chose to import, with the
+type Source string
+
+const (
+	SourceCSV    Source = "csv"
+	SourceSearch Source = "search"
+	SourcePaste  Source = "paste"
+	SourceScan   Source = "scan"
+)
+
+// ReviewedRow is one previewed entry the user chose to import, with the
 // exact item the preview showed for it (or the catalog match they picked).
 type ReviewedRow struct {
-	Row  int          `json:"row"`
-	Item ReviewedItem `json:"item"`
+	Source Source       `json:"source,omitempty"`
+	Row    int          `json:"row"`
+	Item   ReviewedItem `json:"item"`
 }
 
 // CommitRequest is the body of a reviewed import. It holds only the rows to
@@ -193,7 +203,7 @@ func commitRow(ctx context.Context, batch *items.ImportBatch, tracker *duplicate
 		Identifier: firstIdentifier(row.Item.CreateItemInput),
 	}
 
-	input, err := items.NormalizeCreateInput(row.Item.createInput(ownerID))
+	input, err := items.NormalizeCreateInput(row.createInput(ownerID))
 	if err != nil {
 		outcome.Status = OutcomeFailed
 		outcome.Message = err.Error()
@@ -247,6 +257,11 @@ func validateCommitRows(rows []ReviewedRow) ([]ReviewedRow, error) {
 	sorted := slices.Clone(rows)
 	slices.SortStableFunc(sorted, func(a, b ReviewedRow) int { return cmp.Compare(a.Row, b.Row) })
 	for idx, row := range sorted {
+		switch row.Source {
+		case "", SourceCSV, SourceSearch, SourcePaste, SourceScan:
+		default:
+			return nil, fmt.Errorf("%w: unsupported source for row %d", ErrInvalidCommit, row.Row)
+		}
 		if row.Row < 2 {
 			return nil, fmt.Errorf("%w: row %d is not a CSV data row", ErrInvalidCommit, row.Row)
 		}

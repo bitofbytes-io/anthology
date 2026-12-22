@@ -1,70 +1,126 @@
-<div class="review-toolbar">
+<div class="review-toolbar" [class.desk-review]="prioritizeMatches()">
     <div class="filters" role="group" aria-label="Show rows">
-        @for (option of filters; track option.value) {
-            <button
-                mat-stroked-button
-                type="button"
-                class="filter"
-                [class.active]="filter() === option.value"
-                [attr.aria-pressed]="filter() === option.value"
-                (click)="filter.set(option.value)"
-            >
-                {{ option.label }} ({{ count(option.value) }})
-            </button>
+        @if (prioritizeMatches()) {
+            @for (option of filters; track option.value) {
+                <button
+                    mat-button
+                    [class.active]="!focused() && filter() === option.value"
+                    [attr.aria-pressed]="!focused() && filter() === option.value"
+                    (click)="focused.set(false); filter.set(option.value)"
+                >
+                    @if (option.value !== 'all') {
+                        <mat-icon>{{
+                            option.value === 'ready'
+                                ? 'check_circle_outline'
+                                : option.value === 'duplicate'
+                                  ? 'content_copy'
+                                  : 'error_outline'
+                        }}</mat-icon>
+                    }
+                    @switch (option.value) {
+                        @case ('ready') {
+                            {{ count('ready') }} ready
+                        }
+                        @case ('needs_match') {
+                            {{ count('needs_match') }} need review
+                        }
+                        @case ('duplicate') {
+                            {{ count('duplicate') }} duplicate{{
+                                count('duplicate') === 1 ? '' : 's'
+                            }}
+                        }
+                        @default {
+                            View all {{ count('all') }}
+                        }
+                    }
+                </button>
+            }
+        } @else {
+            @for (option of filters; track option.value) {
+                <button
+                    mat-stroked-button
+                    type="button"
+                    class="filter"
+                    [class.active]="filter() === option.value"
+                    [attr.aria-pressed]="filter() === option.value"
+                    (click)="filter.set(option.value)"
+                >
+                    {{ option.label }} ({{ count(option.value) }})
+                </button>
+            }
         }
     </div>
-    <div class="selection-actions">
-        <button mat-button type="button" [disabled]="busy()" (click)="selectAll.emit()">
-            Select all ready
-        </button>
-        <button mat-button type="button" [disabled]="busy()" (click)="selectNone.emit()">
-            Select none
-        </button>
-    </div>
+    @if (!focused()) {
+        <div class="selection-actions">
+            <button mat-button type="button" [disabled]="busy()" (click)="selectAll.emit()">
+                Select all ready
+            </button>
+            <button mat-button type="button" [disabled]="busy()" (click)="selectNone.emit()">
+                Select none
+            </button>
+        </div>
+    }
 </div>
 
-<ul class="review-list" aria-label="CSV rows">
+<ul [class.desk-review]="prioritizeMatches()" class="review-list" aria-label="Import rows">
     @for (row of visibleRows(); track row.source.row) {
         <li class="review-row" [class]="'status-' + row.status">
-            <div class="row-main">
-                <mat-checkbox
-                    class="row-select"
-                    [checked]="row.selected"
-                    [disabled]="busy() || row.status !== 'ready'"
-                    [aria-label]="'Import row ' + row.source.row + ': ' + title(row)"
-                    (change)="rowToggle.emit({ row: row.source.row, selected: $event.checked })"
-                ></mat-checkbox>
-                <span class="row-number">Row {{ row.source.row }}</span>
-                <div class="row-text">
-                    <span class="row-title">{{ title(row) }}</span>
-                    <span class="row-meta">
-                        {{ typeLabel(row.item?.itemType ?? row.source.itemType) }}
-                        @if (identifier(row); as id) {
-                            · {{ id }}
+            @let choosing =
+                prioritizeMatches() &&
+                row.status === 'needs_match' &&
+                row.source.candidates?.length &&
+                isExpanded(row);
+            @if (choosing) {
+                <h2 class="desk-heading">Choose an edition</h2>
+                <strong class="row-title">{{ title(row) }}</strong>
+                <small>{{ row.source.reference }}</small>
+            } @else {
+                <div class="row-main">
+                    <mat-checkbox
+                        class="row-select"
+                        [checked]="row.selected"
+                        [disabled]="busy() || row.status !== 'ready'"
+                        [aria-label]="'Import row ' + row.source.row + ': ' + title(row)"
+                        (change)="rowToggle.emit({ row: row.source.row, selected: $event.checked })"
+                    ></mat-checkbox>
+                    <span class="row-number">
+                        @if (prioritizeMatches()) {
+                            <app-cover [title]="title(row)" [src]="row.item?.coverImage" />
                         }
-                    </span>
-                </div>
-                <span class="status-badge">{{ statusLabels[row.status] }}</span>
-                @if (hasDetails(row)) {
-                    <button
-                        mat-button
-                        type="button"
-                        class="details-toggle"
-                        [attr.aria-expanded]="isExpanded(row)"
-                        [attr.aria-controls]="'csv-row-details-' + row.source.row"
-                        (click)="toggleDetails(row)"
+                        Row {{ row.source.row }}</span
                     >
-                        {{ detailsLabel(row) }}
-                        <mat-icon iconPositionEnd aria-hidden="true">{{
-                            isExpanded(row) ? 'expand_less' : 'expand_more'
-                        }}</mat-icon>
-                    </button>
+                    <div class="row-text">
+                        <small>{{ row.source.reference }}</small><span class="row-title">{{
+                            title(row)
+                        }}</span>
+                        <span class="row-meta">
+                            {{ typeLabel(row.item?.itemType ?? row.source.itemType) }}
+                            @if (identifier(row); as id) {
+                                · {{ id }}
+                            }
+                        </span>
+                    </div>
+                    <span class="status-badge">{{ statusLabels[row.status] }}</span>
+                    @if (hasDetails(row)) {
+                        <button
+                            mat-button
+                            type="button"
+                            class="details-toggle"
+                            [attr.aria-expanded]="isExpanded(row)"
+                            [attr.aria-controls]="'csv-row-details-' + row.source.row"
+                            (click)="toggleDetails(row)"
+                        >
+                            {{ detailsLabel(row) }}
+                            <mat-icon iconPositionEnd aria-hidden="true">{{
+                                isExpanded(row) ? 'expand_less' : 'expand_more'
+                            }}</mat-icon>
+                        </button>
+                    }
+                </div>
+                @if (summary(row); as text) {
+                    <p class="row-summary">{{ text }}</p>
                 }
-            </div>
-            @if (summary(row); as text) {
-                <p class="row-summary">{{ text }}</p>
             }
-
             @if (isExpanded(row)) {
                 <div
                     class="row-details"
@@ -112,8 +168,11 @@
                         </div>
                         <p class="detail-note">
                             Duplicates are skipped. Open the existing item, or check the earlier row
-                            shown above. If this row's details in your CSV are wrong, correct them
-                            and preview the file again.
+                            shown above.
+                            @if (!prioritizeMatches() || row.source.source === 'csv') {
+                                If this row's details in your CSV are wrong, correct them and
+                                preview the file again.
+                            }
                         </p>
                     }
 
@@ -131,7 +190,12 @@
                                 let index = $index
                             ) {
                                 <mat-radio-button class="candidate" [value]="index">
-                                    <span class="candidate-title">{{ candidate.item.title }}</span>
+                                    <app-cover
+                                        [title]="candidate.item.title"
+                                        [src]="candidate.item.coverImage"
+                                    /><span class="candidate-title">{{
+                                        candidate.item.title
+                                    }}</span>
                                     <span class="candidate-meta">
                                         {{ candidate.item.creator || 'Unknown author' }}
                                         @if (candidate.item.releaseYear) {
@@ -155,6 +219,11 @@
                                 </mat-radio-button>
                             }
                         </mat-radio-group>
+                        @if (choosing) {
+                            <button mat-button [disabled]="busy()" (click)="toggleDetails(row)">
+                                Skip this book
+                            </button>
+                        }
                         @if (row.choice !== null) {
                             <button
                                 mat-button

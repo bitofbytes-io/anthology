@@ -1,4 +1,13 @@
-import { Component, computed, input, output, signal, ChangeDetectionStrategy } from '@angular/core';
+import { CoverComponent } from '../../../../components/cover.component';
+import {
+    Component,
+    OnInit,
+    computed,
+    input,
+    output,
+    signal,
+    ChangeDetectionStrategy,
+} from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatIconModule } from '@angular/material/icon';
@@ -49,14 +58,38 @@ interface ComparedItem {
 @Component({
     selector: 'app-csv-import-review',
     standalone: true,
-    imports: [MatButtonModule, MatCheckboxModule, MatIconModule, MatRadioModule, RouterModule],
+    imports: [
+        CoverComponent,
+        MatButtonModule,
+        MatCheckboxModule,
+        MatIconModule,
+        MatRadioModule,
+        RouterModule,
+    ],
     templateUrl: './import-review.component.html',
     changeDetection: ChangeDetectionStrategy.Eager,
     styleUrl: './import-review.component.scss',
 })
-export class CsvImportReviewComponent {
+export class CsvImportReviewComponent implements OnInit {
     readonly rows = input.required<ReviewRow[]>();
     /** Disables every control while the import is saving. */
+    readonly prioritizeMatches = input(false);
+    readonly initialRow = input<number>();
+    readonly focused = signal(false);
+    private firstMatch?: number;
+    ngOnInit(): void {
+        if (!this.prioritizeMatches()) return;
+        this.focused.set(this.rows().some((row) => row.status === 'needs_match'));
+        const first =
+            this.rows().find((row) => row.source.row === this.initialRow()) ??
+            this.rows().find(
+                (row) => row.status === 'needs_match' && row.source.candidates?.length,
+            );
+        if (first) {
+            this.firstMatch = first.source.row;
+            this.toggleDetails(first);
+        }
+    }
     readonly busy = input(false);
 
     readonly rowToggle = output<RowToggle>();
@@ -77,6 +110,13 @@ export class CsvImportReviewComponent {
     readonly visibleRows = computed(() => {
         const filter = this.filter();
         const rows = this.rows();
+        if (this.focused()) {
+            // Keep resolved editions in view until the reader switches filters.
+            const issues = rows.filter((row) => row.status !== 'ready' || row.choice !== null);
+            const rank = (row: ReviewRow) =>
+                row.source.row === this.firstMatch ? 0 : row.status === 'duplicate' ? 2 : 1;
+            return issues.sort((a, b) => rank(a) - rank(b));
+        }
         return filter === 'all' ? rows : rows.filter((row) => row.status === filter);
     });
 
@@ -133,7 +173,13 @@ export class CsvImportReviewComponent {
     }
 
     title(row: ReviewRow): string {
-        return row.item?.title || row.source.title || 'Untitled row';
+        return (
+            row.item?.title ||
+            row.source.title ||
+            row.source.candidates?.[0]?.item.title ||
+            row.source.identifier ||
+            'Untitled row'
+        );
     }
 
     identifier(row: ReviewRow): string {
@@ -154,6 +200,8 @@ export class CsvImportReviewComponent {
                 if (count > 0) {
                     return `Choose from ${count} catalog edition${count === 1 ? '' : 's'} to import this row.`;
                 }
+                if (row.source.source && row.source.source !== 'csv')
+                    return row.source.problem || 'Return to the list and retry this entry.';
                 return `${sentence(row.source.problem ?? 'This row cannot be imported')} Fix it in your CSV and preview again.`;
             }
             default:
@@ -184,7 +232,12 @@ export class CsvImportReviewComponent {
         }
         const earlier = row.fileMatch ? this.byNumber().get(row.fileMatch.row)?.item : null;
         if (row.fileMatch && earlier) {
-            compared.push(describe(`Row ${row.fileMatch.row} of this file`, earlier));
+            compared.push(
+                describe(
+                    `Row ${row.fileMatch.row} ${this.prioritizeMatches() ? 'in this list' : 'of this file'}`,
+                    earlier,
+                ),
+            );
         }
         return compared.map((entry) => ({ ...entry, itemType: this.typeLabel(entry.itemType) }));
     }

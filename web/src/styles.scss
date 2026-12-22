@@ -1,29 +1,44 @@
 @use '@angular/material' as mat;
-@import url('https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap');
+@import '@fontsource-variable/newsreader/index.css';
+@import '@fontsource-variable/dm-sans/index.css';
+@import '@fontsource/material-icons/index.css';
 @include mat.core();
+
+.material-icons {
+    font-family: 'Material Icons', sans-serif;
+    font-weight: normal;
+    font-style: normal;
+    font-size: 24px;
+    line-height: 1;
+    letter-spacing: normal;
+    white-space: nowrap;
+    text-transform: none;
+    font-feature-settings: 'liga';
+    direction: ltr;
+}
 
 $light-theme-config: (
     color: (
-        primary: mat.$spring-green-palette,
+        primary: mat.$orange-palette,
         secondary: mat.$orange-palette,
         tertiary: mat.$violet-palette,
         theme-type: light,
     ),
     typography: (
-        'Roboto',
+        'DM Sans Variable',
         sans-serif,
     ),
     density: 0,
 );
 $dark-theme-config: (
     color: (
-        primary: mat.$spring-green-palette,
+        primary: mat.$orange-palette,
         secondary: mat.$orange-palette,
         tertiary: mat.$violet-palette,
         theme-type: dark,
     ),
     typography: (
-        'Roboto',
+        'DM Sans Variable',
         sans-serif,
     ),
     density: 0,
@@ -32,26 +47,26 @@ $dark-theme-config: (
 // Compact density configurations for tighter UI
 $light-theme-compact: (
     color: (
-        primary: mat.$spring-green-palette,
+        primary: mat.$orange-palette,
         secondary: mat.$orange-palette,
         tertiary: mat.$violet-palette,
         theme-type: light,
     ),
     typography: (
-        'Roboto',
+        'DM Sans Variable',
         sans-serif,
     ),
     density: -1,
 );
 $dark-theme-compact: (
     color: (
-        primary: mat.$spring-green-palette,
+        primary: mat.$orange-palette,
         secondary: mat.$orange-palette,
         tertiary: mat.$violet-palette,
         theme-type: dark,
     ),
     typography: (
-        'Roboto',
+        'DM Sans Variable',
         sans-serif,
     ),
     density: -1,
@@ -108,7 +123,7 @@ body {
 
 body {
     margin: 0;
-    font-family: Roboto, 'Helvetica Neue', sans-serif;
+    font-family: 'DM Sans Variable', system-ui, sans-serif;
 }
 
 // =============================================================================
@@ -191,106 +206,13 @@ app-item-form button.form-actions__delete.mat-mdc-unelevated-button:disabled {
 }
 
 // =============================================================================
-// ITEMS TABLE LAYOUT
-// Material Table uses flexbox by default which doesn't support proper column
-// resizing. These overrides convert to table layout with CSS custom properties
-// for column widths, enabling responsive column sizing.
-// =============================================================================
-app-items-table-view .items-table {
-    // Use native table layout for proper column sizing
-    display: table;
-    table-layout: fixed;
-
-    // Column group definitions using CSS custom properties set by component
-    col.col-title {
-        width: var(--col-title);
-        min-width: 260px;
-    }
-
-    col.col-creator {
-        width: var(--col-creator);
-        min-width: 200px;
-    }
-
-    col.col-itemType {
-        width: var(--col-itemType);
-        min-width: 140px;
-    }
-
-    col.col-releaseYear {
-        width: var(--col-releaseYear);
-        min-width: 90px;
-    }
-
-    col.col-updatedAt {
-        width: var(--col-updatedAt);
-        min-width: 150px;
-    }
-
-    // Override Material's flex rows with table rows
-    .mat-mdc-header-row,
-    .mat-mdc-row {
-        display: table-row;
-    }
-
-    // Override Material's flex cells with table cells
-    .mat-mdc-header-cell,
-    .mat-mdc-cell {
-        display: table-cell;
-        vertical-align: top;
-        white-space: normal;
-        overflow-wrap: anywhere;
-        word-break: break-word;
-        line-height: 1.4;
-    }
-
-    // Column width assignments
-    .mat-column-title {
-        width: var(--col-title);
-    }
-
-    .mat-column-creator {
-        width: var(--col-creator);
-    }
-
-    .mat-column-itemType {
-        width: var(--col-itemType);
-    }
-
-    .mat-column-releaseYear {
-        width: var(--col-releaseYear);
-    }
-
-    .mat-column-updatedAt {
-        width: var(--col-updatedAt);
-    }
-}
-
-// Hide less critical columns on mobile viewports
-@media (width <= 715px) {
-    app-items-table-view .items-table {
-        col.col-releaseYear,
-        col.col-updatedAt {
-            display: none;
-            width: 0;
-            min-width: 0;
-        }
-
-        .mat-column-releaseYear,
-        .mat-column-updatedAt {
-            display: none;
-        }
-    }
-}
-
-// =============================================================================
 // NOTIFICATION SNACKBAR STYLING
 // Custom styling for NotificationService semantic notification types.
 // Uses Material Design 3 system tokens for consistent theming.
 // =============================================================================
 .notification-success {
-    --mdc-snackbar-container-color: var(--mat-sys-primary-container);
-    --mdc-snackbar-supporting-text-color: var(--mat-sys-on-primary-container);
+    --mat-snack-bar-container-color: var(--mat-sys-primary-container);
+    --mat-snack-bar-supporting-text-color: var(--mat-sys-on-primary-container);
 
     .mat-mdc-button.mat-mdc-snack-bar-action {
         color: var(--mat-sys-on-primary-container);
@@ -298,8 +220,8 @@ app-items-table-view .items-table {
 }
 
 .notification-error {
-    --mdc-snackbar-container-color: var(--mat-sys-error-container);
-    --mdc-snackbar-supporting-text-color: var(--mat-sys-on-error-container);
+    --mat-snack-bar-container-color: var(--mat-sys-error-container);
+    --mat-snack-bar-supporting-text-color: var(--mat-sys-on-error-container);
 
     .mat-mdc-button.mat-mdc-snack-bar-action {
         color: var(--mat-sys-on-error-container);
@@ -307,14 +229,273 @@ app-items-table-view .items-table {
 }
 
 .notification-warn {
-    --mdc-snackbar-container-color: color-mix(
+    --mat-snack-bar-container-color: color-mix(
         in srgb,
         var(--mat-sys-tertiary-container) 90%,
         var(--mat-sys-surface)
     );
-    --mdc-snackbar-supporting-text-color: var(--mat-sys-on-tertiary-container);
+    --mat-snack-bar-supporting-text-color: var(--mat-sys-on-tertiary-container);
 
     .mat-mdc-button.mat-mdc-snack-bar-action {
         color: var(--mat-sys-on-tertiary-container);
+    }
+}
+
+:root {
+    --serif: 'Newsreader Variable', georgia, serif;
+    --paper: light-dark(#fbfaf7, #1c1918);
+    --ink: light-dark(#292019, #fbf1e9);
+    --accent: light-dark(#793521, #eea985);
+    --subtle: light-dark(#71675f, #c9bbae);
+    --wash: light-dark(#f1ece5, #2c2522);
+    --line: light-dark(#dfd7ce, #493f39);
+    --action-height: 48px;
+    --gutter: clamp(20px, 5.6vw, 85px);
+    --page-width: 1280px;
+}
+
+html:root {
+    --mat-sys-primary: var(--accent);
+    --mat-sys-on-primary: var(--paper);
+    --mat-sys-secondary: var(--accent);
+    --mat-sys-primary-container: var(--wash);
+    --mat-sys-secondary-container: var(--wash);
+    --mat-sys-on-primary-container: var(--accent);
+    --mat-sys-on-secondary-container: var(--ink);
+    --mat-sys-surface: var(--paper);
+    --mat-sys-surface-container: var(--wash);
+    --mat-sys-surface-container-low: var(--paper);
+    --mat-sys-surface-container-high: var(--wash);
+    --mat-sys-surface-container-highest: var(--wash);
+    --mat-sys-on-surface: var(--ink);
+    --mat-sys-on-surface-variant: var(--subtle);
+    --mat-sys-outline-variant: var(--line);
+    --mat-sys-outline: var(--subtle);
+    --mat-sys-background: var(--paper);
+    --mat-sys-on-background: var(--ink);
+    --mat-sys-corner-full: 8px;
+    --mat-button-filled-container-shape: 8px;
+    --mat-button-outlined-container-shape: 8px;
+    --mat-button-text-container-shape: 8px;
+
+    background: var(--paper);
+    color: var(--ink);
+    accent-color: var(--accent);
+}
+
+.wordmark {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font: 600 30px/1 var(--serif);
+    letter-spacing: -0.045em;
+    color: var(--ink);
+    text-decoration: none;
+}
+
+.wordmark::before {
+    content: '';
+    width: 0.84em;
+    height: 0.72em;
+    background: var(--accent);
+    clip-path: polygon(
+        0 100%,
+        35% 0,
+        51% 0,
+        16% 100%,
+        0 100%,
+        32% 100%,
+        58% 9%,
+        67% 31%,
+        48% 100%,
+        32% 100%,
+        64% 100%,
+        74% 50%,
+        100% 100%,
+        81% 100%,
+        71% 72%,
+        64% 100%
+    );
+}
+
+@media (width<=700px) {
+    :root {
+        --gutter: clamp(14px, 5vw, 20px);
+    }
+
+    .wordmark {
+        font-size: 25px;
+        gap: 7px;
+    }
+}
+
+html[data-density='compact'] {
+    --action-height: 46px;
+}
+
+.desk {
+    max-width: var(--page-width);
+    margin: auto;
+    padding: 0 var(--gutter) 36px;
+    overflow-wrap: anywhere;
+}
+
+.desk-toolbar,
+.desk-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+
+.desk-row {
+    justify-content: space-between;
+}
+
+.desk-search {
+    background: var(--wash);
+    min-height: var(--action-height);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: 1 1 260px;
+    padding: 0 14px 0 22px;
+    border-radius: 10px;
+
+    input {
+        flex: 1;
+        min-width: 0;
+        width: 100%;
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: none;
+        outline: none;
+    }
+
+    input::placeholder {
+        color: var(--subtle);
+    }
+
+    &:focus-within {
+        outline: 2px solid var(--accent);
+    }
+}
+
+.desk .desk-action {
+    height: var(--action-height);
+    padding-inline: 26px;
+    font-size: 17px;
+    font-weight: 600;
+}
+
+.desk .desk-action:not(:disabled) {
+    background: var(--accent);
+    color: var(--paper);
+}
+
+.desk-heading {
+    font: 550 clamp(24px, 2vw, 32px) var(--serif);
+    line-height: 1.12;
+    letter-spacing: -0.02em;
+    margin: 22px 0;
+}
+
+.desk small,
+.desk .muted {
+    color: var(--subtle);
+}
+
+.desk select,
+.desk .field {
+    font: inherit;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    color: inherit;
+    background: var(--paper);
+    border-radius: 7px;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+.desk-choice {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    color: var(--accent);
+
+    > mat-icon {
+        position: absolute;
+        inset-inline-start: 14px;
+        pointer-events: none;
+        font-size: 20px;
+        width: 20px;
+        height: 20px;
+    }
+
+    > select {
+        appearance: none;
+        min-height: 44px;
+        padding-inline: 42px 18px;
+        border-radius: 7px;
+        color: inherit;
+        font-weight: 500;
+        text-overflow: ellipsis;
+        cursor: pointer;
+
+        &:enabled:hover {
+            border-color: currentcolor;
+            box-shadow: inset 0 0 0 1px currentcolor;
+        }
+
+        &:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 3px;
+        }
+
+        &:disabled {
+            cursor: default;
+            opacity: 0.6;
+        }
+    }
+}
+
+.desk .notice {
+    background: var(--wash);
+    padding: 14px 18px;
+    border-radius: 8px;
+    margin: 12px 0;
+}
+
+.desk-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    background: var(--paper);
+    padding: 16px 0;
+    border-top: 1px solid var(--line);
+}
+
+@media (width<=700px) {
+    .desk-footer {
+        bottom: calc(64px + env(safe-area-inset-bottom));
+    }
+
+    .desk-toolbar {
+        gap: 8px;
+    }
+
+    .desk .desk-action {
+        font-size: 15px;
+        padding-inline: 17px;
+    }
+
+    :root {
+        --action-height: 48px;
+    }
+
+    html {
+        scroll-padding-bottom: 160px;
     }
 }

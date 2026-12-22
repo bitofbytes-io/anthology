@@ -10,7 +10,18 @@
                     [matTooltip]="placement.item.title"
                     [matTooltipDisabled]="placement.item.title.length <= 30"
                 >
-                    <span class="assigned-item__title">{{ placement.item.title }}</span>
+                    <app-cover [src]="placement.item.coverImage" [title]="placement.item.title" />
+                    <a
+                        class="assigned-item__title"
+                        [routerLink]="
+                            placement.item.itemType === 'book'
+                                ? ['/items', placement.item.id]
+                                : ['/items', placement.item.id, 'edit']
+                        "
+                        >{{ placement.item.title }}<br /><small>{{
+                            placement.item.creator
+                        }}</small></a
+                    >
                     <button
                         type="button"
                         class="assigned-item__remove"

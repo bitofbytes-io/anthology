@@ -28,13 +28,14 @@ var ErrISBNNotFound = errors.New("no results found for scanned barcode")
 // ErrPlacementChanged indicates another request changed the expected placement.
 var ErrPlacementChanged = errors.New("the placement changed. Check the shelf before trying again")
 
-// PlacementMode limits what a scan may change after its initial read.
+// PlacementMode limits what a placement request may change after its initial read.
 type PlacementMode int
 
 const (
 	ConfirmSlot       PlacementMode = iota // Report a match, never write.
 	PlaceIfUnassigned                      // Only the scan that created this book can place it.
 	MoveToSlot                             // The owner deliberately selected an existing book.
+	PlaceIfUnshelved                       // A previously removed book can also be placed.
 )
 
 // shouldAssign runs under the placement lock in both repositories.
@@ -43,7 +44,8 @@ func (mode PlacementMode) shouldAssign(current *ItemPlacement, slotID uuid.UUID)
 	if current != nil && current.ShelfSlotID != nil && *current.ShelfSlotID == slotID {
 		return false, nil
 	}
-	if mode == MoveToSlot || (mode == PlaceIfUnassigned && current == nil) {
+	if mode == MoveToSlot || (mode == PlaceIfUnassigned && current == nil) ||
+		(mode == PlaceIfUnshelved && (current == nil || current.ShelfSlotID == nil)) {
 		return true, nil
 	}
 	return false, ErrPlacementChanged

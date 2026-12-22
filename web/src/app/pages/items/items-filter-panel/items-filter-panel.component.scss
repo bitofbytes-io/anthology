@@ -1,54 +1,91 @@
+:host,
 .filters-panel {
-    padding-block: 0.25rem;
-    display: flex;
-    justify-content: flex-start;
+    display: contents;
 }
 
 .filters {
+    grid-area: filters;
     display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
     align-items: center;
-    justify-content: flex-start;
-    padding: 0.5rem 0.75rem 0.6rem;
-    background: var(--mat-sys-surface-container);
-    border-radius: 1rem;
-    box-shadow: var(--mat-app-elevation-shadow-level-3);
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 16px 0 0;
+}
+
+.folded {
+    display: none;
+}
+
+mat-form-field {
+    width: 170px;
+    flex: auto;
 }
 
 .view-toggle {
-    display: inline-flex;
+    grid-area: view;
+    justify-self: end;
+    display: flex;
     align-items: center;
-    gap: 0.25rem;
-    margin-left: auto;
+    background: var(--wash);
+    border-radius: 8px;
+    padding: 3px;
+}
 
-    button {
-        border: 1px solid transparent;
+.view-toggle button {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    cursor: pointer;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 550;
+    color: var(--subtle);
+    padding: 0 14px;
+    background: none;
+    border: none;
+    height: 38px;
+    border-radius: 6px;
+}
 
-        &.active {
-            border-color: var(--mat-sys-primary);
-            background: var(--mat-sys-primary-container);
-        }
+.view-toggle mat-icon {
+    font-size: 19px;
+    width: 19px;
+    height: 19px;
+}
+
+.view-toggle [aria-pressed='true'] {
+    color: var(--accent);
+    background: var(--paper);
+    box-shadow: 0 1px 4px #28170926;
+}
+
+@media (width>850px) {
+    .sort {
+        display: none;
     }
 }
 
-.type-select {
-    min-width: 180px;
-}
+@media (width<=850px) {
+    .view-toggle {
+        padding: 0;
+        background: none;
+        margin-right: -8px;
+    }
 
-.status-select {
-    min-width: 210px;
-}
+    .view-toggle:not(.series) [aria-pressed='true'],
+    .view-toggle:not(.series) span {
+        display: none;
+    }
 
-.shelf-status-select {
-    min-width: 180px;
-}
+    .view-toggle button {
+        padding: 0 8px;
+        min-height: 44px;
+        color: var(--ink);
+    }
 
-@media (width <= 715px) {
-    .filters {
-        flex-direction: column;
-        align-items: stretch;
-        padding-inline: 1rem;
-        width: 100%;
+    .view-toggle mat-icon {
+        font-size: 23px;
+        width: 23px;
+        height: 23px;
     }
 }

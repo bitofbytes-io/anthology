@@ -249,3 +249,46 @@ func libraryMatches(sources []duplicateSource) []LibraryMatch {
 	}
 	return matches
 }
+
+// An omitted source preserves the original CSV commit contract.
+func (r ReviewedRow) createInput(ownerID uuid.UUID) items.CreateItemInput {
+	if r.Source == "" || r.Source == SourceCSV {
+		return r.Item.createInput(ownerID)
+	}
+	input := r.Item.CreateItemInput
+	input.OwnerID = ownerID
+	input.CreatedAt, input.UpdatedAt, input.FromCSV = nil, nil, false
+	return input
+}
+
+// PreviewDrafts normalizes catalog suggestions or rechecks reviewed entries
+// after an interrupted commit. Candidates are alternatives, so only library
+// conflicts are reported. Review and commit resolve conflicts between entries.
+func (i *CSVImporter) PreviewDrafts(ctx context.Context, request CommitRequest, ownerID uuid.UUID) ([]Candidate, error) {
+	if i.items == nil {
+		return nil, fmt.Errorf("%w: item store is not configured", ErrInvalidCommit)
+	}
+	rows, err := validateCommitRows(request.Rows)
+	if err != nil {
+		return nil, err
+	}
+	existing, err := i.items.List(ctx, items.ListOptions{OwnerID: ownerID, DuplicateFieldsOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	library := newDuplicateTracker(existing)
+	candidates := make([]Candidate, 0, len(rows))
+	for _, row := range rows {
+		input, err := items.NormalizeCreateInput(row.createInput(ownerID))
+		if err != nil {
+			return nil, fmt.Errorf("%w: row %d: %w", ErrInvalidCommit, row.Row, err)
+		}
+		candidates = append(candidates, Candidate{
+			Item:           newReviewedItem(input),
+			Keys:           keyStrings(inputKeys(input)),
+			LibraryMatches: libraryMatches(library.Matches(input)),
+			CSVOverrides:   []string{},
+		})
+	}
+	return candidates, nil
+}

@@ -7,7 +7,7 @@ import {
     ChangeDetectionStrategy,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
-import { MatCardModule } from '@angular/material/card';
+import { ThemeService } from '../../services/theme.service';
 import { MatIconModule } from '@angular/material/icon';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -17,12 +17,13 @@ import { AuthService } from '../../services/auth.service';
 @Component({
     selector: 'app-login-page',
     standalone: true,
-    imports: [RouterModule, MatButtonModule, MatCardModule, MatIconModule],
+    imports: [RouterModule, MatButtonModule, MatIconModule],
     templateUrl: './login-page.component.html',
     changeDetection: ChangeDetectionStrategy.Eager,
     styleUrl: './login-page.component.scss',
 })
 export class LoginPageComponent implements OnInit {
+    readonly theme = inject(ThemeService);
     private readonly authService = inject(AuthService);
     private readonly route = inject(ActivatedRoute);
     private readonly destroyRef = inject(DestroyRef);

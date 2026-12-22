@@ -360,6 +360,9 @@ func TestDelayedScanPreservesInterveningPlacement(t *testing.T) {
 			switch action {
 			case "place":
 				wantSlot = slot.ID
+				if _, err := svc.PlaceUnshelvedItem(ctx, first.Shelf.ID, first.Slots[0].ID, book.ID, owner); !errors.Is(err, ErrPlacementChanged) {
+					t.Fatalf("stale unshelved list: %v, want placement conflict", err)
+				}
 				if changed, err := svc.repo.AssignItemToSlot(ctx, slot.ShelfID, owner, slot.ID, book.ID, MoveToSlot); err != nil || changed {
 					t.Fatalf("same slot should be unchanged: changed=%t, err=%v", changed, err)
 				}

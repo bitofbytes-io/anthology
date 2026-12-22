@@ -3,11 +3,11 @@
 }
 
 .edit-item-page {
-    --page-gutter: clamp(1.5rem, 3vw, 4rem);
+    --page-gutter: var(--gutter);
 
     width: 100%;
     max-width: 1120px;
-    margin: 0;
+    margin: 0 auto;
     padding: var(--page-gutter) var(--page-gutter) 3rem;
     box-sizing: border-box;
     display: flex;
@@ -23,7 +23,9 @@
 
 .page-header h2 {
     margin: 0;
-    font-size: clamp(1.5rem, 3vw, 2.3rem);
+    font: 540 clamp(36px, 4.3vw, 58px) var(--serif);
+    line-height: 1.1;
+    letter-spacing: -0.045em;
 }
 
 .page-header p {
@@ -32,8 +34,9 @@
 }
 
 mat-card {
-    border-radius: 24px;
-    box-shadow: var(--mat-app-elevation-shadow-level-8);
+    border-radius: 8px;
+    box-shadow: none;
+    background: var(--paper);
 }
 
 .state {
@@ -72,7 +75,8 @@ mat-card {
     align-items: center;
     gap: 0.75rem;
     padding: 1rem 1.25rem;
-    border-radius: 16px;
+    border-radius: 8px;
+    flex-wrap: wrap;
     background: var(--mat-sys-primary-container);
     color: var(--mat-sys-on-primary-container);
     margin-bottom: 1rem;
@@ -82,7 +86,9 @@ mat-card {
     }
 
     &__details {
-        flex: 1;
+        overflow-wrap: anywhere;
+        min-width: 0;
+        flex: 1 1 190px;
         display: flex;
         flex-direction: column;
         gap: 0.25rem;
@@ -120,6 +126,18 @@ mat-card-actions {
 @media (width <= 600px) {
     .edit-item-page {
         padding-inline: 1.25rem;
+    }
+
+    mat-card-content {
+        padding-inline: 0;
+    }
+
+    .placement-banner {
+        padding: 12px;
+    }
+
+    .placement-banner a[mat-stroked-button] {
+        margin-left: 36px;
     }
 
     mat-card-actions {

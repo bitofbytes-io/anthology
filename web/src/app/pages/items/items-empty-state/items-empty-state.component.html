@@ -2,16 +2,16 @@
     @if (!loading()) {
         <div class="empty-state">
             <mat-icon>auto_stories</mat-icon>
-            <h3>Curate your first shelf</h3>
+            <h3>Start your library</h3>
             <p>
-                Capture the favorites you already love. Start with a few hallmark picks to shape
-                your signature shelf.
+                Search for a book, scan a barcode, paste ISBNs or upload a CSV. You can review the
+                list before saving.
             </p>
-            <button mat-stroked-button color="accent" (click)="onCreate()">Create an entry</button>
+            <button mat-stroked-button color="accent" (click)="onCreate()">Import books</button>
         </div>
     }
 } @else {
     @if (!loading()) {
-        <div class="no-results">No items match your filters.</div>
+        <div class="no-results">No matches. Try another search or change your filters.</div>
     }
 }

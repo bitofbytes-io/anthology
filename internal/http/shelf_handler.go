@@ -148,7 +148,8 @@ func (h *ShelfHandler) AssignItem(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var payload struct {
-		ItemID string `json:"itemId"`
+		ItemID           string `json:"itemId"`
+		RequireUnshelved bool   `json:"requireUnshelved"`
 	}
 	if err := decodeJSONBody(w, r, &payload); err != nil {
 		writeJSONError(w, err)
@@ -164,7 +165,11 @@ func (h *ShelfHandler) AssignItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	shelf, err := h.svc.AssignItem(r.Context(), shelfID, slotID, itemID, user.ID)
+	assign := h.svc.AssignItem
+	if payload.RequireUnshelved {
+		assign = h.svc.PlaceUnshelvedItem
+	}
+	shelf, err := assign(r.Context(), shelfID, slotID, itemID, user.ID)
 	if err != nil {
 		h.handleShelfError(w, err)
 		return

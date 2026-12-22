@@ -1,103 +1,4 @@
-<div class="csv-import">
-    <div class="csv-header">
-        <div>
-            <h3>Bulk import</h3>
-            <p>
-                Upload the Anthology CSV template, review every row, then import the rows you
-                choose.
-            </p>
-        </div>
-    </div>
-
-    <p class="cdk-visually-hidden" aria-live="polite">{{ announcement() }}</p>
-
-    @if (stage() === 'upload') {
-        <div class="csv-instructions">
-            <h4>Required columns</h4>
-            <p>
-                Include each column once. Capitalization does not matter. Each file can contain up
-                to 1,000 rows and 5 MB.
-            </p>
-            <div class="field-list">
-                @for (field of csvFields; track field) {
-                    <span class="field">{{ field }}</span>
-                }
-            </div>
-            <p class="hint">
-                Game fields (platform, ageGroup and playerCount) and series fields (seriesName,
-                volumeNumber and totalVolumes) are optional. For books, you can leave the title
-                blank if you include an ISBN. You'll pick the matching catalog edition before
-                anything is imported. Use the
-                <code>coverImage</code> column for an HTTPS image URL (or leave it blank to add one
-                later). Rows with the same title or ISBN as an item in your library are skipped.
-            </p>
-        </div>
-
-        <form class="csv-form" (ngSubmit)="handlePreview($event)" novalidate>
-            <label class="file-input">
-                <span class="label">CSV file</span>
-                <input
-                    #csvInput
-                    data-stage-heading
-                    type="file"
-                    accept=".csv,text/csv"
-                    (change)="handleFileChange($event)"
-                    [disabled]="previewBusy()"
-                />
-                @if (selectedFile(); as file) {
-                    <div class="file-meta">
-                        <mat-icon aria-hidden="true">attach_file</mat-icon>
-                        <span>{{ file.name }}</span>
-                    </div>
-                }
-            </label>
-            <div class="csv-actions">
-                <button
-                    mat-flat-button
-                    color="primary"
-                    type="button"
-                    class="preview-button"
-                    [disabled]="!selectedFile() || previewBusy()"
-                    (click)="handlePreview($event)"
-                >
-                    @if (previewBusy()) {
-                        <mat-progress-spinner
-                            diameter="18"
-                            mode="indeterminate"
-                            aria-hidden="true"
-                        ></mat-progress-spinner>
-                        <span>Checking file…</span>
-                    } @else {
-                        <span>Preview import</span>
-                    }
-                </button>
-                @if (previewBusy()) {
-                    <button mat-stroked-button type="button" (click)="handleCancelPreview()">
-                        Cancel
-                    </button>
-                } @else {
-                    <button
-                        mat-stroked-button
-                        type="button"
-                        (click)="handleReset()"
-                        [disabled]="!selectedFile() && !error()"
-                    >
-                        Clear
-                    </button>
-                }
-                <a
-                    class="csv-template-link"
-                    [href]="csvTemplateUrl"
-                    download="anthology-import-template.csv"
-                >
-                    <mat-icon aria-hidden="true">file_download</mat-icon>
-                    <span>Download template</span>
-                </a>
-            </div>
-            <p class="hint">Previewing checks the file and your library. Nothing is saved yet.</p>
-        </form>
-    }
-
+<div [class.desk]="desk" [class.csv-import]="!desk">
     @if (error(); as message) {
         <div class="csv-feedback" role="alert">
             <mat-icon aria-hidden="true">error</mat-icon>
@@ -105,29 +6,359 @@
         </div>
     }
 
-    @if (stage() === 'review' || stage() === 'committing') {
-        <section class="review-stage" aria-labelledby="csv-review-heading">
-            <div class="review-summary">
-                <h4 id="csv-review-heading" tabindex="-1" data-stage-heading>
-                    Review {{ rows().length }} rows
-                </h4>
-                <ul class="summary-chips" aria-label="Preview summary">
-                    <li class="chip chip-ready">{{ counts().ready }} ready</li>
-                    <li class="chip chip-duplicate">
-                        {{ counts().duplicate }} possible duplicate{{
+    @if (desk) {
+        <p class="cdk-visually-hidden" aria-live="polite">{{ announcement() }}</p>
+        <app-page-header
+            [title]="
+                stage() === 'upload'
+                    ? sources()?.camera()
+                        ? 'Scan ISBN'
+                        : 'Import books'
+                    : 'Review import'
+            "
+        />
+        @if (stage() === 'upload') {
+            <section (dragover)="$event.preventDefault()" (drop)="drop($event)">
+                <input
+                    hidden
+                    type="file"
+                    multiple
+                    accept=".csv,text/csv"
+                    #csvInput
+                    (change)="addFiles(csvInput.files)"
+                />
+                @if (!previewBusy()) {
+                    <app-import-sources
+                        [remaining]="1000 - rows().length"
+                        (cameraChange)="syncCameraUrl($event)"
+                        (working)="working.set($event)"
+                        (upload)="csvInput.click()"
+                        (append)="append([$event])"
+                        (corrected)="correct($event)"
+                    />
+                } @else {
+                    <p role="status">
+                        Checking CSV…
+                        <button mat-button (click)="handleCancelPreview()">Cancel</button>
+                    </p>
+                }
+                <div class="desk-row hint-line">
+                    <span
+                        >Drop CSV files here or paste ISBNs into search. Up to 5 MiB per CSV and
+                        1,000 entries total.</span
+                    >
+                    <div>
+                        <a mat-button [href]="csvTemplateUrl" download>Template</a
+                        ><a mat-button routerLink="/items/add/single"
+                            >Manual entry &amp; other media</a
+                        >
+                    </div>
+                </div>
+                <div class="desk-row">
+                    <h2 class="desk-heading" data-stage-heading tabindex="-1">
+                        Import list
+                        <small
+                            >{{ rows().length }} {{ noun()
+                            }}{{ rows().length === 1 ? '' : 's' }}</small
+                        >
+                    </h2>
+                    @if (rows().length) {
+                        <button
+                            mat-button
+                            [disabled]="working() || previewBusy()"
+                            (click)="confirmClear()"
+                        >
+                            Clear list
+                        </button>
+                    }
+                </div>
+                @if (!rows().length && !sources()?.camera()) {
+                    <div class="drop-zone">
+                        <mat-icon>auto_stories</mat-icon>
+                        <h3>Start with a book or a whole collection</h3>
+                        Search the catalog, scan a barcode or drop your CSV here. You can choose
+                        what to save in review.
+                    </div>
+                } @else {
+                    @if (sources()?.camera()) {
+                        <div class="strip">
+                            @for (row of rows().slice(-8); track row.source.row) {
+                                <app-cover
+                                    [title]="row.source.title"
+                                    [src]="row.item?.coverImage"
+                                />
+                            }
+                        </div>
+                        <button mat-button (click)="showList.set(!showList())">
+                            {{ showList() ? 'Hide' : 'Show' }} full list
+                        </button>
+                    }
+                    @if (!sources()?.camera() || showList()) {
+                        <div class="entry-grid">
+                            @for (row of rows(); track row.source.row) {
+                                <div class="entry">
+                                    <app-cover
+                                        [src]="
+                                            row.item?.coverImage ||
+                                            row.source.candidates?.[0]?.item?.coverImage
+                                        "
+                                        [title]="row.item?.title || row.source.title || '?'"
+                                    />
+                                    <div class="entry-book">
+                                        <strong>{{
+                                            row.item?.title ||
+                                                row.source.title ||
+                                                row.source.identifier
+                                        }}</strong>
+                                        @if (row.item?.creator; as author) {
+                                            <small>{{ author }}</small>
+                                        }
+                                        <small class="reference">{{ row.source.reference }}</small>
+                                    </div>
+                                    <button
+                                        class="marker"
+                                        [attr.aria-label]="
+                                            row.selected
+                                                ? 'Deselect ' + row.source.title
+                                                : 'Select ' + row.source.title
+                                        "
+                                        [attr.aria-pressed]="row.selected"
+                                        [disabled]="row.status !== 'ready'"
+                                        (click)="toggleEntry(row)"
+                                    >
+                                        <mat-icon>{{
+                                            row.selected ? 'check_circle' : 'radio_button_unchecked'
+                                        }}</mat-icon>
+                                    </button>
+                                    @if (
+                                        row.status === 'needs_match' &&
+                                        row.source.candidates?.length
+                                    ) {
+                                        <button
+                                            mat-button
+                                            class="choose"
+                                            [disabled]="working() || previewBusy()"
+                                            (click)="review(row.source.row)"
+                                        >
+                                            Choose edition
+                                        </button>
+                                    } @else {
+                                        <span [class.ready]="row.selected">
+                                            <mat-icon>{{
+                                                row.selected
+                                                    ? 'check'
+                                                    : row.status === 'duplicate'
+                                                      ? 'content_copy'
+                                                      : row.status === 'needs_match'
+                                                        ? 'help_outline'
+                                                        : 'remove'
+                                            }}</mat-icon>
+                                            {{
+                                                row.status === 'duplicate'
+                                                    ? 'Duplicate'
+                                                    : row.status === 'needs_match'
+                                                      ? 'Needs correction'
+                                                      : row.selected
+                                                        ? 'Ready'
+                                                        : 'Skipped'
+                                            }}</span
+                                        >
+                                    }
+                                    @if (row.source.problem && !row.source.candidates?.length) {
+                                        <p>{{ row.source.problem }}</p>
+                                        @if (
+                                            row.source.source === 'paste' ||
+                                            row.source.source === 'scan'
+                                        ) {
+                                            <input
+                                                class="field"
+                                                #isbn
+                                                aria-label="Correct ISBN"
+                                                [value]="row.source.identifier"
+                                                [disabled]="working() || previewBusy()"
+                                            />
+                                            <button
+                                                mat-button
+                                                class="retry"
+                                                [disabled]="
+                                                    !isbn.value.trim() || working() || previewBusy()
+                                                "
+                                                (click)="sources()?.retry(row.source, isbn.value)"
+                                            >
+                                                Retry ISBN
+                                            </button>
+                                        }
+                                    }
+                                    <button
+                                        mat-icon-button
+                                        class="remove-entry"
+                                        [attr.aria-label]="
+                                            'Remove ' + (row.item?.title || row.source.title)
+                                        "
+                                        (click)="remove(row.source.row)"
+                                    >
+                                        <mat-icon>close</mat-icon>
+                                    </button>
+                                </div>
+                            }
+                        </div>
+                    }
+                }
+                <div class="desk-footer desk-row">
+                    <span
+                        >{{ counts().selected }} selected · {{ counts().needsMatch }} need review ·
+                        {{ counts().duplicate }} duplicate{{
                             counts().duplicate === 1 ? '' : 's'
-                        }}
-                    </li>
-                    <li class="chip chip-needs-match">{{ counts().needsMatch }} need a match</li>
-                </ul>
+                        }}</span
+                    >
+                    <button
+                        mat-flat-button
+                        class="desk-action"
+                        [disabled]="!rows().length || previewBusy() || working()"
+                        (click)="review()"
+                    >
+                        Review {{ rows().length }} {{ noun() }}{{ rows().length === 1 ? '' : 's' }}
+                        <mat-icon iconPositionEnd>arrow_forward</mat-icon>
+                    </button>
+                </div>
+            </section>
+        }
+    } @else {
+        <div class="csv-header">
+            <div>
+                <h3>Bulk import</h3>
+                <p>
+                    Upload the Anthology CSV template, review every row, then import the rows you
+                    choose.
+                </p>
+            </div>
+        </div>
+
+        <p class="cdk-visually-hidden" aria-live="polite">{{ announcement() }}</p>
+
+        @if (stage() === 'upload') {
+            <div class="csv-instructions">
+                <h4>Required columns</h4>
+                <p>
+                    Include each column once. Capitalization does not matter. Each file can contain
+                    up to 1,000 rows and 5 MB.
+                </p>
+                <div class="field-list">
+                    @for (field of csvFields; track field) {
+                        <span class="field">{{ field }}</span>
+                    }
+                </div>
                 <p class="hint">
-                    Nothing has been saved. Ready rows are selected; duplicates are always skipped.
-                    Rows that need a match are imported only after you choose a catalog edition.
+                    Game fields (platform, ageGroup and playerCount) and series fields (seriesName,
+                    volumeNumber and totalVolumes) are optional. For books, you can leave the title
+                    blank if you include an ISBN. You'll pick the matching catalog edition before
+                    anything is imported. Use the
+                    <code>coverImage</code> column for an HTTPS image URL (or leave it blank to add
+                    one later). Rows with the same title or ISBN as an item in your library are
+                    skipped.
                 </p>
             </div>
 
+            <form class="csv-form" (ngSubmit)="handlePreview($event)" novalidate>
+                <label class="file-input">
+                    <span class="label">CSV file</span>
+                    <input
+                        #csvInput
+                        data-stage-heading
+                        type="file"
+                        accept=".csv,text/csv"
+                        (change)="handleFileChange($event)"
+                        [disabled]="previewBusy()"
+                    />
+                    @if (selectedFile(); as file) {
+                        <div class="file-meta">
+                            <mat-icon aria-hidden="true">attach_file</mat-icon>
+                            <span>{{ file.name }}</span>
+                        </div>
+                    }
+                </label>
+                <div class="csv-actions">
+                    <button
+                        mat-flat-button
+                        color="primary"
+                        type="button"
+                        class="preview-button"
+                        [disabled]="!selectedFile() || previewBusy()"
+                        (click)="handlePreview($event)"
+                    >
+                        @if (previewBusy()) {
+                            <mat-progress-spinner
+                                diameter="18"
+                                mode="indeterminate"
+                                aria-hidden="true"
+                            ></mat-progress-spinner>
+                            <span>Checking file…</span>
+                        } @else {
+                            <span>Preview import</span>
+                        }
+                    </button>
+                    @if (previewBusy()) {
+                        <button mat-stroked-button type="button" (click)="handleCancelPreview()">
+                            Cancel
+                        </button>
+                    } @else {
+                        <button
+                            mat-stroked-button
+                            type="button"
+                            (click)="handleReset()"
+                            [disabled]="!selectedFile() && !error()"
+                        >
+                            Clear
+                        </button>
+                    }
+                    <a
+                        class="csv-template-link"
+                        [href]="csvTemplateUrl"
+                        download="anthology-import-template.csv"
+                    >
+                        <mat-icon aria-hidden="true">file_download</mat-icon>
+                        <span>Download template</span>
+                    </a>
+                </div>
+                <p class="hint">
+                    Previewing checks the file and your library. Nothing is saved yet.
+                </p>
+            </form>
+        }
+    }
+    @if (stage() === 'review' || stage() === 'committing') {
+        <section
+            class="review-stage"
+            [attr.aria-labelledby]="desk ? null : 'csv-review-heading'"
+            [attr.aria-label]="desk ? 'Review import' : null"
+        >
+            @if (!desk) {
+                <div class="review-summary">
+                    <h4 id="csv-review-heading" tabindex="-1" data-stage-heading>
+                        Review {{ rows().length }} rows
+                    </h4>
+                    <ul class="summary-chips" aria-label="Preview summary">
+                        <li class="chip chip-ready">{{ counts().ready }} ready</li>
+                        <li class="chip chip-duplicate">
+                            {{ counts().duplicate }} possible duplicate{{
+                                counts().duplicate === 1 ? '' : 's'
+                            }}
+                        </li>
+                        <li class="chip chip-needs-match">
+                            {{ counts().needsMatch }} need a match
+                        </li>
+                    </ul>
+                    <p class="hint">
+                        Nothing has been saved. Ready rows are selected; duplicates are always
+                        skipped. Rows that need a match are imported only after you choose a catalog
+                        edition.
+                    </p>
+                </div>
+            }
             <app-csv-import-review
                 [rows]="rows()"
+                [prioritizeMatches]="desk"
+                [initialRow]="initialRow()"
                 [busy]="committing()"
                 (rowToggle)="handleToggle($event)"
                 (choose)="handleChoose($event)"
@@ -135,7 +366,14 @@
                 (selectNone)="handleSelectNone()"
             ></app-csv-import-review>
 
-            <div class="review-actions">
+            <div class="review-actions" [class.desk-footer]="desk">
+                @if (desk) {
+                    <button mat-button [disabled]="committing()" (click)="back()">
+                        <mat-icon>arrow_back</mat-icon> Back to list</button
+                    ><span class="selected-count"
+                        >{{ counts().selected }} of {{ rows().length }} selected</span
+                    >
+                }
                 @if (committing()) {
                     <p class="committing" role="status">
                         <mat-progress-spinner
@@ -152,30 +390,44 @@
                     color="primary"
                     type="button"
                     class="commit-button"
+                    [class.desk-action]="desk"
                     [disabled]="committing() || counts().selected === 0"
                     (click)="handleCommit()"
                 >
-                    Import {{ counts().selected }} selected row{{
-                        counts().selected === 1 ? '' : 's'
-                    }}
+                    Import {{ counts().selected }} {{ desk ? noun() : 'selected row'
+                    }}{{ counts().selected === 1 ? '' : 's' }}
                 </button>
-                <button
-                    mat-stroked-button
-                    type="button"
-                    [disabled]="committing()"
-                    (click)="handleReset()"
-                >
-                    Cancel
-                </button>
+                @if (!desk) {
+                    <button
+                        mat-stroked-button
+                        type="button"
+                        [disabled]="committing()"
+                        (click)="handleReset()"
+                    >
+                        Cancel
+                    </button>
+                }
             </div>
         </section>
     }
 
     @if (stage() === 'result') {
         @if (outcome(); as outcome) {
+            @if (desk && counts().needsMatch) {
+                <div class="notice desk-toolbar">
+                    <span
+                        >Saved books are in your library. Your unmatched entries are still
+                        here.</span
+                    >
+                    <button mat-flat-button [disabled]="previewBusy()" (click)="recheck()">
+                        {{ previewBusy() ? 'Checking library…' : 'Continue review' }}
+                    </button>
+                </div>
+            }
             <app-csv-import-result
                 [outcome]="outcome"
-                (importAnother)="handleReset()"
+                [mixed]="desk"
+                (importAnother)="desk ? confirmClear() : handleReset()"
             ></app-csv-import-result>
         }
     }
@@ -193,22 +445,31 @@
                 being saved, so some of them may have been added to your library. Anthology won't
                 retry the import on its own.
             </p>
-            <p>
-                Preview the file again to check: rows that were saved will show as possible
-                duplicates and be skipped.
-            </p>
-            <div class="csv-actions">
-                <button
-                    mat-flat-button
-                    color="primary"
-                    type="button"
-                    (click)="handlePreviewAgain()"
-                >
-                    Preview this file again
-                </button>
-                <a mat-stroked-button routerLink="/">Back to library</a>
-                <button mat-button type="button" (click)="handleReset()">Import another CSV</button>
-            </div>
+            @if (!desk) {
+                <p>
+                    Preview the file again to check: rows that were saved will show as possible
+                    duplicates and be skipped.
+                </p>
+                <div class="csv-actions">
+                    <button
+                        mat-flat-button
+                        color="primary"
+                        type="button"
+                        (click)="handlePreviewAgain()"
+                    >
+                        Preview this file again
+                    </button>
+                    <a mat-stroked-button routerLink="/">Back to library</a>
+                    <button mat-button type="button" (click)="handleReset()">
+                        Import another CSV
+                    </button>
+                </div>
+            }
         </section>
+    }
+    @if (desk && (stage() === 'unknown' || (stage() === 'result' && !counts().needsMatch))) {
+        <button mat-flat-button [disabled]="previewBusy()" (click)="recheck()">
+            Recheck list against library
+        </button>
     }
 </div>

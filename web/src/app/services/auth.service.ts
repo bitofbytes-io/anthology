@@ -25,6 +25,10 @@ export class AuthService {
 
     private session: SessionStatus | null = null;
 
+    get currentUser(): User | undefined {
+        return this.session?.user;
+    }
+
     isAuthenticated(): boolean {
         return this.session?.authenticated === true;
     }

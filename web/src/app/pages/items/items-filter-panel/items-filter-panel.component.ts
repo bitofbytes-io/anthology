@@ -25,6 +25,9 @@ export type ViewMode = 'table' | 'grid' | 'series';
     changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ItemsFilterPanelComponent {
+    @Input() alphabetical = false;
+    @Output() sortChange = new EventEmitter<void>();
+    @Input() expanded = true;
     @Input({ required: true }) typeFilter!: Signal<ItemTypeFilter>;
     @Input({ required: true }) statusFilter!: Signal<BookStatusFilter>;
     @Input({ required: true }) shelfStatusFilter!: Signal<ShelfStatusFilter>;

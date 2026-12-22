@@ -15,12 +15,21 @@ import (
 
 // AssignItem assigns an item to a slot, clearing any previous placement on the shelf.
 func (s *Service) AssignItem(ctx context.Context, shelfID, slotID, itemID uuid.UUID, ownerID uuid.UUID) (ShelfWithLayout, error) {
+	return s.assignItem(ctx, shelfID, slotID, itemID, ownerID, MoveToSlot)
+}
+
+// PlaceUnshelvedItem refuses to move a book placed since the unshelved list loaded.
+func (s *Service) PlaceUnshelvedItem(ctx context.Context, shelfID, slotID, itemID, ownerID uuid.UUID) (ShelfWithLayout, error) {
+	return s.assignItem(ctx, shelfID, slotID, itemID, ownerID, PlaceIfUnshelved)
+}
+
+func (s *Service) assignItem(ctx context.Context, shelfID, slotID, itemID, ownerID uuid.UUID, mode PlacementMode) (ShelfWithLayout, error) {
 	if _, err := s.itemsRepo.Get(ctx, itemID, ownerID); err != nil {
 		return ShelfWithLayout{}, err
 	}
 
 	defer s.lockPlacementCache()()
-	if _, err := s.repo.AssignItemToSlot(ctx, shelfID, ownerID, slotID, itemID, MoveToSlot); err != nil {
+	if _, err := s.repo.AssignItemToSlot(ctx, shelfID, ownerID, slotID, itemID, mode); err != nil {
 		return ShelfWithLayout{}, err
 	}
 	return s.refreshPlacement(ctx, shelfID, itemID, ownerID)

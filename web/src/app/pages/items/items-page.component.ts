@@ -1,6 +1,8 @@
 import { openShelf } from './items.utils';
 import {
     AfterViewInit,
+    Injector,
+    afterNextRender,
     Component,
     DestroyRef,
     ElementRef,
@@ -12,7 +14,8 @@ import {
     signal,
     ChangeDetectionStrategy,
 } from '@angular/core';
-import { MatCardModule } from '@angular/material/card';
+import { MatButtonModule } from '@angular/material/button';
+import { MatIcon } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { Router } from '@angular/router';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
@@ -56,7 +59,9 @@ export interface LetterGroup {
     selector: 'app-items-page',
     standalone: true,
     imports: [
-        MatCardModule,
+        MatButtonModule,
+        MatIcon,
+
         MatProgressBarModule,
         AlphaRailComponent,
         ItemsFilterPanelComponent,
@@ -82,7 +87,7 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
     readonly alphaRailTop = signal<number>(0);
     readonly alphaRailMaxHeight = computed(() => {
         const top = this.alphaRailTop();
-        if (!top) return null;
+
         return `calc(100dvh - ${top + 16}px)`;
     });
 
@@ -92,13 +97,20 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
     readonly typeFilter = signal<ItemTypeFilter>('all');
     readonly statusFilter = signal<BookStatusFilter>(BookStatusFilters.All);
     readonly shelfStatusFilter = signal<ShelfStatusFilter>(ShelfStatusFilters.All);
-    readonly viewMode = signal<ViewMode>('table');
+    readonly viewMode = signal<ViewMode>('grid');
     readonly activeLetter = signal<string | null>(null);
     readonly seriesData = signal<SeriesSummary[]>([]);
     readonly expandedSeries = signal<Set<string>>(new Set());
     readonly exportBusy = signal(false);
 
     readonly typeOptions = TYPE_OPTIONS;
+    private readonly injector = inject(Injector);
+    readonly tabs = [
+        { value: BookStatusFilters.All, label: 'All books' },
+        { value: BookStatusFilters.Reading, label: 'Reading' },
+        { value: BookStatusFilters.WantToRead, label: 'Up next' },
+        { value: BookStatusFilters.Read, label: 'Finished' },
+    ];
     readonly statusOptions: Array<{ value: BookStatusFilter; label: string }> = [
         { value: BookStatusFilters.All, label: 'All' },
         { value: BookStatusFilters.None, label: BOOK_STATUS_LABELS[BookStatus.None] },
@@ -112,23 +124,72 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
         { value: ShelfStatusFilters.Off, label: SHELF_STATUS_LABELS[ShelfStatusFilters.Off] },
     ];
 
+    readonly extraFilters = computed(
+        () =>
+            this.typeFilter() !== 'all' ||
+            this.shelfStatusFilter() !== ShelfStatusFilters.All ||
+            this.statusFilter() === BookStatusFilters.None,
+    );
+    readonly allBooks = computed(() =>
+        this.matches().every((item) => item.itemType === ItemTypes.Book),
+    );
     readonly isUnfiltered = computed(
         () =>
+            !this.query() &&
+            !this.onlyImported() &&
             this.typeFilter() === 'all' &&
             this.statusFilter() === BookStatusFilters.All &&
             this.shelfStatusFilter() === ShelfStatusFilters.All,
     );
     readonly isSeriesView = computed(() => this.viewMode() === 'series');
     readonly hasResults = computed(() =>
-        this.isSeriesView() ? this.seriesData().length > 0 : this.items().length > 0,
+        this.isSeriesView() ? this.seriesData().length > 0 : this.matches().length > 0,
     );
     readonly showStatusFilter = computed(() => {
         const type = this.typeFilter();
         return type === 'all' || type === ItemTypes.Book;
     });
 
-    readonly groupedItems = computed<LetterGroup[]>(() => {
-        const items = this.items();
+    readonly query = signal('');
+    readonly filtersOpen = signal(false);
+    readonly alphabetical = signal(false);
+    readonly page = signal(1);
+    readonly width = signal(window.innerWidth);
+    readonly pageSize = computed(() =>
+        this.width() <= 550 ? 8 : this.width() <= 850 ? 12 : this.width() <= 1150 ? 16 : 18,
+    );
+    readonly report:
+        { added: number; skipped: number; unresolved: number; ids: string[] } | undefined =
+        history.state?.importReport;
+    readonly onlyImported = signal(false);
+    readonly matches = computed(() => {
+        const q = this.query().trim().toLowerCase();
+        const isbn = q.replace(/[\s-]/g, '');
+        const ids = this.onlyImported() ? new Set(this.report?.ids) : null;
+        return this.items().filter(
+            (item) =>
+                (!ids || ids.has(item.id)) &&
+                (!q ||
+                    [item.title, item.creator].some((value) => value?.toLowerCase().includes(q)) ||
+                    (!!isbn &&
+                        [item.isbn10, item.isbn13].some((value) =>
+                            value?.replace(/[\s-]/g, '').toLowerCase().includes(isbn),
+                        ))),
+        );
+    });
+    readonly pageCount = computed(() =>
+        Math.max(1, Math.ceil(this.matches().length / this.pageSize())),
+    );
+    readonly currentPage = computed(() => Math.min(this.page(), this.pageCount()));
+    setPage(page: number): void {
+        this.page.set(page);
+        window.scrollTo(0, 0);
+    }
+    private readonly alphabet = computed<LetterGroup[]>(() => {
+        if (!this.alphabetical()) return [];
+        const items = [...this.matches()].sort((a, b) =>
+            a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }),
+        );
         const groups = new Map<string, Item[]>();
 
         for (const item of items) {
@@ -148,14 +209,48 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
             .map(([letter, items]) => ({ letter, items }));
     });
 
+    readonly groupedItems = computed<LetterGroup[]>(() => {
+        let offset = (this.currentPage() - 1) * this.pageSize();
+        let remaining = this.pageSize();
+        if (!this.alphabetical())
+            return [{ letter: '', items: this.matches().slice(offset, offset + remaining) }];
+        const page: LetterGroup[] = [];
+        for (const group of this.alphabet()) {
+            if (offset >= group.items.length) {
+                offset -= group.items.length;
+                continue;
+            }
+            const items = group.items.slice(offset, offset + remaining);
+            page.push({ letter: group.letter, items });
+            remaining -= items.length;
+            if (!remaining) break;
+            offset = 0;
+        }
+        return page;
+    });
     readonly letterCounts = computed(() =>
-        this.groupedItems().map(({ letter, items }) => ({ letter, count: items.length })),
+        this.alphabet().map(({ letter, items }) => ({ letter, count: items.length })),
     );
 
     private observer: IntersectionObserver | null = null;
     private alphaRailUpdateHandler: (() => void) | null = null;
 
     constructor() {
+        const saved = history.state?.library;
+        if (saved) {
+            this.typeFilter.set(saved.type);
+            this.statusFilter.set(saved.status);
+            this.shelfStatusFilter.set(saved.shelf);
+            this.viewMode.set(saved.mode);
+            this.expandedSeries.set(new Set(saved.series));
+            this.page.set(saved.page);
+            this.query.set(saved.query);
+            this.onlyImported.set(saved.onlyImported);
+            this.alphabetical.set(saved.alpha);
+            this.filtersOpen.set(saved.filtersOpen);
+        }
+        let restore = saved?.scroll;
+
         const filters$ = toObservable(
             computed(() => (this.isSeriesView() ? null : this.currentFilters())),
         );
@@ -175,17 +270,9 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
                             ? this.seriesService
                                   .list({ includeItems: true })
                                   .pipe(tap(({ series }) => this.seriesData.set(series)))
-                            : this.itemService.list(filters).pipe(
-                                  tap((items) =>
-                                      this.items.set(
-                                          [...items].sort((a, b) =>
-                                              a.title.localeCompare(b.title, undefined, {
-                                                  sensitivity: 'base',
-                                              }),
-                                          ),
-                                      ),
-                                  ),
-                              );
+                            : this.itemService
+                                  .list(filters)
+                                  .pipe(tap((items) => this.items.set(items)));
                     return request.pipe(
                         catchError(() => {
                             this.loadError.set(
@@ -208,6 +295,10 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
             this.groupedItems();
             this.viewMode();
             this.observeLetterSections();
+            if (restore && !this.loading()) {
+                window.scrollTo(0, restore);
+                restore = 0;
+            }
         });
     }
 
@@ -222,7 +313,10 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
     }
 
     private setupAlphaRailMetrics(): void {
-        const update = () => this.updateAlphaRailMetrics();
+        const update = () => {
+            this.width.set(window.innerWidth);
+            this.updateAlphaRailMetrics();
+        };
         this.alphaRailUpdateHandler = update;
 
         // Ensure first measurement happens after initial layout.
@@ -250,7 +344,7 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
 
     private setupScrollObserver(): void {
         const options: IntersectionObserverInit = {
-            root: this.scrollContainer?.nativeElement,
+            root: null,
             rootMargin: '-10% 0px -85% 0px',
             threshold: [0, 0.1, 0.5, 1],
         };
@@ -279,11 +373,22 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
     }
 
     scrollToLetter(letter: string): void {
-        const target = this.scrollContainer.nativeElement.querySelector(
-            `[data-letter="${letter}"]`,
-        );
-        if (target) {
-            target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        let offset = 0;
+        for (const group of this.alphabet()) {
+            if (group.letter === letter) {
+                this.page.set(Math.floor(offset / this.pageSize()) + 1);
+                this.activeLetter.set(letter);
+                afterNextRender(
+                    () => {
+                        this.scrollContainer.nativeElement
+                            .querySelector(`[data-letter="${letter}"]`)
+                            ?.scrollIntoView({ block: 'start' });
+                    },
+                    { injector: this.injector },
+                );
+                return;
+            }
+            offset += group.items.length;
         }
     }
 
@@ -292,7 +397,28 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
     }
 
     startEdit(item: Item): void {
-        this.router.navigate(['/items', item.id, 'edit']);
+        history.replaceState(
+            {
+                ...history.state,
+                library: {
+                    type: this.typeFilter(),
+                    status: this.statusFilter(),
+                    shelf: this.shelfStatusFilter(),
+                    mode: this.viewMode(),
+                    series: [...this.expandedSeries()],
+                    page: this.currentPage(),
+                    query: this.query(),
+                    onlyImported: this.onlyImported(),
+                    alpha: this.alphabetical(),
+                    filtersOpen: this.filtersOpen(),
+                    scroll: window.scrollY,
+                },
+            },
+            '',
+        );
+        this.router.navigate(
+            item.itemType === ItemTypes.Book ? ['/items', item.id] : ['/items', item.id, 'edit'],
+        );
     }
 
     viewShelfPlacement(item: Item): void {

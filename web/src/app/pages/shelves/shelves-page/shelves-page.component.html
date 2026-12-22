@@ -1,57 +1,162 @@
-<div class="page">
+<div class="desk">
+    <div class="shelf-heading">
+        <h1>
+            Shelves <sup>{{ shelves().length }}</sup>
+        </h1>
+        <a mat-stroked-button routerLink="/shelves/add"><mat-icon>add</mat-icon>Add shelf</a>
+    </div>
+    @if (hasShelves()) {
+        <div class="desk-toolbar shelf-tools">
+            <div class="desk-search">
+                <mat-icon>search</mat-icon
+                ><input
+                    type="search"
+                    aria-label="Search shelves"
+                    placeholder="Search shelves"
+                    [value]="search()"
+                    (input)="search.set($event.target.value)"
+                />
+            </div>
+            <div class="views">
+                <button
+                    mat-icon-button
+                    [attr.aria-pressed]="!list()"
+                    aria-label="Grid view"
+                    (click)="list.set(false)"
+                >
+                    <mat-icon>grid_view</mat-icon>
+                </button>
+                <button
+                    mat-icon-button
+                    [attr.aria-pressed]="list()"
+                    aria-label="List view"
+                    (click)="list.set(true)"
+                >
+                    <mat-icon>list</mat-icon>
+                </button>
+            </div>
+        </div>
+    }
     @if (loading()) {
-        <mat-progress-bar mode="indeterminate"></mat-progress-bar>
+        <mat-progress-bar mode="indeterminate" />
     }
-
-    @if (!loading() && hasShelves()) {
-        <div class="shelf-grid">
-            @for (shelf of shelves(); track trackByShelf($index, shelf)) {
-                <mat-card class="shelf-card" [routerLink]="['/shelves', shelf.shelf.id]">
-                    <img
-                        class="shelf-card__thumb"
-                        [src]="shelf.shelf.photoUrl"
-                        [alt]="shelf.shelf.name"
-                    />
-                    <div class="shelf-card__content">
-                        <div class="shelf-card__title">{{ shelf.shelf.name }}</div>
-                        <div class="shelf-card__description">
-                            {{ shelf.shelf.description || 'No description' }}
-                        </div>
-                        <div class="shelf-card__meta">
-                            <span
-                                ><mat-icon inline>grid_on</mat-icon
-                                >{{ shelf.slotCount }} slots</span
-                            >
-                            <span
-                                ><mat-icon inline>inventory_2</mat-icon
-                                >{{ shelf.itemCount }} items</span
-                            >
-                        </div>
-                    </div>
-                </mat-card>
-            }
-        </div>
-    }
-
-    @if (!loading() && !hasShelves()) {
-        <div class="empty" role="status">
-            <div class="empty__copy">
-                <mat-icon aria-hidden="true">grid_view</mat-icon>
+    <div class="shelf-grid" [class.list]="list()">
+        @for (summary of visible(); track summary.shelf.id) {
+            <a class="shelf-card" [routerLink]="['/shelves', summary.shelf.id]">
+                <img
+                    [src]="summary.shelf.photoUrl"
+                    alt=""
+                    loading="lazy"
+                    (error)="$event.target.hidden = true"
+                />
                 <div>
-                    <p class="empty__title">No shelves yet</p>
-                    <p class="empty__subtitle">Create your first shelf to begin placing items.</p>
+                    <h3>{{ summary.shelf.name }} <mat-icon>north_east</mat-icon></h3>
+                    <span
+                        >{{ summary.itemCount }} {{ summary.itemCount === 1 ? 'item' : 'items' }} ·
+                        {{ summary.slotCount }}
+                        {{ summary.slotCount === 1 ? 'slot' : 'slots' }}</span
+                    >
+                    @if (summary.shelf.description) {
+                        <p>{{ summary.shelf.description }}</p>
+                    }
                 </div>
-            </div>
-            <div class="empty__actions">
-                <button mat-flat-button color="primary" routerLink="/shelves/add">
-                    <mat-icon aria-hidden="true">add_photo_alternate</mat-icon>
-                    Add shelf
+            </a>
+        } @empty {
+            @if (!loading()) {
+                <p role="status">
+                    {{
+                        hasShelves()
+                            ? 'No matching shelves.'
+                            : 'Add a shelf photo to start placing books.'
+                    }}
+                </p>
+            }
+        }
+    </div>
+    @if (error()) {
+        <p role="alert">{{ error() }}</p>
+    }
+    @if (books(); as off) {
+        <section class="notice">
+            <div class="desk-row">
+                <h2 class="desk-heading">
+                    {{ off.length }} unshelved {{ off.length === 1 ? 'book' : 'books' }}
+                </h2>
+                <button
+                    mat-flat-button
+                    class="desk-action"
+                    (click)="togglePlacement()"
+                    [disabled]="saving() || (!off.length && !placing())"
+                    [attr.aria-expanded]="placing()"
+                >
+                    {{ placing() ? 'Close' : 'Place books' }}
                 </button>
-                <button mat-stroked-button type="button" routerLink="/">
-                    <mat-icon aria-hidden="true">menu_book</mat-icon>
-                    Go to library
-                </button>
             </div>
-        </div>
+            @if (placing()) {
+                <div class="desk-toolbar">
+                    <span class="desk-choice">
+                        <mat-icon aria-hidden="true">local_library</mat-icon>
+                        <select
+                            #shelf
+                            aria-label="Destination shelf"
+                            [disabled]="saving()"
+                            (change)="chooseShelf(shelf.value)"
+                        >
+                            <option value="">Choose shelf</option>
+                            @for (summary of shelves(); track summary.shelf.id) {
+                                <option [value]="summary.shelf.id">{{ summary.shelf.name }}</option>
+                            }
+                        </select>
+                    </span>
+                    @if (destination(); as dest) {
+                        <span class="desk-choice">
+                            <mat-icon aria-hidden="true">grid_view</mat-icon>
+                            <select
+                                #slot
+                                aria-label="Destination slot"
+                                [disabled]="saving()"
+                                (change)="selectedSlot.set(slot.value)"
+                            >
+                                <option value="">Choose slot</option>
+                                @for (s of dest.slots; track s.id) {
+                                    <option [value]="s.id">
+                                        Row {{ s.rowIndex + 1 }}, column {{ s.colIndex + 1 }}
+                                    </option>
+                                }
+                            </select>
+                        </span>
+                        @if (!dest.slots.length) {
+                            <a mat-button [routerLink]="['/shelves', dest.shelf.id]"
+                                >Edit layout to add slots</a
+                            >
+                        }
+                    }
+                    <input
+                        class="field book-filter"
+                        type="search"
+                        placeholder="Filter unshelved books"
+                        aria-label="Filter unshelved books"
+                        (input)="bookSearch.set($event.target.value)"
+                        [value]="bookSearch()"
+                    />
+                </div>
+                @for (book of filteredBooks(); track book.id) {
+                    <div class="book desk-toolbar">
+                        <app-cover [src]="book.coverImage" [title]="book.title" /><span
+                            >{{ book.title }} · {{ book.creator }}</span
+                        >
+                        <button
+                            mat-stroked-button
+                            [disabled]="!selectedSlot() || saving()"
+                            (click)="place(book)"
+                        >
+                            Place here
+                        </button>
+                    </div>
+                } @empty {
+                    <p>No matching books.</p>
+                }
+            }
+        </section>
     }
 </div>

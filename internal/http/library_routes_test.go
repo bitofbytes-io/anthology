@@ -37,6 +37,12 @@ func TestLibraryRoutes(t *testing.T) {
 	id, other := add(testOwnerID), add(uuid.New())
 	location := "/shelves/" + shelf.Shelf.ID.String()
 	assignments := location + "/slots/" + shelf.Slots[0].ID.String() + "/items"
+	second, err := storage.CreateShelf(t.Context(), shelves.CreateShelfInput{Name: "Bedroom", PhotoURL: "https://example.com/shelf.jpg"}, testOwnerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondSlot := "/shelves/" + second.Shelf.ID.String() + "/slots/" + second.Slots[0].ID.String() + "/items"
+	place := `{"itemId":"` + id + `","requireUnshelved":true}`
 	for _, tc := range []struct {
 		method, path, body string
 		status             int
@@ -52,6 +58,8 @@ func TestLibraryRoutes(t *testing.T) {
 		{"GET", "/shelves", "", 200, "Study"},
 		{"GET", location, "", 200, shelf.Slots[0].ID.String()},
 		{"POST", assignments, `{"itemId":"` + id + `"}`, 200, id},
+		{"POST", assignments, place, 200, id},
+		{"POST", secondSlot, place, 409, "placement changed"},
 		{"GET", "/items?type=book&shelf_status=on", "", 200, id},
 		{"GET", "/items/export?type=book&shelf_status=on", "", 200, "Dune"},
 		{"DELETE", assignments + "/" + id + "?placementId=%zz", "", 400, "invalid placement query"},
@@ -59,6 +67,7 @@ func TestLibraryRoutes(t *testing.T) {
 		{"DELETE", assignments + "/" + id + "?placementId=" + uuid.NewString(), "", 409, "placement changed"},
 		{"DELETE", assignments + "/" + id, "", 200, "unplaced"},
 		{"GET", "/items?shelf_status=on", "", 200, `"items":[]`},
+		{"POST", secondSlot, place, 200, id},
 		{"DELETE", "/series/detail?name=Saga", "", 200, `"itemsUpdated":1`},
 		{"DELETE", "/series/detail?name=Saga", "", 404, "series not found"},
 		{"DELETE", "/items/" + id, "", 204, ""},

@@ -1,9 +1,10 @@
-import { DatePipe, NgClass } from '@angular/common';
+import { CoverComponent } from '../../../components/cover.component';
+import { NgClass } from '@angular/common';
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 
-import { BookStatus, Item } from '../../../models';
+import { Item } from '../../../models';
 import { ThumbnailPipe } from '../../../pipes/thumbnail.pipe';
 import {
     shelfLabel,
@@ -12,13 +13,12 @@ import {
     chipClassFor,
     labelFor,
     readingProgress,
-    readingStatusLabel,
 } from '../items.utils';
 
 @Component({
     selector: 'app-item-card',
     standalone: true,
-    imports: [DatePipe, NgClass, MatButtonModule, MatIconModule, ThumbnailPipe],
+    imports: [CoverComponent, NgClass, MatButtonModule, MatIconModule, ThumbnailPipe],
     templateUrl: './item-card.component.html',
     styleUrl: './item-card.component.scss',
     changeDetection: ChangeDetectionStrategy.OnPush,
@@ -37,8 +37,7 @@ export class ItemCardComponent {
     readonly shelfLabel = shelfLabel;
     readonly progressLabel = progressLabel;
     readonly labelFor = labelFor;
-    readonly readingStatusLabel = readingStatusLabel;
+
     readonly readingProgress = readingProgress;
     readonly chipClassFor = chipClassFor;
-    readonly BookStatus = BookStatus;
 }

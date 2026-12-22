@@ -1,76 +1,198 @@
-<div class="page">
-    <app-items-filter-panel
-        [typeFilter]="typeFilter"
-        [statusFilter]="statusFilter"
-        [shelfStatusFilter]="shelfStatusFilter"
-        [showStatusFilter]="showStatusFilter"
-        [viewMode]="viewMode"
-        [typeOptions]="typeOptions"
-        [statusOptions]="statusOptions"
-        [shelfStatusOptions]="shelfStatusOptions"
-        (typeFilterChange)="setTypeFilter($event)"
-        (statusFilterChange)="statusFilter.set($event)"
-        (shelfStatusFilterChange)="shelfStatusFilter.set($event)"
-        (viewModeChange)="viewMode.set($event)"
-    ></app-items-filter-panel>
+<div class="desk">
+    @if (report) {
+        <div class="notice desk-row" role="status">
+            <strong
+                >{{ report.added }} added · {{ report.skipped }} skipped
+                @if (report.unresolved) {
+                    · {{ report.unresolved }} unresolved
+                }
+            </strong>
+            @if (report.ids.length) {
+                <button
+                    mat-button
+                    (click)="
+                        onlyImported.set(!onlyImported());
+                        page.set(1);
+                        query.set('');
+                        setTypeFilter('all');
+                        statusFilter.set(statusOptions[0].value);
+                        shelfStatusFilter.set(shelfStatusOptions[0].value);
+                        viewMode.set('grid')
+                    "
+                >
+                    {{ onlyImported() ? 'Show all' : 'View imported' }}
+                </button>
+            }
+        </div>
+    }
 
+    <div class="library-head">
+        <h1>
+            {{ isSeriesView() ? 'Series' : 'Library' }}
+            @if (isUnfiltered() && !loading() && !isSeriesView()) {
+                <sup>{{ items().length }}</sup>
+            }
+        </h1>
+        @if (!isSeriesView()) {
+            <label class="desk-search"
+                ><mat-icon>search</mat-icon>
+                <input
+                    type="search"
+                    placeholder="Title, author or ISBN"
+                    aria-label="Search library"
+                    [value]="query()"
+                    (input)="query.set($event.target.value); page.set(1)"
+            /></label>
+        }
+        @if (showStatusFilter() && !isSeriesView()) {
+            <div class="tabs" role="group" aria-label="Reading status">
+                @for (tab of tabs; track tab.value) {
+                    <button
+                        [attr.aria-pressed]="statusFilter() === tab.value"
+                        (click)="statusFilter.set(tab.value); page.set(1)"
+                    >
+                        {{ tab.label }}
+                    </button>
+                }
+            </div>
+        }
+        @if (!isSeriesView()) {
+            <div class="summary">
+                <span aria-live="polite"
+                    >{{ matches().length }}
+                    {{
+                        allBooks()
+                            ? matches().length === 1
+                                ? 'book'
+                                : 'books'
+                            : matches().length === 1
+                              ? 'item'
+                              : 'items'
+                    }}</span
+                >
+                <button
+                    class="browse"
+                    [attr.aria-pressed]="alphabetical()"
+                    (click)="alphabetical.set(!alphabetical()); page.set(1)"
+                >
+                    <mat-icon>{{ alphabetical() ? 'schedule' : 'sort_by_alpha' }}</mat-icon>{{
+                        alphabetical() ? 'Recently added' : 'Browse A–Z'
+                    }}
+                </button>
+            </div>
+            <button
+                class="filter"
+                [attr.aria-expanded]="filtersOpen()"
+                (click)="filtersOpen.set(!filtersOpen())"
+            >
+                <mat-icon>tune</mat-icon>Filter
+                @if (extraFilters()) {
+                    •
+                }
+            </button>
+        }
+        <app-items-filter-panel
+            [expanded]="filtersOpen()"
+            [typeFilter]="typeFilter"
+            [statusFilter]="statusFilter"
+            [shelfStatusFilter]="shelfStatusFilter"
+            [showStatusFilter]="showStatusFilter"
+            [viewMode]="viewMode"
+            [typeOptions]="typeOptions"
+            [statusOptions]="statusOptions"
+            [shelfStatusOptions]="shelfStatusOptions"
+            (typeFilterChange)="setTypeFilter($event); page.set(1)"
+            (statusFilterChange)="statusFilter.set($event); page.set(1)"
+            (shelfStatusFilterChange)="shelfStatusFilter.set($event); page.set(1)"
+            (viewModeChange)="viewMode.set($event)"
+            (sortChange)="alphabetical.set(!alphabetical()); page.set(1)"
+            [alphabetical]="alphabetical()"
+        ></app-items-filter-panel>
+    </div>
+    @if (!isSeriesView() && (query() || onlyImported())) {
+        <p class="muted">
+            Export includes all items matching type, reading and shelf filters, including those
+            outside this search or import.
+        </p>
+    }
     <div class="layout">
         <section class="items-panel" #scrollContainer>
-            <mat-card>
-                @if (loading()) {
-                    <mat-progress-bar mode="indeterminate"></mat-progress-bar>
-                } @else if (loadError()) {
-                    <p role="alert">{{ loadError() }}</p>
-                } @else if (isSeriesView() && !hasResults()) {
-                    <p>No series yet. Add a series name to a book to see it here.</p>
-                } @else if (!hasResults()) {
-                    <app-items-empty-state
-                        [isUnfiltered]="isUnfiltered"
-                        [loading]="loading"
-                        (createRequested)="startCreate()"
-                    ></app-items-empty-state>
-                } @else if (isSeriesView()) {
-                    <app-items-series-view
-                        [seriesData]="seriesData"
-                        [expandedSeries]="expandedSeries"
-                        (seriesToggled)="setSeriesExpanded($event)"
-                        (itemSelected)="startEdit($event)"
-                        (shelfLocationRequested)="viewShelfPlacement($event)"
-                        (addMissingVolume)="addMissingVolume($event)"
-                        (viewSeriesDetail)="viewSeriesDetail($event)"
-                    ></app-items-series-view>
-                } @else if (viewMode() === 'grid') {
-                    <div class="grouped-content" data-testid="item-card-grid">
-                        @for (group of groupedItems(); track group.letter) {
-                            <section class="letter-section" [attr.data-letter]="group.letter">
-                                <h4 class="letter-header">{{ group.letter }}</h4>
-                                <div class="card-grid">
-                                    @for (item of group.items; track item.id) {
-                                        <app-item-card
-                                            [item]="item"
-                                            (cardClicked)="startEdit($event)"
-                                            (shelfLocationClicked)="viewShelfPlacement($event)"
-                                            (seriesClicked)="viewSeriesDetail($event)"
-                                        ></app-item-card>
-                                    }
-                                </div>
-                            </section>
-                        }
-                    </div>
-                } @else {
-                    <app-items-table-view
-                        [groupedItems]="groupedItems"
-                        [typeFilter]="typeFilter"
-                        (itemSelected)="startEdit($event)"
-                        (shelfLocationRequested)="viewShelfPlacement($event)"
-                        (typeFilterRequested)="setTypeFilter($event)"
-                        (seriesRequested)="viewSeriesDetail($event)"
-                    ></app-items-table-view>
-                }
-            </mat-card>
+            @if (loading()) {
+                <mat-progress-bar mode="indeterminate"></mat-progress-bar>
+            } @else if (loadError()) {
+                <p role="alert">{{ loadError() }}</p>
+            } @else if (isSeriesView() && !hasResults()) {
+                <p>No series yet. Add a series name to a book to see it here.</p>
+            } @else if (!hasResults()) {
+                <app-items-empty-state
+                    [isUnfiltered]="isUnfiltered"
+                    [loading]="loading"
+                    (createRequested)="startCreate()"
+                ></app-items-empty-state>
+            } @else if (isSeriesView()) {
+                <app-items-series-view
+                    [seriesData]="seriesData"
+                    [expandedSeries]="expandedSeries"
+                    (seriesToggled)="setSeriesExpanded($event)"
+                    (itemSelected)="startEdit($event)"
+                    (shelfLocationRequested)="viewShelfPlacement($event)"
+                    (addMissingVolume)="addMissingVolume($event)"
+                    (viewSeriesDetail)="viewSeriesDetail($event)"
+                ></app-items-series-view>
+            } @else if (viewMode() === 'grid') {
+                <div class="grouped-content" data-testid="item-card-grid">
+                    @for (group of groupedItems(); track group.letter) {
+                        <section class="letter-section" [attr.data-letter]="group.letter">
+                            @if (group.letter) {
+                                <h4>{{ group.letter }}</h4>
+                            }
+                            <div class="card-grid">
+                                @for (item of group.items; track item.id) {
+                                    <app-item-card
+                                        [item]="item"
+                                        (cardClicked)="startEdit($event)"
+                                        (shelfLocationClicked)="viewShelfPlacement($event)"
+                                        (seriesClicked)="viewSeriesDetail($event)"
+                                    ></app-item-card>
+                                }
+                            </div>
+                        </section>
+                    }
+                </div>
+            } @else {
+                <app-items-table-view
+                    [groupedItems]="groupedItems"
+                    [status]="statusFilter()"
+                    [typeFilter]="typeFilter"
+                    (itemSelected)="startEdit($event)"
+                    (shelfLocationRequested)="viewShelfPlacement($event)"
+                    (typeFilterRequested)="setTypeFilter($event); page.set(1)"
+                    (seriesRequested)="viewSeriesDetail($event)"
+                ></app-items-table-view>
+            }
+            @if (!loading() && !isSeriesView() && !loadError() && pageCount() > 1) {
+                <div class="pager desk-toolbar">
+                    <button
+                        mat-icon-button
+                        aria-label="Previous page"
+                        [disabled]="currentPage() === 1"
+                        (click)="setPage(currentPage() - 1)"
+                    >
+                        <mat-icon>chevron_left</mat-icon></button
+                    >Page {{ currentPage() }} of {{ pageCount()
+                    }}<button
+                        mat-icon-button
+                        aria-label="Next page"
+                        [disabled]="currentPage() === pageCount()"
+                        (click)="setPage(currentPage() + 1)"
+                    >
+                        <mat-icon>chevron_right</mat-icon>
+                    </button>
+                </div>
+            }
         </section>
 
-        @if (!isSeriesView() && !loading() && !loadError()) {
+        @if (alphabetical() && !isSeriesView() && !loading() && !loadError()) {
             <app-alpha-rail
                 [letters]="letterCounts()"
                 [activeLetter]="activeLetter()"

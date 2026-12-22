@@ -1,208 +1,134 @@
-.table-wrapper {
-    overflow-x: auto;
-}
-
-.letter-section {
-    scroll-margin-top: 1rem;
-
-    .items-table {
-        background: var(--mat-sys-surface);
-    }
-}
-
-.items-table {
+table {
     width: 100%;
-    border-spacing: 0;
-
-    --col-title: 35%;
-    --col-creator: 23%;
-    --col-itemType: 14%;
-    --col-releaseYear: 10%;
-    --col-updatedAt: 18%;
-}
-
-.items-table th {
-    font-weight: 600;
-    text-transform: uppercase;
-    font-size: 0.75rem;
-    letter-spacing: 0.08em;
-    color: var(--mat-sys-on-surface-variant);
-    border-bottom: 1px solid var(--mat-sys-outline-variant);
+    table-layout: fixed;
+    border-collapse: collapse;
     text-align: left;
-    padding: 0.75rem 1rem;
-    white-space: nowrap;
+    color: var(--subtle);
+    font-size: 15px;
 }
 
-.items-table th.mat-mdc-header-cell {
-    vertical-align: baseline;
+td,
+th {
+    border-bottom: 1px solid var(--line);
+    padding: 12px 0;
+    overflow-wrap: anywhere;
 }
 
-.items-table tr.mat-mdc-header-row {
-    position: sticky;
-    top: 0;
-    background: var(--mat-sys-surface-container-high);
-    z-index: 2;
+th {
+    text-transform: uppercase;
+    letter-spacing: 0.09em;
+    font-size: 12px;
+    font-weight: 650;
 }
 
-.title-header {
-    .header-letter {
-        font-weight: 700;
-        font-size: 1.1rem;
-        color: var(--mat-sys-primary);
-        text-transform: none;
-        margin-right: 1rem;
-    }
+.shelf {
+    width: 25%;
 }
 
-.items-table td {
-    padding-block: 1rem;
-    border-bottom: 1px solid var(--mat-sys-outline-variant);
-    overflow: hidden;
-    text-overflow: ellipsis;
+.metric {
+    width: 110px;
+    text-align: right;
 }
 
-.items-table td.mat-column-itemType {
-    overflow: visible;
-    text-overflow: clip;
-}
-
-.items-table th.mat-column-itemType,
-.items-table td.mat-column-itemType,
-.items-table th.mat-column-releaseYear,
-.items-table td.mat-column-releaseYear,
-.items-table th.mat-column-updatedAt,
-.items-table td.mat-column-updatedAt {
-    text-align: center;
-}
-
-.items-table tr:last-child td {
-    border-bottom: none;
-}
-
-.items-table tr.mat-mdc-row {
+.clickable-row {
     cursor: pointer;
-    background: var(--mat-sys-surface);
 }
 
-.items-table tr.mat-mdc-row:hover {
-    background-color: color-mix(in srgb, var(--mat-sys-primary) 10%, var(--mat-sys-surface));
+.clickable-row:is(:hover, :focus-within) {
+    background: var(--wash);
 }
 
-.items-table tr.mat-mdc-row:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--mat-sys-primary) 40%, transparent);
-    outline-offset: -4px;
-}
-
-.item-title-row {
+.info {
     display: flex;
     align-items: center;
-    gap: 0.35rem;
-    min-width: 0;
+    gap: 16px;
+    padding-right: 12px;
 }
 
-.item-title {
-    font-weight: 600;
-    min-width: 0;
+app-cover {
+    width: 46px;
+    flex: none;
+    font-size: 9px;
 }
 
-.item-subtext {
-    font-size: 0.85rem;
-    color: var(--mat-sys-on-surface-variant);
+strong {
+    color: var(--ink);
 }
 
-.item-type-chip {
-    --chip-bg: var(--mat-sys-primary-container);
-    --chip-color: var(--mat-sys-on-primary-container);
-
-    border: none;
-    background: var(--chip-bg);
-    color: var(--chip-color);
-    font: inherit;
-    font-size: 0.8rem;
-    text-transform: uppercase;
-    font-weight: 600;
-    border-radius: 999px;
-    cursor: pointer;
-    user-select: none;
-    padding: 0.25rem 0.85rem;
-    min-height: 28px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.25rem;
-    white-space: nowrap;
-    overflow-wrap: normal;
-    word-break: normal;
-    transition:
-        transform 160ms ease,
-        box-shadow 160ms ease,
-        opacity 160ms ease;
-    box-shadow: var(--mat-app-elevation-shadow-level-2);
-
-    &:hover {
-        transform: translateY(-1px);
-        box-shadow: var(--mat-app-elevation-shadow-level-4);
-    }
-
-    &:focus-visible {
-        outline: 2px solid var(--mat-sys-outline);
-        outline-offset: 2px;
-    }
+.title strong {
+    display: block;
+    font-size: 17px;
+    margin-bottom: 3px;
 }
 
-.item-type-chip--book {
-    --chip-bg: var(--mat-sys-primary-container);
-    --chip-color: var(--mat-sys-on-primary-container);
-}
-
-.item-type-chip--game {
-    --chip-bg: var(--mat-sys-secondary-container);
-    --chip-color: var(--mat-sys-on-secondary-container);
-}
-
-.item-type-chip--movie {
-    --chip-bg: var(--mat-sys-tertiary-container);
-    --chip-color: var(--mat-sys-on-tertiary-container);
-}
-
-.item-type-chip--music {
-    --chip-bg: var(--mat-sys-error-container);
-    --chip-color: var(--mat-sys-on-error-container);
-}
-
-// Screen reader only class for hidden table headers
-.sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
+button:not(.series-button) {
+    background: none;
     border: 0;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    padding: 10px 0;
+    overflow-wrap: anywhere;
+    max-width: 100%;
 }
 
-// Slightly earlier collapse to avoid horizontal scroll from column min-widths.
-@media (width <= 715px) {
-    .items-table .mat-column-releaseYear,
-    .items-table .mat-column-updatedAt {
+button:hover {
+    color: var(--accent);
+    text-decoration: underline;
+}
+
+.book,
+.series-button {
+    opacity: 0;
+}
+
+tr:is(:hover, :focus-within) :is(.book, .series-button) {
+    opacity: 1;
+}
+
+progress {
+    display: block;
+    width: 84px;
+    height: 5px;
+    margin: 6px 0 0 auto;
+    border: none;
+    accent-color: var(--accent);
+}
+
+@media (width<=700px) {
+    .shelf,
+    .book,
+    .series-button {
         display: none;
     }
 
-    .items-table col.col-releaseYear,
-    .items-table col.col-updatedAt {
-        width: 0;
-        min-width: 0;
+    .metric {
+        width: 80px;
     }
 
-    .items-table {
-        --col-title: 50%;
-        --col-creator: 30%;
-        --col-itemType: 20%;
+    th {
+        font-size: 10px;
     }
 
-    .item-type-chip {
-        font-size: 0.75rem;
+    td {
+        font-size: 13px;
+        padding: 10px 0;
+    }
+
+    .title strong {
+        font-size: 15px;
+    }
+
+    .info {
+        gap: 10px;
+    }
+
+    app-cover {
+        width: 38px;
+    }
+
+    progress {
+        width: 74px;
     }
 }

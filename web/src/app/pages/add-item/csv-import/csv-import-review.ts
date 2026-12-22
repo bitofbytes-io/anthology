@@ -112,7 +112,14 @@ export function countReview(rows: readonly ReviewRow[]): ReviewCounts {
 export function commitRows(rows: readonly ReviewRow[]): CsvCommitRow[] {
     return rows
         .filter((row) => row.selected && row.item)
-        .map((row) => ({ row: row.source.row, item: row.item as CsvReviewedItem }));
+        .map((row) => ({
+            // CSV is the default on both the original and mixed import APIs.
+            ...(row.source.source && row.source.source !== 'csv'
+                ? { source: row.source.source }
+                : {}),
+            row: row.source.row,
+            item: row.item as CsvReviewedItem,
+        }));
 }
 
 const FIELD_LABELS: Record<CsvDuplicateField, string> = {
@@ -131,7 +138,7 @@ export function duplicateReason(
         return `Same ${fields.join(' and ')} as an item already in your library`;
     }
     if (fileMatch) {
-        return `Same ${FIELD_LABELS[fileMatch.field]} as row ${fileMatch.row} of this file`;
+        return `Same ${FIELD_LABELS[fileMatch.field]} as row ${fileMatch.row} in this list`;
     }
     return 'Duplicate';
 }
@@ -140,6 +147,7 @@ export function duplicateReason(
 export type OutcomeStatus = CsvCommitStatus | 'unknown';
 
 export interface OutcomeRow {
+    reference?: string;
     row: number;
     status: OutcomeStatus;
     title: string;
@@ -211,6 +219,7 @@ export function composeOutcome(rows: readonly ReviewRow[], result: CsvCommitResu
                 sent: false,
             };
         }
+        if (row.source.reference) outcome.reference = row.source.reference;
         counts[outcome.status]++;
         return outcome;
     });

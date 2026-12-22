@@ -1,150 +1,55 @@
 .item-card {
-    border: 1px solid color-mix(in srgb, var(--mat-sys-primary) 20%, transparent);
-    border-radius: 1rem;
-    overflow: hidden;
-    box-shadow: var(--mat-app-elevation-shadow-level-3);
     cursor: pointer;
-    display: flex;
-    flex-direction: column;
-    background: var(--mat-sys-surface);
-    transition:
-        transform 180ms ease,
-        box-shadow 180ms ease,
-        border-color 180ms ease;
-
-    &:hover,
-    &:focus-visible {
-        transform: translateY(-3px);
-        border-color: color-mix(in srgb, var(--mat-sys-primary) 65%, transparent);
-        box-shadow: var(--mat-app-elevation-shadow-level-6);
-        outline: none;
-    }
-}
-
-.card-cover {
     position: relative;
-    width: 100%;
-    padding-top: 70%;
-    background: color-mix(
-        in srgb,
-        var(--mat-sys-primary) 10%,
-        var(--mat-sys-surface-container-low)
-    );
-
-    img {
-        position: absolute;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-    }
+    overflow-wrap: anywhere;
 }
 
-.card-cover--empty {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--mat-sys-on-surface-variant);
+.item-card:hover app-cover {
+    box-shadow: 0 6px 14px #21171044;
 }
 
-.card-cover-placeholder {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 0.35rem;
-    font-weight: 600;
+h4 {
+    font-weight: 650;
+    font-size: clamp(16px, 1.25vw, 18px);
+    letter-spacing: -0.02em;
+    line-height: 1.25;
+    margin: 14px 0 4px;
 }
 
-.card-body {
-    padding: 0.7rem 0.8rem 0.9rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-}
-
-.card-title-row {
-    display: flex;
-    gap: 0.4rem;
-    align-items: center;
-    justify-content: space-between;
-
-    h4 {
-        margin: 0;
-        font-size: 0.95rem;
-        flex: 1;
-    }
-}
-
-.card-chip {
-    background: var(--chip-bg);
-    color: var(--chip-color);
-    border-radius: 999px;
-    padding: 0.2rem 0.65rem;
-    font-size: 0.7rem;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-}
-
-.card-meta {
+p {
     margin: 0;
-    color: var(--mat-sys-on-surface-variant);
-    font-weight: 600;
-    font-size: 0.85rem;
-}
-
-.card-sub {
-    margin: 0;
-    color: var(--mat-sys-on-surface);
-    font-size: 0.8rem;
-}
-
-.status-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    padding: 0.1rem 0.65rem;
-    border-radius: 999px;
-    background: var(--mat-sys-secondary-container);
-    color: var(--mat-sys-on-secondary-container);
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    font-size: 0.75rem;
+    color: var(--subtle);
+    font-size: 15px;
 }
 
 .card-actions {
     display: flex;
-    flex-direction: row;
-    gap: 0.25rem;
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    background: var(--paper);
+    border-radius: 8px;
+    opacity: 0;
 }
 
-// Item type chip variants (inherited from parent for consistency)
-.item-type-chip {
-    --chip-bg: var(--mat-sys-primary-container);
-    --chip-color: var(--mat-sys-on-primary-container);
-
-    text-transform: uppercase;
+.item-card:is(:hover, :focus-within) .card-actions {
+    opacity: 1;
 }
 
-.item-type-chip--book {
-    --chip-bg: var(--mat-sys-primary-container);
-    --chip-color: var(--mat-sys-on-primary-container);
+@media (hover: none) {
+    .card-actions {
+        position: static;
+        opacity: 1;
+        display: none;
+    }
 }
 
-.item-type-chip--game {
-    --chip-bg: var(--mat-sys-secondary-container);
-    --chip-color: var(--mat-sys-on-secondary-container);
-}
+@media (width<=550px) {
+    h4 {
+        margin-top: 10px;
+    }
 
-.item-type-chip--movie {
-    --chip-bg: var(--mat-sys-tertiary-container);
-    --chip-color: var(--mat-sys-on-tertiary-container);
-}
-
-.item-type-chip--music {
-    --chip-bg: var(--mat-sys-error-container);
-    --chip-color: var(--mat-sys-on-error-container);
+    p {
+        font-size: 14px;
+    }
 }

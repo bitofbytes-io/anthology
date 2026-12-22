@@ -1,3 +1,5 @@
+import { RouterLink } from '@angular/router';
+import { CoverComponent } from '../../cover.component';
 import { Component, EventEmitter, Input, Output, ChangeDetectionStrategy } from '@angular/core';
 import { NgClass } from '@angular/common';
 import { MatIconModule } from '@angular/material/icon';
@@ -8,7 +10,7 @@ import { PlacementWithItem } from '../../../models/shelf';
 @Component({
     selector: 'app-assigned-items-list',
     standalone: true,
-    imports: [NgClass, MatIconModule, MatTooltipModule],
+    imports: [RouterLink, CoverComponent, NgClass, MatIconModule, MatTooltipModule],
     templateUrl: './assigned-items-list.component.html',
     changeDetection: ChangeDetectionStrategy.Eager,
     styleUrl: './assigned-items-list.component.scss',

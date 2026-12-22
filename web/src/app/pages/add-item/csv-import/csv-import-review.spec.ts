@@ -113,7 +113,7 @@ describe('csv import review', () => {
             'Same title as an item already in your library',
         );
         expect(outcome.rows.find((row) => row.row === 8)?.message).toBe(
-            'Same title as row 3 of this file',
+            'Same title as row 3 in this list',
         );
     });
 
@@ -198,7 +198,7 @@ describe('csv import review', () => {
             'Same title and ISBN-13 as an item already in your library',
         );
         expect(duplicateReason([], { field: 'isbn10', row: 4 })).toBe(
-            'Same ISBN-10 as row 4 of this file',
+            'Same ISBN-10 as row 4 in this list',
         );
     });
 });
