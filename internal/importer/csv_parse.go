@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"anthology/internal/catalog"
 	"anthology/internal/exporter"
 	"anthology/internal/items"
 )
@@ -123,7 +124,7 @@ func parseRow(values map[string]string) (rowDraft, error) {
 	meta.title = title
 	isbn13 := strings.TrimSpace(values["isbn13"])
 	isbn10 := strings.TrimSpace(values["isbn10"])
-	meta.identifier = firstNonEmpty(isbn13, isbn10)
+	meta.identifier = catalog.FirstNonEmpty(isbn13, isbn10)
 
 	switch itemType {
 	case items.ItemTypeBook, items.ItemTypeGame, items.ItemTypeMovie, items.ItemTypeMusic:

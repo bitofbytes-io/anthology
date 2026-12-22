@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"anthology/internal/catalog"
 	"anthology/internal/items"
 )
 
@@ -82,7 +83,7 @@ func (i *CSVImporter) Import(ctx context.Context, reader io.Reader, ownerID uuid
 				summary.addFailed(FailedRecord{
 					Row:        rest.number,
 					Title:      strings.TrimSpace(rest.values["title"]),
-					Identifier: firstNonEmpty(rest.values["isbn13"], rest.values["isbn10"]),
+					Identifier: catalog.FirstNonEmpty(rest.values["isbn13"], rest.values["isbn10"]),
 					Error:      remainingMessage,
 				})
 			}
