@@ -357,7 +357,7 @@ func (s *Service) metadataFromVolume(volume googleVolume) (Metadata, error) {
 	}
 
 	isbn13, isbn10 := selectISBNs(flattenIdentifiers(info.IndustryIdentifiers))
-	description := strings.TrimSpace(firstNonEmpty(info.Description, info.Subtitle))
+	description := FirstNonEmpty(info.Description, info.Subtitle)
 
 	metadata := Metadata{
 		Title:          title,
@@ -434,7 +434,8 @@ func selectISBNs(values []string) (string, string) {
 	return isbn13, isbn10
 }
 
-func firstNonEmpty(values ...string) string {
+// FirstNonEmpty returns the first non-empty trimmed value, or "" if all are blank.
+func FirstNonEmpty(values ...string) string {
 	for _, value := range values {
 		trimmed := strings.TrimSpace(value)
 		if trimmed != "" {
