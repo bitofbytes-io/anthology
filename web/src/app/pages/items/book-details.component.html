@@ -126,6 +126,15 @@
                                 Update page
                             </button>
                         </div>
+                    } @else if (page() && page() !== '' + (item.currentPage ?? '')) {
+                        <p>Page {{ page() }} is unsaved. Select Reading to update your progress.</p>
+                        <button
+                            mat-button
+                            [disabled]="busy()"
+                            (click)="page.set('' + (item.currentPage ?? ''))"
+                        >
+                            Discard page change
+                        </button>
                     }
                     @if (item.readingStatus === 'read') {
                         <p>Finished {{ item.readAt | date: 'longDate' }}</p>

@@ -16,6 +16,7 @@ import {
     ItemForm,
 } from '../../models';
 import { ItemService } from '../../services/item.service';
+import { editConflict } from '../../models/item-form';
 import { readingProgress } from './items.utils';
 
 @Component({
@@ -137,12 +138,28 @@ export class BookDetailsComponent {
             )
             .subscribe({
                 next: (saved) => {
-                    this.book.set({
-                        ...saved,
-                        shelfPlacement: saved.shelfPlacement ?? book.shelfPlacement,
-                    });
-                    if ('currentPage' in changes) this.page.set(String(saved.currentPage ?? ''));
-                    if ('notes' in changes) this.notes.set(saved.notes);
+                    // A partial update returns the latest full book, including changes
+                    // from other tabs. Keep any other fields the reader is editing.
+                    const conflict = editConflict(saved, changes);
+                    if (
+                        this.page() === String(book.currentPage ?? '') ||
+                        ('currentPage' in changes && !conflict)
+                    )
+                        this.page.set(String(saved.currentPage ?? ''));
+                    if ('notes' in changes || this.notes() === (book.notes ?? ''))
+                        this.notes.set(saved.notes ?? '');
+                    if ('rating' in changes || this.rating() === String(book.rating ?? ''))
+                        this.rating.set(String(saved.rating ?? ''));
+                    if (
+                        this.status() === (book.readingStatus ?? BookStatus.None) ||
+                        ('readingStatus' in changes && !conflict)
+                    )
+                        this.status.set(saved.readingStatus ?? BookStatus.None);
+                    this.book.set(saved);
+                    if (conflict)
+                        this.error.set(
+                            'The reading status or book type changed elsewhere. Your change was not saved.',
+                        );
                 },
                 error: () =>
                     this.error.set(

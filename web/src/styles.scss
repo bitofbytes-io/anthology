@@ -211,8 +211,8 @@ app-item-form button.form-actions__delete.mat-mdc-unelevated-button:disabled {
 // Uses Material Design 3 system tokens for consistent theming.
 // =============================================================================
 .notification-success {
-    --mdc-snackbar-container-color: var(--mat-sys-primary-container);
-    --mdc-snackbar-supporting-text-color: var(--mat-sys-on-primary-container);
+    --mat-snack-bar-container-color: var(--mat-sys-primary-container);
+    --mat-snack-bar-supporting-text-color: var(--mat-sys-on-primary-container);
 
     .mat-mdc-button.mat-mdc-snack-bar-action {
         color: var(--mat-sys-on-primary-container);
@@ -220,8 +220,8 @@ app-item-form button.form-actions__delete.mat-mdc-unelevated-button:disabled {
 }
 
 .notification-error {
-    --mdc-snackbar-container-color: var(--mat-sys-error-container);
-    --mdc-snackbar-supporting-text-color: var(--mat-sys-on-error-container);
+    --mat-snack-bar-container-color: var(--mat-sys-error-container);
+    --mat-snack-bar-supporting-text-color: var(--mat-sys-on-error-container);
 
     .mat-mdc-button.mat-mdc-snack-bar-action {
         color: var(--mat-sys-on-error-container);
@@ -229,12 +229,12 @@ app-item-form button.form-actions__delete.mat-mdc-unelevated-button:disabled {
 }
 
 .notification-warn {
-    --mdc-snackbar-container-color: color-mix(
+    --mat-snack-bar-container-color: color-mix(
         in srgb,
         var(--mat-sys-tertiary-container) 90%,
         var(--mat-sys-surface)
     );
-    --mdc-snackbar-supporting-text-color: var(--mat-sys-on-tertiary-container);
+    --mat-snack-bar-supporting-text-color: var(--mat-sys-on-tertiary-container);
 
     .mat-mdc-button.mat-mdc-snack-bar-action {
         color: var(--mat-sys-on-tertiary-container);

@@ -5,6 +5,76 @@ import { ItemService } from '../../services/item.service';
 import { BookDetailsComponent } from './book-details.component';
 
 describe('Book details', () => {
+    it('refreshes untouched fields and shelf placement while preserving local drafts', () => {
+        const book = {
+            id: 'book',
+            itemType: 'book',
+            title: 'One',
+            notes: 'Original',
+            readingStatus: 'reading',
+            currentPage: 5,
+        };
+        const update = vi
+            .fn()
+            .mockReturnValueOnce(of({ ...book, notes: 'Another tab', currentPage: 8, rating: 9 }))
+            .mockReturnValueOnce(of({ ...book, notes: 'Another tab', currentPage: 10, rating: 8 }));
+        TestBed.configureTestingModule({
+            providers: [
+                provideRouter([]),
+                {
+                    provide: ItemService,
+                    useValue: {
+                        get: () => of({ ...book, shelfPlacement: { shelfName: 'Office' } }),
+                        update,
+                    },
+                },
+            ],
+        });
+        const page = TestBed.createComponent(BookDetailsComponent).componentInstance;
+        page.setRating('9');
+        expect(page.notes()).toBe('Another tab');
+        expect(page.page()).toBe('8');
+        expect(page.book()?.shelfPlacement).toBeUndefined();
+        expect(page.canDeactivate()).toBe(true);
+        page.notes.set('Typed here');
+        page.page.set('12');
+        page.setRating('8');
+        expect(page.notes()).toBe('Typed here');
+        expect(page.page()).toBe('12');
+    });
+
+    it('keeps a rejected page visible when the book was finished elsewhere', () => {
+        const book = {
+            id: 'book',
+            itemType: 'book',
+            title: 'One',
+            notes: '',
+            readingStatus: 'reading',
+            currentPage: 5,
+        };
+        TestBed.configureTestingModule({
+            providers: [
+                provideRouter([]),
+                {
+                    provide: ItemService,
+                    useValue: {
+                        get: () => of(book),
+                        update: () => of({ ...book, readingStatus: 'read', currentPage: null }),
+                    },
+                },
+            ],
+        });
+        const fixture = TestBed.createComponent(BookDetailsComponent);
+        const page = fixture.componentInstance;
+        page.page.set('65');
+        page.updatePage();
+        fixture.detectChanges();
+        expect(page.status()).toBe('read');
+        expect(page.page()).toBe('65');
+        expect(page.error()).toContain('changed elsewhere');
+        expect(fixture.nativeElement.textContent).toContain('Page 65 is unsaved');
+    });
+
     it('protects unsaved notes when navigating away or reloading', () => {
         const book = { id: '1', itemType: 'book', title: 'A book', notes: 'Original' };
         TestBed.configureTestingModule({
