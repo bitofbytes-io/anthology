@@ -39,9 +39,15 @@ export class ShelfService {
         return this.http.put<LayoutUpdateResponse>(`${this.baseUrl}/${id}/layout`, { slots });
     }
 
-    assignItem(shelfId: string, slotId: string, itemId: string): Observable<ShelfWithLayout> {
+    assignItem(
+        shelfId: string,
+        slotId: string,
+        itemId: string,
+        options: { requireUnshelved?: boolean } = {},
+    ): Observable<ShelfWithLayout> {
         return this.http.post<ShelfWithLayout>(`${this.baseUrl}/${shelfId}/slots/${slotId}/items`, {
             itemId,
+            ...options,
         });
     }
 

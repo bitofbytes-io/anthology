@@ -42,7 +42,9 @@ describe('Shelf placement', () => {
         page.place(page.books()![0]);
         page.place(page.books()![0]);
         expect(assignItem).toHaveBeenCalledTimes(1);
-        expect(assignItem).toHaveBeenCalledWith('shelf', 'slot', 'book');
+        expect(assignItem).toHaveBeenCalledWith('shelf', 'slot', 'book', {
+            requireUnshelved: true,
+        });
         expect(page.canDeactivate()).toBe(false);
         pending.next(destination);
         pending.complete();

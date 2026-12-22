@@ -388,7 +388,9 @@ export class ShelfDetailPageComponent {
                 next: (response) => {
                     if (this.shelf()?.shelf.id !== shelfID) return;
                     this.shelf.set(response.shelf);
-                    this.selectedId.set(this.selectedSlot()?.id ?? null);
+                    if (this.selectedId() && !this.selectedSlot()) {
+                        this.selectSlot(shelfID, response.shelf.slots[0]?.id ?? null);
+                    }
                     this.displaced.set(response.displaced ?? []);
                     this.savingLayout.set(false);
                     this.mode.set('view');
@@ -411,11 +413,15 @@ export class ShelfDetailPageComponent {
     }
 
     onSlotSelected(slot: ShelfSlot): void {
-        void this.router.navigate(['/shelves', slot.shelfId], {
-            queryParams: { slot: slot.id },
+        this.selectSlot(slot.shelfId, slot.id);
+    }
+
+    private selectSlot(shelfId: string, slotId: string | null): void {
+        this.selectedId.set(slotId);
+        void this.router.navigate(['/shelves', shelfId], {
+            queryParams: { slot: slotId },
             replaceUrl: true,
         });
-        this.selectedId.set(slot.id);
     }
 
     onLayoutSlotSelected(event: SlotSelectionEvent): void {

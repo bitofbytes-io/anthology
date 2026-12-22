@@ -92,7 +92,7 @@ export class ShelvesPageComponent {
         if (!shelf?.slots.some((s) => s.id === slot) || this.saving()) return;
         this.saving.set(true);
         this.shelfService
-            .assignItem(shelf.shelf.id, slot, book.id)
+            .assignItem(shelf.shelf.id, slot, book.id, { requireUnshelved: true })
             .pipe(
                 takeUntilDestroyed(this.destroyRef),
                 finalize(() => this.saving.set(false)),
@@ -106,22 +106,36 @@ export class ShelvesPageComponent {
                     this.notification.success('Placed ' + book.title + ' on ' + updated.shelf.name);
                     this.loadShelves();
                 },
-                error: () =>
+                error: (error) => {
+                    if (error.status === 409) {
+                        this.notification.warn(
+                            'This book was already placed. Its location has been kept.',
+                        );
+                        this.loadUnplaced();
+                        this.loadShelves();
+                        return;
+                    }
                     this.notification.error(
                         'Unable to place this book. Check the shelf and try again.',
-                    ),
+                    );
+                },
             });
     }
 
     constructor() {
+        this.loadUnplaced();
+        this.loadShelves();
+    }
+
+    private loadUnplaced() {
+        this.books.set(null);
         this.items
             .list({ itemType: 'book', shelfStatus: 'off' })
-            .pipe(takeUntilDestroyed())
+            .pipe(takeUntilDestroyed(this.destroyRef))
             .subscribe({
                 next: (books) => this.books.set(books),
                 error: () => this.error.set('Unable to load unshelved books.'),
             });
-        this.loadShelves();
     }
 
     loadShelves(): void {

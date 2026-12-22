@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { MatDialog } from '@angular/material/dialog';
 import { of, Subject, throwError } from 'rxjs';
@@ -241,6 +241,22 @@ describe('Shelf layout removal confirmation', () => {
         expect(submitted[2].slotId).toBeUndefined();
         expect(submitted[2].newSlot).toBe(true);
     });
+    it('replaces the slot link when the selected slot is removed', () => {
+        const page = component();
+        const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+        page.onSlotSelected(page.shelf()!.slots[0]);
+        const updated = layout();
+        updated.slots.shift();
+        service.updateLayout.mockReturnValue(of({ shelf: updated, displaced: [] }));
+        page.removeRow(0);
+        page.saveLayout();
+        decision.next('confirm');
+        expect(page.selectedSlot()?.id).toBe('slot1');
+        expect(navigate).toHaveBeenLastCalledWith(['/shelves', 'shelf'], {
+            queryParams: { slot: 'slot1' },
+            replaceUrl: true,
+        });
+    });
     for (const removal of ['row', 'column']) {
         it(`saves the last ${removal} removal and can edit the empty shelf again`, () => {
             const page = component();
@@ -249,6 +265,7 @@ describe('Shelf layout removal confirmation', () => {
             single.slots = single.slots.slice(0, 1);
             single.placements = single.placements.slice(0, 1);
             page.shelf.set(single);
+            const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
             page.onSlotSelected(single.slots[0]);
             page.resetLayout();
             if (removal === 'row') {
@@ -265,6 +282,10 @@ describe('Shelf layout removal confirmation', () => {
             expect(service.updateLayout).not.toHaveBeenCalled();
             decision.next('confirm');
             expect(service.updateLayout).toHaveBeenCalledExactlyOnceWith('shelf', []);
+            expect(navigate).toHaveBeenLastCalledWith(['/shelves', 'shelf'], {
+                queryParams: { slot: null },
+                replaceUrl: true,
+            });
             expect(page.selectedSlot()).toBeNull();
             expect(page.layoutRows().length).toBe(0);
             page.startEdit();
