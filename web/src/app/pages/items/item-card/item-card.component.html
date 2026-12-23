@@ -1,11 +1,15 @@
 <article
     class="item-card"
+    [class.volume]="showVolume"
     tabindex="0"
     (click)="cardClicked.emit(item)"
     (keydown)="handleCardKeydown($event)"
 >
     <app-cover [src]="item.coverImage | thumbnail" [title]="item.title" />
     <div class="card-body">
+        @if (showVolume && item.volumeNumber) {
+            <span class="volume-number">Vol. {{ item.volumeNumber }}</span>
+        }
         <div class="card-title-row">
             <h4>{{ item.title }}</h4>
             @if (item.itemType !== 'book') {

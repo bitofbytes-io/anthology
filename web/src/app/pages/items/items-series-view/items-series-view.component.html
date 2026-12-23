@@ -1,81 +1,65 @@
-<div class="series-view">
-    <mat-accordion multi>
-        @for (series of seriesData(); track series.seriesName) {
-            <mat-expansion-panel
-                [expanded]="expandedSeries().has(series.seriesName)"
-                (opened)="seriesToggled.emit({ name: series.seriesName, expanded: true })"
-                (closed)="seriesToggled.emit({ name: series.seriesName, expanded: false })"
-            >
-                <mat-expansion-panel-header>
-                    <mat-panel-title class="series-title">
-                        <span class="series-name">{{ series.seriesName }}</span>
-                    </mat-panel-title>
-                    <mat-panel-description>
-                        <div class="series-meta">
-                            <span class="owned-count">{{ series.ownedCount }} owned</span>
-                            @if (
-                                series.missingCount !== null && series.missingCount !== undefined
-                            ) {
-                                <span class="missing-count">
-                                    {{ series.missingCount }} missing
-                                </span>
-                            } @else {
-                                <span class="missing-count unknown"> -- </span>
-                            }
-                            <mat-chip class="status-{{ series.status }}" size="small">
-                                {{ statusLabels[series.status] }}
-                            </mat-chip>
-                        </div>
-                    </mat-panel-description>
-                </mat-expansion-panel-header>
-                <div class="series-content">
-                    <div class="series-actions">
-                        <button
-                            mat-stroked-button
-                            type="button"
-                            (click)="
-                                viewSeriesDetail.emit(series.seriesName); $event.stopPropagation()
-                            "
-                        >
-                            <mat-icon>info</mat-icon>
-                            View series details
-                        </button>
-                    </div>
-                    <div class="volumes-grid">
-                        @for (item of series.items; track item.id) {
-                            <app-item-card
-                                [item]="item"
-                                (shelfLocationClicked)="shelfLocationRequested.emit($event)"
-                                (seriesClicked)="viewSeriesDetail.emit($event)"
-                                (cardClicked)="itemSelected.emit($event)"
-                            ></app-item-card>
+<mat-accordion multi displayMode="flat">
+    @for (series of seriesData(); track series.seriesName) {
+        <mat-expansion-panel
+            [expanded]="expandedSeries().has(series.seriesName)"
+            (opened)="seriesToggled.emit({ name: series.seriesName, expanded: true })"
+            (closed)="seriesToggled.emit({ name: series.seriesName, expanded: false })"
+        >
+            <mat-expansion-panel-header collapsedHeight="auto" expandedHeight="auto">
+                <span class="series-summary">
+                    <span class="series-name">{{ series.seriesName }}</span>
+                    <span class="series-meta">
+                        <span>{{ series.ownedCount }} owned</span>
+                        @if (series.missingCount) {
+                            <span class="missing-count">{{ series.missingCount }} missing</span>
                         }
-                        @for (volume of series.missingVolumes; track volume) {
-                            <div class="missing-volume-card">
-                                <div class="missing-volume-content">
-                                    <span class="volume-label">Vol. {{ volume }}</span>
-                                    <span class="missing-label">Missing</span>
-                                </div>
-                                <button
-                                    mat-stroked-button
-                                    type="button"
-                                    class="add-button"
-                                    (click)="
-                                        addMissingVolume.emit({
-                                            seriesName: series.seriesName,
-                                            volumeNumber: volume,
-                                        });
-                                        $event.stopPropagation()
-                                    "
-                                >
-                                    <mat-icon>add</mat-icon>
-                                    Add book
-                                </button>
-                            </div>
-                        }
-                    </div>
+                        <span class="status status-{{ series.status }}">{{
+                            statusLabel(series)
+                        }}</span>
+                    </span>
+                </span>
+            </mat-expansion-panel-header>
+            <ng-template matExpansionPanelContent>
+                <div class="series-actions">
+                    <button
+                        mat-button
+                        type="button"
+                        (click)="viewSeriesDetail.emit(series.seriesName)"
+                    >
+                        View series details <mat-icon iconPositionEnd>arrow_forward</mat-icon>
+                    </button>
                 </div>
-            </mat-expansion-panel>
-        }
-    </mat-accordion>
-</div>
+                <div class="volumes-grid">
+                    @for (item of series.items; track item.id) {
+                        <app-item-card
+                            [item]="item"
+                            [showVolume]="true"
+                            (shelfLocationClicked)="shelfLocationRequested.emit($event)"
+                            (seriesClicked)="viewSeriesDetail.emit($event)"
+                            (cardClicked)="itemSelected.emit($event)"
+                        />
+                    }
+                </div>
+                @if (series.missingVolumes?.length) {
+                    <div class="missing-volumes">
+                        @for (volume of series.missingVolumes; track volume) {
+                            <button
+                                mat-stroked-button
+                                type="button"
+                                class="add-button"
+                                (click)="
+                                    addMissingVolume.emit({
+                                        seriesName: series.seriesName,
+                                        volumeNumber: volume,
+                                    })
+                                "
+                            >
+                                <mat-icon>add</mat-icon>Add Vol. {{ volume }}
+                            </button>
+                        }
+                    </div>
+                }
+            </ng-template>
+        </mat-expansion-panel>
+    }
+</mat-accordion>

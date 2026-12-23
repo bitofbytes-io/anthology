@@ -136,7 +136,10 @@ describe(ItemsPageComponent.name, () => {
             series.click();
             expect(navigate.mock.calls).toEqual([
                 [['/shelves', 's1'], { queryParams: { slot: 'slot1' } }],
-                [['/series'], { queryParams: { name: 'Test Series' } }],
+                [
+                    ['/series'],
+                    { queryParams: { name: 'Test Series' }, state: { fromLibrary: true } },
+                ],
             ]);
 
             navigate.mockClear();
@@ -183,12 +186,22 @@ describe(ItemsPageComponent.name, () => {
         expect(page.querySelector('.volumes-grid .item-card')?.textContent).toContain('Anathem');
         expect(page.querySelector('.type-select')).toBeNull();
         expect(page.querySelector('app-alpha-rail')).toBeNull();
+        page.querySelector<HTMLElement>('.volumes-grid h4')!.click();
+        expect(navigate).toHaveBeenCalledWith(['/items', '1']);
+        expect(history.state.library.series).toEqual(['Test Series']);
+        navigate.mockClear();
         page.querySelector<HTMLButtonElement>('.volumes-grid .shelf-location-button')!.click();
         page.querySelector<HTMLButtonElement>('.volumes-grid .series-button')!.click();
         expect(navigate.mock.calls).toEqual([
             [['/shelves', 's1'], { queryParams: { slot: 'slot1' } }],
-            [['/series'], { queryParams: { name: 'Test Series' } }],
+            [['/series'], { queryParams: { name: 'Test Series' }, state: { fromLibrary: true } }],
         ]);
+        fixture.destroy();
+        listSeries.mockReturnValue(of({ series: [{ ...series, seriesName: 'Renamed' }] }));
+        const restored = TestBed.createComponent(ItemsPageComponent);
+        restored.autoDetectChanges();
+        await restored.whenStable();
+        expect([...restored.componentInstance.expandedSeries()]).toEqual(['Renamed']);
     });
 
     it('renders a cover or placeholder and only offers series navigation for a series', () => {

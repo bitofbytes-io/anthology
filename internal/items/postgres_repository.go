@@ -3,6 +3,7 @@ package items
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -284,6 +285,11 @@ func (r *PostgresRepository) Update(ctx context.Context, id uuid.UUID, ownerID u
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// This edit can move a book into a series. Match the owner lock taken
+	// by an insert's foreign key check, before locking the item itself.
+	if _, err := tx.ExecContext(ctx, `SELECT id FROM users WHERE id=$1 FOR KEY SHARE`, ownerID); err != nil {
+		return Item{}, fmt.Errorf("lock item owner: %w", err)
+	}
 	var row itemRow
 	if err := tx.GetContext(ctx, &row, baseSelect+" WHERE i.id = $1 AND i.owner_id = $2 FOR UPDATE OF i", id, ownerID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -508,30 +514,52 @@ func getSeries(ctx context.Context, db sqlx.QueryerContext, name string, ownerID
 	return summarizeSeries(name, rows.toItems()), nil
 }
 
-// RenameSeries serializes renames on the owner's row. A separate statement
-// after the lock is acquired sees the preceding transaction's committed name.
-func (r *PostgresRepository) RenameSeries(ctx context.Context, oldName, newName string, ownerID uuid.UUID) (SeriesSummary, error) {
+// UpdateSeries takes FOR UPDATE to conflict with the KEY SHARE acquired by
+// inserts (items_owner_id_fkey) and individual item edits. Count members in a
+// separate statement so it sees any changes committed while waiting.
+func (r *PostgresRepository) UpdateSeries(ctx context.Context, oldName string, changes SeriesUpdate, ownerID uuid.UUID) (SeriesSummary, error) {
+	newName := changes.NewName
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return SeriesSummary{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `SELECT id FROM users WHERE id=$1 FOR NO KEY UPDATE`, ownerID); err != nil {
+	if _, err := tx.ExecContext(ctx, `SELECT id FROM users WHERE id=$1 FOR UPDATE`, ownerID); err != nil {
 		return SeriesSummary{}, err
 	}
-	var exists, collision bool
+	var count int
+	var collision bool
 	if err := tx.QueryRowContext(ctx, `SELECT
- EXISTS(SELECT 1 FROM items WHERE owner_id=$1 AND item_type='book' AND series_name=$2),
- EXISTS(SELECT 1 FROM items WHERE owner_id=$1 AND item_type='book' AND series_name<>$2 AND lower(series_name)=lower($3))`, ownerID, oldName, newName).Scan(&exists, &collision); err != nil {
+ (SELECT count(*) FROM items WHERE owner_id=$1 AND item_type='book' AND series_name=$2),
+ EXISTS(SELECT 1 FROM items WHERE owner_id=$1 AND item_type='book' AND series_name<>$2 AND lower(series_name)=lower($3))`, ownerID, oldName, newName).Scan(&count, &collision); err != nil {
 		return SeriesSummary{}, err
 	}
-	if !exists {
+	if count == 0 {
 		return SeriesSummary{}, ErrNotFound
 	}
-	if collision {
+	if oldName != newName && collision {
 		return SeriesSummary{}, validationErr("a series with this name already exists")
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE items SET series_name=$3,updated_at=NOW() WHERE owner_id=$1 AND item_type='book' AND series_name=$2`, ownerID, oldName, newName)
+	var result sql.Result
+	const stale = "the series changed since you opened it. Reload the page and try again"
+	if v := changes.Volumes; v != nil {
+		if count != len(v.Books) {
+			return SeriesSummary{}, validationErr(stale)
+		}
+		books, e := json.Marshal(v.Books)
+		if e != nil {
+			return SeriesSummary{}, e
+		}
+		// Roll back the entire edit if any ID, membership or timestamp is stale.
+		result, err = tx.ExecContext(ctx, `UPDATE items i SET
+ series_name=$3,total_volumes=CASE WHEN $6 THEN i.total_volumes ELSE $4 END,volume_number=b."volumeNumber",updated_at=NOW()
+ FROM jsonb_to_recordset($5::jsonb) AS b(id uuid, "volumeNumber" integer, "updatedAt" timestamptz)
+ WHERE i.owner_id=$1 AND i.item_type='book' AND i.series_name=$2
+ AND i.id=b.id AND i.updated_at=b."updatedAt"
+ AND ($6 IS FALSE OR i.total_volumes IS NULL OR b."volumeNumber" IS NULL OR b."volumeNumber" <= i.total_volumes)`, ownerID, oldName, newName, v.TotalVolumes, string(books), v.PreserveTotals)
+	} else {
+		result, err = tx.ExecContext(ctx, `UPDATE items SET series_name=$3,updated_at=NOW() WHERE owner_id=$1 AND item_type='book' AND series_name=$2`, ownerID, oldName, newName)
+	}
 	if err != nil {
 		return SeriesSummary{}, err
 	}
@@ -539,12 +567,26 @@ func (r *PostgresRepository) RenameSeries(ctx context.Context, oldName, newName 
 	if err != nil {
 		return SeriesSummary{}, err
 	}
-	if n == 0 {
-		return SeriesSummary{}, ErrNotFound
+	if n != int64(count) {
+		return SeriesSummary{}, validationErr(stale)
 	}
 	summary, err := getSeries(ctx, tx, newName, ownerID)
 	if err != nil {
 		return SeriesSummary{}, err
+	}
+	// Older API instances may still change membership during a rolling update.
+	// Reject any newly visible members under either name before committing.
+	if summary.OwnedCount != count {
+		return SeriesSummary{}, validationErr(stale)
+	}
+	if oldName != newName {
+		var leftBehind bool
+		if err := tx.GetContext(ctx, &leftBehind, `SELECT EXISTS(SELECT 1 FROM items WHERE owner_id=$1 AND item_type='book' AND series_name=$2)`, ownerID, oldName); err != nil {
+			return SeriesSummary{}, err
+		}
+		if leftBehind {
+			return SeriesSummary{}, validationErr(stale)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return SeriesSummary{}, err

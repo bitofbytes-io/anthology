@@ -17,7 +17,8 @@ This document summarizes application features based on the current API and UI co
 
 ## Series handling
 - Series view groups book items by series with owned counts, missing volume detection, and completion status.
-- Series detail page lists volumes in order and highlights missing entries.
+- The series detail page lists volumes in order and highlights missing entries. Edit series lets you update the name, total volume count, and individual volume numbers together.
+- When the total is unset and numbering starts at 1 with no gaps, the series shows the highest consecutive volume. A complete series requires a saved total.
 - Add Item supports series-prefill flows to quickly add missing volumes.
 
 ## Add and edit items

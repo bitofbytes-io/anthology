@@ -1,3 +1,4 @@
+import { Location } from '@angular/common';
 import { openShelf } from '../items/items.utils';
 import {
     Component,
@@ -10,14 +11,12 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
-import { MatCardModule } from '@angular/material/card';
-import { MatChipsModule } from '@angular/material/chips';
 import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { catchError, EMPTY, filter, finalize, Subject, switchMap, takeUntil, tap } from 'rxjs';
 
-import { Item, SeriesSummary, SERIES_STATUS_LABELS } from '../../models';
+import { Item, SeriesSummary, seriesStatusLabel } from '../../models';
 import { SeriesService } from '../../services/series.service';
 import { NotificationService } from '../../services/notification.service';
 import { ItemCardComponent } from '../items/item-card/item-card.component';
@@ -35,19 +34,13 @@ import {
 @Component({
     selector: 'app-series-detail-page',
     standalone: true,
-    imports: [
-        MatButtonModule,
-        MatCardModule,
-        MatChipsModule,
-        MatIconModule,
-        MatProgressBarModule,
-        ItemCardComponent,
-    ],
+    imports: [MatButtonModule, MatIconModule, MatProgressBarModule, ItemCardComponent],
     templateUrl: './series-detail-page.component.html',
     changeDetection: ChangeDetectionStrategy.Eager,
     styleUrl: './series-detail-page.component.scss',
 })
 export class SeriesDetailPageComponent implements OnInit {
+    private readonly location = inject(Location);
     private readonly route = inject(ActivatedRoute);
     private readonly router = inject(Router);
     private readonly seriesService = inject(SeriesService);
@@ -57,7 +50,7 @@ export class SeriesDetailPageComponent implements OnInit {
 
     private readonly seriesSaved = new Subject<void>();
 
-    readonly statusLabels = SERIES_STATUS_LABELS;
+    readonly statusLabel = seriesStatusLabel;
     readonly series = signal<SeriesSummary | null>(null);
     readonly loading = signal(true);
     readonly busy = signal(false);
@@ -90,7 +83,8 @@ export class SeriesDetailPageComponent implements OnInit {
     }
 
     goBack(): void {
-        this.router.navigate(['/']);
+        if (history.state?.fromLibrary) this.location.back();
+        else this.router.navigate(['/']);
     }
 
     viewShelf(item: Item): void {
@@ -132,34 +126,44 @@ export class SeriesDetailPageComponent implements OnInit {
             EditSeriesDialogData,
             EditSeriesDialogResult
         >(EditSeriesDialogComponent, {
-            data: { seriesName: currentSeries.seriesName },
-            width: '400px',
+            data: currentSeries,
+            width: '540px',
+            maxWidth: 'calc(100vw - 24px)',
+            maxHeight: '90dvh',
         });
 
         dialogRef
             .afterClosed()
             .pipe(
                 filter(
-                    (result): result is { action: 'save'; newName: string } =>
+                    (result): result is Extract<EditSeriesDialogResult, { action: 'save' }> =>
                         result?.action === 'save',
                 ),
                 tap(() => this.busy.set(true)),
-                switchMap((result) =>
-                    this.seriesService.update(currentSeries.seriesName, result.newName).pipe(
+                switchMap(({ newName, volumes }) =>
+                    this.seriesService.update(currentSeries.seriesName, { newName, volumes }).pipe(
                         tap((updated) => {
                             if (!this.isCurrentSeries(currentSeries)) return;
                             this.seriesSaved.next();
                             this.showSeries(updated);
-                            this.notification.success('Series renamed successfully.');
+                            this.notification.success('Series updated.');
+                            if (
+                                updated.seriesName === this.route.snapshot.queryParamMap.get('name')
+                            )
+                                return;
                             // Update URL without reloading
                             this.router.navigate([], {
                                 relativeTo: this.route,
                                 queryParams: { name: updated.seriesName },
                                 queryParamsHandling: 'merge',
+                                replaceUrl: true,
+                                state: { fromLibrary: history.state?.fromLibrary },
                             });
                         }),
-                        catchError(() => {
-                            this.notification.error('Unable to rename series.');
+                        catchError((error) => {
+                            this.notification.error(
+                                error.error?.error || 'Unable to update series.',
+                            );
                             return EMPTY;
                         }),
                     ),

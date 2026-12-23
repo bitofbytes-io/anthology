@@ -1,11 +1,60 @@
-.name-field {
-    width: 100%;
-    min-width: 300px;
-    margin-bottom: 0.25rem;
+:host {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: 90dvh;
 }
 
-mat-dialog-content {
-    padding-top: 1.5rem;
-    padding-bottom: 0.5rem;
-    overflow: visible;
+mat-form-field:first-child {
+    margin-top: 10px;
+}
+
+mat-form-field {
+    width: 100%;
+    min-width: 0;
+}
+
+h3 {
+    margin: 22px 0 8px;
+    color: var(--ink);
+    font-size: 16px;
+}
+
+label {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 76px;
+    gap: 12px;
+    align-items: center;
+    padding: 8px 0;
+    border-top: 1px solid var(--line);
+    overflow-wrap: anywhere;
+    font-size: 15px;
+    line-height: 1.35;
+}
+
+input[inputmode='numeric'] {
+    font-size: 16px;
+}
+
+label input {
+    min-width: 0;
+    min-height: 44px;
+    box-sizing: border-box;
+    border-radius: 8px;
+    border: 1px solid var(--mat-sys-outline);
+    color: var(--ink);
+    background: var(--paper);
+    text-align: center;
+    font: inherit;
+    outline-color: var(--accent);
+}
+
+label input[aria-invalid='true'] {
+    border-color: var(--mat-sys-error);
+}
+
+small {
+    width: 100%;
+    padding-inline: 8px;
+    color: var(--mat-sys-error);
 }

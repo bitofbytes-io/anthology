@@ -9,21 +9,14 @@ import {
 import { MatButtonModule } from '@angular/material/button';
 import { MatExpansionModule } from '@angular/material/expansion';
 import { MatIconModule } from '@angular/material/icon';
-import { MatChipsModule } from '@angular/material/chips';
 
-import { Item, MissingVolume, SeriesSummary, SERIES_STATUS_LABELS } from '../../../models';
+import { Item, MissingVolume, SeriesSummary, seriesStatusLabel } from '../../../models';
 import { ItemCardComponent } from '../item-card/item-card.component';
 
 @Component({
     selector: 'app-items-series-view',
     standalone: true,
-    imports: [
-        MatButtonModule,
-        MatExpansionModule,
-        MatIconModule,
-        MatChipsModule,
-        ItemCardComponent,
-    ],
+    imports: [MatButtonModule, MatExpansionModule, MatIconModule, ItemCardComponent],
     templateUrl: './items-series-view.component.html',
     styleUrl: './items-series-view.component.scss',
     changeDetection: ChangeDetectionStrategy.OnPush,
@@ -38,5 +31,5 @@ export class ItemsSeriesViewComponent {
     @Output() addMissingVolume = new EventEmitter<MissingVolume>();
     @Output() viewSeriesDetail = new EventEmitter<string>();
 
-    readonly statusLabels = SERIES_STATUS_LABELS;
+    readonly statusLabel = seriesStatusLabel;
 }

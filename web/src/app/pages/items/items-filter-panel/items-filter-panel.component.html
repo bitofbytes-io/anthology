@@ -1,5 +1,9 @@
 <div class="filters-panel">
-    <div class="filters" [class.folded]="!expanded">
+    <div
+        class="filters"
+        [class.series-filters]="viewMode() === 'series'"
+        [class.folded]="!expanded"
+    >
         @if (viewMode() === 'series') {
             <span>Showing all series. Export Library includes all items.</span>
         } @else {

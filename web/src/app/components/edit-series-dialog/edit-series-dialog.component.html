@@ -1,8 +1,8 @@
-<h2 mat-dialog-title>Rename Series</h2>
-
+@let editingNumbers = numberingChanged;
+<h2 mat-dialog-title>Edit series</h2>
 <mat-dialog-content>
-    <mat-form-field appearance="outline" class="name-field">
-        <mat-label>Series Name</mat-label>
+    <mat-form-field appearance="outline">
+        <mat-label>Series name</mat-label>
         <input
             matInput
             cdkFocusInitial
@@ -11,24 +11,49 @@
             autocomplete="off"
         />
         @if (nameControl.hasError('required')) {
-            <mat-error>Series name is required</mat-error>
+            <mat-error>Enter a series name</mat-error>
         }
         @if (nameControl.hasError('maxlength')) {
-            <mat-error>Name must be 200 characters or less</mat-error>
+            <mat-error>Use up to 200 characters</mat-error>
         }
-        <mat-hint align="end">{{ seriesLength(nameControl.value) }}/200</mat-hint>
     </mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Total volumes</mat-label>
+        <input matInput type="number" inputmode="numeric" [formControl]="total" min="1" max="200" />
+        <mat-hint>Leave blank if the total is unknown.</mat-hint>
+        @if (editingNumbers && total.invalid) {
+            <mat-error>Use a whole number from 1 to 200</mat-error>
+        }
+    </mat-form-field>
+    <h3>Volume numbers</h3>
+    @for (book of books; track book.item.id) {
+        <label>
+            <span>{{ book.item.title }}</span>
+            <input
+                type="number"
+                inputmode="numeric"
+                min="1"
+                max="200"
+                placeholder="—"
+                [formControl]="book.number"
+                [attr.aria-label]="'Volume number for ' + book.item.title"
+                [attr.aria-invalid]="
+                    editingNumbers &&
+                    (book.number.invalid ||
+                        (book.number.value ?? 0) > volumeLimit(book.item.totalVolumes))
+                "
+            />
+        </label>
+    }
 </mat-dialog-content>
-
 <mat-dialog-actions align="end">
+    @if (editingNumbers && exceedsTotal) {
+        <small role="alert"
+            >A volume exceeds its total. Adjust the number or set a new total for all books.</small
+        >
+    } @else if (invalid && !nameControl.invalid && !total.invalid) {
+        <small role="alert">Use whole numbers from 1 to 200 or leave blank.</small>
+    }
     <button mat-button type="button" (click)="handleCancel()">Cancel</button>
-    <button
-        mat-flat-button
-        color="primary"
-        type="button"
-        (click)="handleSave()"
-        [disabled]="nameControl.invalid"
-    >
-        Save
-    </button>
+    <button mat-flat-button type="button" (click)="handleSave()" [disabled]="invalid">Save</button>
 </mat-dialog-actions>

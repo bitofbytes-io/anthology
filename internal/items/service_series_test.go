@@ -22,11 +22,11 @@ func TestSeriesNameLengthCountsTrimmedCodePoints(t *testing.T) {
 	if _, err := service.Create(t.Context(), input); !errors.Is(err, ErrValidation) {
 		t.Fatalf("create beyond limit: %v", err)
 	}
-	if _, err := service.UpdateSeriesName(t.Context(), name, name+"a", owner); !errors.Is(err, ErrValidation) {
+	if _, err := service.UpdateSeries(t.Context(), name, SeriesUpdate{NewName: name + "a"}, owner); !errors.Is(err, ErrValidation) {
 		t.Fatalf("rename beyond limit: %v", err)
 	}
 	renamed := strings.Repeat("🌍", 200)
-	if summary, err := service.UpdateSeriesName(t.Context(), name, renamed+"  ", owner); err != nil || summary.SeriesName != renamed {
+	if summary, err := service.UpdateSeries(t.Context(), name, SeriesUpdate{NewName: renamed + "  "}, owner); err != nil || summary.SeriesName != renamed {
 		t.Fatalf("rename at limit: %v", err)
 	}
 }
@@ -42,7 +42,7 @@ func TestServiceUpdateSeriesNameReturnsUnexpectedLookupError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = svc.UpdateSeriesName(ctx, book.SeriesName, "New Series", owner)
+	_, err = svc.UpdateSeries(ctx, book.SeriesName, SeriesUpdate{NewName: "New Series"}, owner)
 	if !errors.Is(err, lookupErr) {
 		t.Fatalf("expected lookup error to propagate, got %v", err)
 	}
@@ -81,7 +81,7 @@ func TestServiceUpdateSeriesNameRejectsCaseInsensitiveCollision(t *testing.T) {
 		t.Fatalf("create failed: %v", err)
 	}
 
-	_, err = svc.UpdateSeriesName(ctx, "abc", "Abc", owner)
+	_, err = svc.UpdateSeries(ctx, "abc", SeriesUpdate{NewName: "Abc"}, owner)
 	if err == nil || !errors.Is(err, ErrValidation) {
 		t.Fatalf("expected validation error for case-insensitive collision, got %v", err)
 	}
@@ -139,6 +139,6 @@ type seriesUpdateRepo struct {
 	lookupErr error
 }
 
-func (r *seriesUpdateRepo) RenameSeries(context.Context, string, string, uuid.UUID) (SeriesSummary, error) {
+func (r *seriesUpdateRepo) UpdateSeries(context.Context, string, SeriesUpdate, uuid.UUID) (SeriesSummary, error) {
 	return SeriesSummary{}, r.lookupErr
 }

@@ -250,6 +250,7 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
             this.filtersOpen.set(saved.filtersOpen);
         }
         let restore = saved?.scroll;
+        let opened: { name: string; bookId: string } | undefined = saved?.openedSeries;
 
         const filters$ = toObservable(
             computed(() => (this.isSeriesView() ? null : this.currentFilters())),
@@ -267,9 +268,13 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
                     this.loadError.set(null);
                     const request: Observable<unknown> =
                         filters === null
-                            ? this.seriesService
-                                  .list({ includeItems: true })
-                                  .pipe(tap(({ series }) => this.seriesData.set(series)))
+                            ? this.seriesService.list({ includeItems: true }).pipe(
+                                  tap(({ series }) => {
+                                      if (opened) this.restoreSeriesPanel(series, opened);
+                                      opened = undefined;
+                                      this.seriesData.set(series);
+                                  }),
+                              )
                             : this.itemService
                                   .list(filters)
                                   .pipe(tap((items) => this.items.set(items)));
@@ -396,7 +401,22 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
         this.router.navigate(['/items/add']);
     }
 
-    startEdit(item: Item): void {
+    // A rename changes the panel key. Its books keep their IDs.
+    private restoreSeriesPanel(
+        series: SeriesSummary[],
+        { name, bookId }: { name: string; bookId: string },
+    ): void {
+        if (series.some((s) => s.seriesName === name)) return;
+        const renamed = series.find((s) => s.items?.some((i) => i.id === bookId));
+        this.setSeriesExpanded({ name, expanded: false });
+        if (renamed) this.setSeriesExpanded({ name: renamed.seriesName, expanded: true });
+    }
+
+    private saveLibraryState(seriesName?: string): void {
+        const bookId =
+            seriesName && this.isSeriesView() && this.expandedSeries().has(seriesName)
+                ? this.seriesData().find((s) => s.seriesName === seriesName)?.items?.[0]?.id
+                : undefined;
         history.replaceState(
             {
                 ...history.state,
@@ -406,6 +426,7 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
                     shelf: this.shelfStatusFilter(),
                     mode: this.viewMode(),
                     series: [...this.expandedSeries()],
+                    openedSeries: bookId ? { name: seriesName, bookId } : undefined,
                     page: this.currentPage(),
                     query: this.query(),
                     onlyImported: this.onlyImported(),
@@ -416,12 +437,17 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
             },
             '',
         );
+    }
+
+    startEdit(item: Item): void {
+        this.saveLibraryState();
         this.router.navigate(
             item.itemType === ItemTypes.Book ? ['/items', item.id] : ['/items', item.id, 'edit'],
         );
     }
 
     viewShelfPlacement(item: Item): void {
+        if (this.isSeriesView()) this.saveLibraryState();
         openShelf(this.router, item);
     }
 
@@ -487,14 +513,17 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
     }
 
     addMissingVolume(data: MissingVolume): void {
+        this.saveLibraryState();
         this.router.navigate(['/items/add'], {
             queryParams: { prefill: 'series', ...data },
         });
     }
 
     viewSeriesDetail(seriesName: string): void {
+        this.saveLibraryState(seriesName);
         this.router.navigate(['/series'], {
             queryParams: { name: seriesName },
+            state: { fromLibrary: true },
         });
     }
 
