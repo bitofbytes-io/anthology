@@ -112,7 +112,8 @@ export class ShelvesPageComponent {
     }
 
     roomUnavailable() {
-        this.changeRoom();
+        if (this.savingSlot()) return;
+        this.resetRoom();
         this.notification.error('Could not load this room. Choose a room to try again.');
     }
 
@@ -194,6 +195,8 @@ export class ShelvesPageComponent {
             .subscribe({
                 next: (books) => {
                     this.books.set(books);
+                    // A placement conflict hides the open list until its refresh completes.
+                    if (this.booksOpen()) this.focusStep();
                     if (!bookId) return;
                     // Consume the shortcut once, and only for a book that is still off shelf.
                     void this.router.navigate(['/shelves'], { replaceUrl: true });

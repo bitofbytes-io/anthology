@@ -56,6 +56,7 @@ export class ShelfCanvasComponent {
 
     @ViewChild('canvasOverlay') canvasOverlay?: ElementRef<HTMLDivElement>;
 
+    protected loadedPhoto?: string;
     @Input() photoUrl = '';
     @Input() photoAlt = '';
     @Input() mode: 'view' | 'place' | 'edit' = 'view';

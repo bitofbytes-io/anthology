@@ -50,7 +50,12 @@ describe('Shelf placement', () => {
         page.bookSearch.set('Tolkien');
         fixture.detectChanges();
         click('.book button');
+        function loadPhoto() {
+            root.querySelector('app-shelf-canvas img')!.dispatchEvent(new Event('load'));
+            fixture.detectChanges();
+        }
         return {
+            loadPhoto,
             page,
             root,
             click,
@@ -96,7 +101,18 @@ describe('Shelf placement', () => {
     });
 
     it('picks the book first, then places it only in the clicked photo box', () => {
-        const { page, root, click, list, get, assignItem, pending, listShelves, fixture } = setup();
+        const {
+            page,
+            root,
+            click,
+            list,
+            get,
+            assignItem,
+            pending,
+            listShelves,
+            fixture,
+            loadPhoto,
+        } = setup();
         expect(list).toHaveBeenCalledWith({ itemType: 'book', shelfStatus: 'off' });
         expect(root.querySelector('h1')?.textContent).toContain('Choose a room');
         expect(root.querySelector('.placement')?.textContent).toContain(book.title);
@@ -107,10 +123,14 @@ describe('Shelf placement', () => {
         expect(root.querySelector('app-shelf-canvas img')?.getAttribute('src')).toBe(
             shelf.photoUrl,
         );
+        expect(root.querySelector('button.slot')).toBeNull();
+        loadPhoto();
         page.place('removed');
         expect(assignItem).not.toHaveBeenCalled();
         click('button[aria-label="Place book in row 2, column 2"]');
         page.place('first');
+        root.querySelector('app-shelf-canvas img')!.dispatchEvent(new Event('error'));
+        expect(TestBed.inject(NotificationService).error).not.toHaveBeenCalled();
         page.cancelPlacement();
         expect(page.selectedBook()?.id).toBe(book.id);
         expect(assignItem).toHaveBeenCalledTimes(1);
@@ -124,6 +144,7 @@ describe('Shelf placement', () => {
         expect(page.canDeactivate()).toBe(true);
         expect(page.books()).toEqual([other]);
         expect(listShelves).toHaveBeenCalledTimes(2);
+        expect(root.querySelectorAll('.book')).toHaveLength(1);
         expect(root.querySelector('.book')?.textContent).toContain('Dune');
         expect(root.querySelector('a.shelf-card')?.getAttribute('href')).toBe('/shelves/shelf');
     });
@@ -148,7 +169,7 @@ describe('Shelf placement', () => {
     });
 
     it('allows retry after load or write failure without losing the book', () => {
-        const { click, get, page, assignItem, notification, root, fixture } = setup();
+        const { click, get, page, assignItem, notification, root, fixture, loadPhoto } = setup();
         get.mockReturnValueOnce(throwError(() => new Error('offline')));
         click('button.shelf-card');
         click('button.shelf-card');
@@ -156,6 +177,7 @@ describe('Shelf placement', () => {
         fixture.detectChanges();
         expect(root.querySelector('button.slot')).toBeNull();
         click('button.shelf-card');
+        loadPhoto();
         assignItem.mockReturnValueOnce(throwError(() => ({ status: 500 })));
         click('button.slot');
         expect(page.canDeactivate()).toBe(true);
@@ -166,11 +188,27 @@ describe('Shelf placement', () => {
     });
 
     it('refreshes both lists after a conflict instead of moving an already placed book', () => {
-        const { click, page, assignItem, notification, list, listShelves } = setup();
-        list.mockReturnValueOnce(of([other]));
+        const {
+            click,
+            page,
+            assignItem,
+            notification,
+            list,
+            listShelves,
+            fixture,
+            root,
+            loadPhoto,
+        } = setup();
+        const refreshed = new Subject<(typeof other)[]>();
+        list.mockReturnValueOnce(refreshed);
         assignItem.mockReturnValueOnce(throwError(() => ({ status: 409 })));
         click('button.shelf-card');
+        loadPhoto();
         click('button.slot');
+        expect(root.querySelector('h2')).toBeNull();
+        refreshed.next([other]);
+        fixture.detectChanges();
+        expect(document.activeElement).toBe(root.querySelector('h2'));
         expect(notification.warn).toHaveBeenCalledOnce();
         expect(assignItem).toHaveBeenCalledOnce();
         expect(listShelves).toHaveBeenCalledTimes(2);
