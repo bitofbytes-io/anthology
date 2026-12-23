@@ -240,7 +240,8 @@ func reqWithUser(req *http.Request) *http.Request {
 }
 
 type csvStoreStub struct {
-	items []items.Item
+	items   []items.Item
+	listErr error
 }
 
 func (s *csvStoreStub) Create(ctx context.Context, input items.CreateItemInput) (items.Item, error) {
@@ -250,6 +251,9 @@ func (s *csvStoreStub) Create(ctx context.Context, input items.CreateItemInput) 
 }
 
 func (s *csvStoreStub) List(ctx context.Context, opts items.ListOptions) ([]items.Item, error) {
+	if s.listErr != nil {
+		return nil, s.listErr
+	}
 	itemsCopy := make([]items.Item, len(s.items))
 	copy(itemsCopy, s.items)
 	return itemsCopy, nil
