@@ -14,20 +14,20 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
 
 	"anthology/internal/catalog"
 	"anthology/internal/items"
+	"anthology/internal/platform/testdb"
 )
-
-var otherOwnerID = uuid.MustParse("00000000-0000-0000-0000-000000000002")
 
 const reviewHeader = "title,creator,itemType,releaseYear,pageCount,isbn13,isbn10,description,coverImage,notes,genre,readingStatus\n"
 
-// faultRepo wraps the in-memory repository at the persistence boundary: it
+// faultRepo wraps the Postgres repository at the persistence boundary: it
 // counts every insert (plain creates and import batch inserts) and lets tests
 // pause after a batch reads the library or replace a batch insert's result.
 type faultRepo struct {
-	*items.InMemoryRepository
+	*items.PostgresRepository
 	creates atomic.Int32
 	// onList runs after an import batch reads the library.
 	onList func()
@@ -38,11 +38,11 @@ type faultRepo struct {
 
 func (r *faultRepo) Create(ctx context.Context, item items.Item) (items.Item, error) {
 	r.creates.Add(1)
-	return r.InMemoryRepository.Create(ctx, item)
+	return r.PostgresRepository.Create(ctx, item)
 }
 
 func (r *faultRepo) BeginExclusiveInserts(ctx context.Context, ownerID uuid.UUID) (items.InsertSession, error) {
-	session, err := r.InMemoryRepository.BeginExclusiveInserts(ctx, ownerID)
+	session, err := r.PostgresRepository.BeginExclusiveInserts(ctx, ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -74,21 +74,27 @@ func (s *faultSession) Insert(ctx context.Context, item items.Item) (items.Item,
 // libraryStore is a real items.Service over a faultRepo.
 type libraryStore struct {
 	*items.Service
+	db      *sqlx.DB
+	owner   uuid.UUID
 	repo    *faultRepo
 	creates *atomic.Int32
 }
 
-func newLibraryStore(t *testing.T, seed ...items.CreateItemInput) *libraryStore {
+func newLibraryStore(t *testing.T) *libraryStore {
 	t.Helper()
-	repo := &faultRepo{InMemoryRepository: items.NewInMemoryRepository(nil)}
-	store := &libraryStore{Service: items.NewService(repo), repo: repo, creates: &repo.creates}
+	db := testdb.Open(t)
+	repo := &faultRepo{PostgresRepository: items.NewPostgresRepository(db)}
+	return &libraryStore{Service: items.NewService(repo), db: db, owner: testdb.CreateOwner(t, db), repo: repo, creates: &repo.creates}
+}
+
+func (s *libraryStore) seed(t *testing.T, seed ...items.CreateItemInput) {
+	t.Helper()
 	for _, input := range seed {
-		if _, err := store.Create(context.Background(), input); err != nil {
+		if _, err := s.Create(t.Context(), input); err != nil {
 			t.Fatalf("seed %q: %v", input.Title, err)
 		}
 	}
-	repo.creates.Store(0)
-	return store
+	s.creates.Store(0)
 }
 
 func (s *libraryStore) owned(t *testing.T, ownerID uuid.UUID) []items.Item {
@@ -150,9 +156,10 @@ func twoEditions() *editionCatalog {
 }
 
 func TestPreviewClassifiesRowsWithoutWriting(t *testing.T) {
-	store := newLibraryStore(t,
-		items.CreateItemInput{OwnerID: testOwnerID, Title: "Owned Title", ItemType: items.ItemTypeBook},
-		items.CreateItemInput{OwnerID: testOwnerID, Title: "Owned By ISBN", ItemType: items.ItemTypeBook, ISBN13: "9780000000555"},
+	store := newLibraryStore(t)
+	store.seed(t,
+		items.CreateItemInput{OwnerID: store.owner, Title: "Owned Title", ItemType: items.ItemTypeBook},
+		items.CreateItemInput{OwnerID: store.owner, Title: "Owned By ISBN", ItemType: items.ItemTypeBook, ISBN13: "9780000000555"},
 	)
 	lookups := twoEditions()
 	csv := reviewHeader +
@@ -167,14 +174,14 @@ func TestPreviewClassifiesRowsWithoutWriting(t *testing.T) {
 		"Insecure Cover,,game,,,,,,http://example.com/c.jpg,,,\n" + // row 10: Create validation error
 		",,book,,,9789999999999,,,,,,\n" // row 11: no catalog match
 
-	preview, err := NewCSVImporter(store, lookups).Preview(context.Background(), strings.NewReader(csv), testOwnerID)
+	preview, err := NewCSVImporter(store, lookups).Preview(context.Background(), strings.NewReader(csv), store.owner)
 	if err != nil {
 		t.Fatalf("preview: %v", err)
 	}
 	if got := store.creates.Load(); got != 0 {
 		t.Fatalf("preview must not create items, got %d creates", got)
 	}
-	if got := len(store.owned(t, testOwnerID)); got != 2 {
+	if got := len(store.owned(t, store.owner)); got != 2 {
 		t.Fatalf("library changed during preview: %d items", got)
 	}
 	if preview.TotalRows != 9 || preview.Ready != 1 || preview.Duplicates != 3 || preview.NeedsMatch != 5 {
@@ -228,10 +235,11 @@ func TestPreviewClassifiesRowsWithoutWriting(t *testing.T) {
 }
 
 func TestPreviewOffersEveryCatalogMatchKeepingCSVValues(t *testing.T) {
-	store := newLibraryStore(t, items.CreateItemInput{OwnerID: testOwnerID, Title: "Second Edition", ItemType: items.ItemTypeBook})
+	store := newLibraryStore(t)
+	store.seed(t, items.CreateItemInput{OwnerID: store.owner, Title: "Second Edition", ItemType: items.ItemTypeBook})
 	csv := reviewHeader + ",CSV Author,book,,,9780000000100,,,,CSV note,BIOGRAPHY,\n"
 
-	preview, err := NewCSVImporter(store, twoEditions()).Preview(context.Background(), strings.NewReader(csv), testOwnerID)
+	preview, err := NewCSVImporter(store, twoEditions()).Preview(context.Background(), strings.NewReader(csv), store.owner)
 	if err != nil {
 		t.Fatalf("preview: %v", err)
 	}
@@ -274,7 +282,8 @@ func TestPreviewExplainsLookupProblems(t *testing.T) {
 		",,book,,,,,,,,,\n" +
 		",,movie,,,,,,,,,\n" +
 		"Typo,,comic,,,,,,,,,\n"
-	preview, err := NewCSVImporter(newLibraryStore(t), lookups).Preview(context.Background(), strings.NewReader(csv), testOwnerID)
+	store := &stubStore{}
+	preview, err := NewCSVImporter(store, lookups).Preview(context.Background(), strings.NewReader(csv), testOwnerID)
 	if err != nil {
 		t.Fatalf("preview: %v", err)
 	}
@@ -298,7 +307,8 @@ func TestPreviewExplainsLookupProblems(t *testing.T) {
 
 func TestPreviewKeepsLookupLimits(t *testing.T) {
 	lookups := &countingCatalog{}
-	importer := NewCSVImporter(newLibraryStore(t), lookups)
+	store := &stubStore{}
+	importer := NewCSVImporter(store, lookups)
 	importer.maxLookups = 2
 
 	preview, err := importer.Preview(context.Background(), strings.NewReader(titleLessRows(3)), testOwnerID)
@@ -326,13 +336,13 @@ func TestPreviewRejectsInvalidFilesBeforeLookups(t *testing.T) {
 		"too many rows":   oversized.String(),
 	} {
 		t.Run(name, func(t *testing.T) {
-			store := newLibraryStore(t)
+			store := &stubStore{}
 			_, err := NewCSVImporter(store, lookups).Preview(context.Background(), strings.NewReader(csv), testOwnerID)
 			if !errors.Is(err, ErrInvalidCSV) {
 				t.Fatalf("expected invalid CSV error, got %v", err)
 			}
-			if lookups.calls != 0 || store.creates.Load() != 0 {
-				t.Fatalf("expected no lookups or writes, got %d lookups, %d creates", lookups.calls, store.creates.Load())
+			if lookups.calls != 0 || len(store.createdInputs) != 0 {
+				t.Fatalf("expected no lookups or writes, got %d lookups, %d creates", lookups.calls, len(store.createdInputs))
 			}
 		})
 	}
@@ -341,14 +351,14 @@ func TestPreviewRejectsInvalidFilesBeforeLookups(t *testing.T) {
 func TestPreviewWithCanceledContextWritesNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	store := newLibraryStore(t)
+	store := &stubStore{}
 	lookups := &countingCatalog{}
 	preview, err := NewCSVImporter(store, lookups).Preview(ctx, strings.NewReader(reviewHeader+"Ready,,book,,,,,,,,,\n,,book,,,9780000000001,,,,,,\n"), testOwnerID)
 	if err != nil {
 		t.Fatalf("preview: %v", err)
 	}
-	if store.creates.Load() != 0 || lookups.calls != 0 {
-		t.Fatalf("expected no writes or lookups, got %d creates, %d lookups", store.creates.Load(), lookups.calls)
+	if len(store.createdInputs) != 0 || lookups.calls != 0 {
+		t.Fatalf("expected no writes or lookups, got %d creates, %d lookups", len(store.createdInputs), lookups.calls)
 	}
 	if preview.Rows[1].Problem != errLookupBudgetExhausted.Error() {
 		t.Fatalf("expected lookup budget problem, got %q", preview.Rows[1].Problem)
@@ -356,8 +366,10 @@ func TestPreviewWithCanceledContextWritesNothing(t *testing.T) {
 }
 
 func TestPreviewDuplicateRulesAreExactAndPerOwner(t *testing.T) {
-	store := newLibraryStore(t,
-		items.CreateItemInput{OwnerID: testOwnerID, Title: "Dune", ItemType: items.ItemTypeBook, ISBN13: "9780441172719", ISBN10: "0441172717"},
+	store := newLibraryStore(t)
+	otherOwnerID := testdb.CreateOwner(t, store.db)
+	store.seed(t,
+		items.CreateItemInput{OwnerID: store.owner, Title: "Dune", ItemType: items.ItemTypeBook, ISBN13: "9780441172719", ISBN10: "0441172717"},
 		items.CreateItemInput{OwnerID: otherOwnerID, Title: "Someone Else's Book", ItemType: items.ItemTypeBook, ISBN13: "9780000000999"},
 	)
 	csv := reviewHeader +
@@ -366,7 +378,7 @@ func TestPreviewDuplicateRulesAreExactAndPerOwner(t *testing.T) {
 		"Other,,book,,,0441172717,,,,,,\n" + // an ISBN-10 in the ISBN-13 column only matches ISBN-13s
 		"Someone Else's Book,,book,,,9780000000999,,,,,,\n" + // another owner's item
 		"Spaced,,book,,,,0-441-17271-7,,,,,\n" // ISBN-10 digits with separators
-	preview, err := NewCSVImporter(store, nil).Preview(context.Background(), strings.NewReader(csv), testOwnerID)
+	preview, err := NewCSVImporter(store, nil).Preview(context.Background(), strings.NewReader(csv), store.owner)
 	if err != nil {
 		t.Fatalf("preview: %v", err)
 	}
@@ -417,14 +429,14 @@ func TestCommitSavesChosenEditionWithoutLookups(t *testing.T) {
 		"Plain,Author,book,2001,,,,,,Plain note,,\n" +
 		",CSV Author,book,,,9780000000100,,,,CSV note,,\n"
 
-	preview, err := importer.Preview(context.Background(), strings.NewReader(csv), testOwnerID)
+	preview, err := importer.Preview(context.Background(), strings.NewReader(csv), store.owner)
 	if err != nil {
 		t.Fatalf("preview: %v", err)
 	}
 	previewLookups := lookups.lookups()
 	request := reviewedRows(t, preview, map[int]int{3: 1})
 
-	result, err := importer.Commit(context.Background(), request, testOwnerID)
+	result, err := importer.Commit(context.Background(), request, store.owner)
 	if err != nil {
 		t.Fatalf("commit: %v", err)
 	}
@@ -435,7 +447,7 @@ func TestCommitSavesChosenEditionWithoutLookups(t *testing.T) {
 		t.Fatalf("unexpected result: %+v", result)
 	}
 
-	saved := store.owned(t, testOwnerID)
+	saved := store.owned(t, store.owner)
 	var chosen items.Item
 	for _, item := range saved {
 		if item.Title == "Second Edition" {
@@ -452,36 +464,39 @@ func TestCommitSavesChosenEditionWithoutLookups(t *testing.T) {
 
 func TestCommitForcesOwnerAndKeepsReviewedFields(t *testing.T) {
 	store := newLibraryStore(t)
+	otherOwnerID := testdb.CreateOwner(t, store.db)
 	csv := "schemaVersion,title,creator,itemType,releaseYear,pageCount,isbn13,isbn10,description,coverImage,notes,createdAt,updatedAt\n" +
 		"2,'=Formula,Author,book,1999,320,,,,https://example.com/c.jpg,Note,2024-01-01T00:00:00Z,2024-01-02T00:00:00Z\n"
 	importer := NewCSVImporter(store, nil)
-	preview, err := importer.Preview(context.Background(), strings.NewReader(csv), testOwnerID)
+	preview, err := importer.Preview(context.Background(), strings.NewReader(csv), store.owner)
 	if err != nil {
 		t.Fatalf("preview: %v", err)
 	}
-	if _, err := importer.Commit(context.Background(), reviewedRows(t, preview, nil), testOwnerID); err != nil {
+	if _, err := importer.Commit(context.Background(), reviewedRows(t, preview, nil), store.owner); err != nil {
 		t.Fatalf("commit: %v", err)
 	}
 	if len(store.owned(t, otherOwnerID)) != 0 {
 		t.Fatal("commit wrote to another owner")
 	}
-	saved := store.owned(t, testOwnerID)
+	saved := store.owned(t, store.owner)
 	if len(saved) != 1 {
 		t.Fatalf("expected one item, got %d", len(saved))
 	}
 	item := saved[0]
-	if item.Title != "=Formula" || item.CreatedAt.Format("2006-01-02") != "2024-01-01" || item.UpdatedAt.Format("2006-01-02") != "2024-01-02" {
+	if item.Title != "=Formula" || item.CreatedAt.UTC().Format("2006-01-02") != "2024-01-01" || item.UpdatedAt.UTC().Format("2006-01-02") != "2024-01-02" {
 		t.Fatalf("expected reviewed title and CSV timestamps, got %+v", item)
 	}
 }
 
 func TestCommitRechecksDuplicatesAgainstLibraryAndSavedRows(t *testing.T) {
-	store := newLibraryStore(t, items.CreateItemInput{OwnerID: otherOwnerID, Title: "Shared Title", ItemType: items.ItemTypeBook})
+	store := newLibraryStore(t)
+	otherOwnerID := testdb.CreateOwner(t, store.db)
+	store.seed(t, items.CreateItemInput{OwnerID: otherOwnerID, Title: "Shared Title", ItemType: items.ItemTypeBook})
 	importer := NewCSVImporter(store, nil)
 	preview, err := importer.Preview(context.Background(), strings.NewReader(reviewHeader+
 		"Shared Title,,book,,,,,,,,,\n"+
 		"Added Since Preview,,book,,,,,,,,,\n"+
-		"Unique,,book,,,9780000000001,,,,,,\n"), testOwnerID)
+		"Unique,,book,,,9780000000001,,,,,,\n"), store.owner)
 	if err != nil {
 		t.Fatalf("preview: %v", err)
 	}
@@ -491,7 +506,7 @@ func TestCommitRechecksDuplicatesAgainstLibraryAndSavedRows(t *testing.T) {
 	}
 	// Another tab saves a matching item after the preview, and a tampered
 	// request repeats an ISBN under a new row number.
-	if _, err := store.Create(context.Background(), items.CreateItemInput{OwnerID: testOwnerID, Title: "added since preview", ItemType: items.ItemTypeBook}); err != nil {
+	if _, err := store.Create(context.Background(), items.CreateItemInput{OwnerID: store.owner, Title: "added since preview", ItemType: items.ItemTypeBook}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 	repeat := request.Rows[2]
@@ -499,7 +514,7 @@ func TestCommitRechecksDuplicatesAgainstLibraryAndSavedRows(t *testing.T) {
 	repeat.Item.Title = "Unique Again"
 	request.Rows = append(request.Rows, repeat)
 
-	result, err := importer.Commit(context.Background(), request, testOwnerID)
+	result, err := importer.Commit(context.Background(), request, store.owner)
 	if err != nil {
 		t.Fatalf("commit: %v", err)
 	}
@@ -520,19 +535,19 @@ func TestCommitRechecksDuplicatesAgainstLibraryAndSavedRows(t *testing.T) {
 func TestCommitRepeatSkipsRowsAlreadySaved(t *testing.T) {
 	store := newLibraryStore(t)
 	importer := NewCSVImporter(store, nil)
-	preview, err := importer.Preview(context.Background(), strings.NewReader(reviewHeader+"One,,book,,,,,,,,,\nTwo,,movie,,,,,,,,,\n"), testOwnerID)
+	preview, err := importer.Preview(context.Background(), strings.NewReader(reviewHeader+"One,,book,,,,,,,,,\nTwo,,movie,,,,,,,,,\n"), store.owner)
 	if err != nil {
 		t.Fatalf("preview: %v", err)
 	}
 	request := reviewedRows(t, preview, nil)
-	if _, err := importer.Commit(context.Background(), request, testOwnerID); err != nil {
+	if _, err := importer.Commit(context.Background(), request, store.owner); err != nil {
 		t.Fatalf("first commit: %v", err)
 	}
-	result, err := importer.Commit(context.Background(), request, testOwnerID)
+	result, err := importer.Commit(context.Background(), request, store.owner)
 	if err != nil {
 		t.Fatalf("repeat commit: %v", err)
 	}
-	if result.Added != 0 || result.Skipped != 2 || len(store.owned(t, testOwnerID)) != 2 {
+	if result.Added != 0 || result.Skipped != 2 || len(store.owned(t, store.owner)) != 2 {
 		t.Fatalf("repeat must skip saved rows, got %+v", result)
 	}
 }
@@ -558,7 +573,7 @@ func TestCommitReportsPartialSuccessDistinctly(t *testing.T) {
 	for idx, title := range []string{"One", "Two", "", "Four", "Five", "Six"} {
 		request.Rows = append(request.Rows, ReviewedRow{Row: idx + 2, Item: ReviewedItem{CreateItemInput: items.CreateItemInput{Title: title, ItemType: items.ItemTypeBook}}})
 	}
-	result, err := importer.Commit(ctx, request, testOwnerID)
+	result, err := importer.Commit(ctx, request, store.owner)
 	if err != nil {
 		t.Fatalf("commit: %v", err)
 	}
@@ -592,7 +607,7 @@ func TestCommitWithCanceledContextSavesNothing(t *testing.T) {
 	cancel()
 	store := newLibraryStore(t)
 	request := CommitRequest{Rows: []ReviewedRow{{Row: 2, Item: ReviewedItem{CreateItemInput: items.CreateItemInput{Title: "One", ItemType: items.ItemTypeBook}}}}}
-	result, err := NewCSVImporter(store, nil).Commit(ctx, request, testOwnerID)
+	result, err := NewCSVImporter(store, nil).Commit(ctx, request, store.owner)
 	if err != nil {
 		t.Fatalf("commit: %v", err)
 	}
@@ -617,7 +632,7 @@ func TestCommitRejectsInvalidRequestsBeforeWriting(t *testing.T) {
 	for name, rows := range cases {
 		t.Run(name, func(t *testing.T) {
 			store := newLibraryStore(t)
-			_, err := NewCSVImporter(store, nil).Commit(context.Background(), CommitRequest{Rows: rows}, testOwnerID)
+			_, err := NewCSVImporter(store, nil).Commit(context.Background(), CommitRequest{Rows: rows}, store.owner)
 			if !errors.Is(err, ErrInvalidCommit) {
 				t.Fatalf("expected invalid commit error, got %v", err)
 			}
@@ -634,7 +649,7 @@ func TestCommitProcessesRowsInRowOrder(t *testing.T) {
 		{Row: 7, Item: ReviewedItem{CreateItemInput: items.CreateItemInput{Title: "Same", ItemType: items.ItemTypeBook}}},
 		{Row: 3, Item: ReviewedItem{CreateItemInput: items.CreateItemInput{Title: "same", ItemType: items.ItemTypeMovie}}},
 	}}
-	result, err := NewCSVImporter(store, nil).Commit(context.Background(), request, testOwnerID)
+	result, err := NewCSVImporter(store, nil).Commit(context.Background(), request, store.owner)
 	if err != nil {
 		t.Fatalf("commit: %v", err)
 	}
@@ -653,29 +668,29 @@ func TestReviewedImportMatchesLegacyImport(t *testing.T) {
 		"New book,,book,,,9780306406157,,,,,,\n" +
 		"book,,book,,,,,,,,,\n"
 
-	legacy := newLibraryStore(t)
-	if _, err := NewCSVImporter(legacy, nil).Import(context.Background(), strings.NewReader(csv), testOwnerID); err != nil {
+	store := newLibraryStore(t)
+	legacyOwner := testdb.CreateOwner(t, store.db)
+	if _, err := NewCSVImporter(store, nil).Import(context.Background(), strings.NewReader(csv), legacyOwner); err != nil {
 		t.Fatalf("import: %v", err)
 	}
-	reviewed := newLibraryStore(t)
-	importer := NewCSVImporter(reviewed, nil)
-	preview, err := importer.Preview(context.Background(), strings.NewReader(csv), testOwnerID)
+	importer := NewCSVImporter(store, nil)
+	preview, err := importer.Preview(context.Background(), strings.NewReader(csv), store.owner)
 	if err != nil {
 		t.Fatalf("preview: %v", err)
 	}
-	if _, err := importer.Commit(context.Background(), reviewedRows(t, preview, nil), testOwnerID); err != nil {
+	if _, err := importer.Commit(context.Background(), reviewedRows(t, preview, nil), store.owner); err != nil {
 		t.Fatalf("commit: %v", err)
 	}
 
 	strip := func(list []items.Item) map[string]items.Item {
 		out := map[string]items.Item{}
 		for _, item := range list {
-			item.ID = uuid.Nil
+			item.ID, item.OwnerID = uuid.Nil, uuid.Nil
 			out[item.Title] = item
 		}
 		return out
 	}
-	want, got := strip(legacy.owned(t, testOwnerID)), strip(reviewed.owned(t, testOwnerID))
+	want, got := strip(store.owned(t, legacyOwner)), strip(store.owned(t, store.owner))
 	if len(want) != 4 || len(got) != 4 {
 		t.Fatalf("expected 4 items each (the lowercase repeat is a duplicate), got %d and %d", len(want), len(got))
 	}
@@ -693,13 +708,14 @@ func TestReviewedImportMatchesLegacyImport(t *testing.T) {
 // owners at once; run with -race.
 func TestPreviewAndCommitAreSafeConcurrently(t *testing.T) {
 	store := newLibraryStore(t)
+	otherOwnerID := testdb.CreateOwner(t, store.db)
 	importer := NewCSVImporter(store, twoEditions())
 	var wg sync.WaitGroup
 	for worker := range 8 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			owner := testOwnerID
+			owner := store.owner
 			if worker%2 == 1 {
 				owner = otherOwnerID
 			}
@@ -721,7 +737,7 @@ func TestPreviewAndCommitAreSafeConcurrently(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if got := len(store.owned(t, testOwnerID)) + len(store.owned(t, otherOwnerID)); got != 8 {
+	if got := len(store.owned(t, store.owner)) + len(store.owned(t, otherOwnerID)); got != 8 {
 		t.Fatalf("expected one item per worker, got %d", got)
 	}
 }
@@ -732,7 +748,8 @@ func TestRowNumbersMatchSpreadsheetRows(t *testing.T) {
 		"\n" + // row 3 is a blank line
 		",,,,,,,,,,,\n" + // row 4 has only empty cells
 		"Last,,book,,,,,,,,,\n" // row 5
-	preview, err := NewCSVImporter(newLibraryStore(t), nil).Preview(context.Background(), strings.NewReader(csv), testOwnerID)
+	store := &stubStore{}
+	preview, err := NewCSVImporter(store, nil).Preview(context.Background(), strings.NewReader(csv), testOwnerID)
 	if err != nil {
 		t.Fatalf("preview: %v", err)
 	}
@@ -747,28 +764,30 @@ func TestRowNumbersMatchSpreadsheetRows(t *testing.T) {
 
 func TestMixedDraftsAndCommit(t *testing.T) {
 	ctx := context.Background()
-	store := newLibraryStore(t, items.CreateItemInput{OwnerID: otherOwnerID, Title: "Dune", ItemType: items.ItemTypeBook})
+	store := newLibraryStore(t)
+	otherOwnerID := testdb.CreateOwner(t, store.db)
+	store.seed(t, items.CreateItemInput{OwnerID: otherOwnerID, Title: "Dune", ItemType: items.ItemTypeBook})
 	service := NewCSVImporter(store, nil)
 	original := time.Now().AddDate(-10, 0, 0)
 	item := ReviewedItem{CreateItemInput: items.CreateItemInput{Title: " Dune ", ItemType: items.ItemTypeBook}, CreatedAt: &original}
 	request := CommitRequest{Rows: []ReviewedRow{{Row: 2, Source: SourceSearch, Item: item}, {Row: 3, Source: SourceScan, Item: item}, {Row: 4, Source: SourceCSV, Item: item}, {Row: 5, Source: SourcePaste, Item: item}}}
-	candidates, err := service.PreviewDrafts(ctx, request, testOwnerID)
-	if err != nil || len(candidates) != 4 || len(store.owned(t, testOwnerID)) != 0 {
+	candidates, err := service.PreviewDrafts(ctx, request, store.owner)
+	if err != nil || len(candidates) != 4 || len(store.owned(t, store.owner)) != 0 {
 		t.Fatalf("preview: %v %v", candidates, err)
 	}
 	if candidates[0].Item.Title != "Dune" || candidates[0].Item.CreatedAt != nil || candidates[2].Item.CreatedAt == nil || len(candidates[0].LibraryMatches) != 0 || candidates[0].Keys[0] != candidates[2].Keys[0] {
 		t.Fatalf("normalization: %+v", candidates)
 	}
-	result, err := service.Commit(ctx, request, testOwnerID)
+	result, err := service.Commit(ctx, request, store.owner)
 	if err != nil || result.Added != 1 || result.Skipped != 3 || result.Rows[3].Row != 5 {
 		t.Fatalf("commit: %+v %v", result, err)
 	}
-	checked, err := service.PreviewDrafts(ctx, request, testOwnerID)
+	checked, err := service.PreviewDrafts(ctx, request, store.owner)
 	if err != nil || len(checked[0].LibraryMatches) != 1 {
 		t.Fatalf("recheck: %v %v", checked, err)
 	}
 	request.Rows[0].Source = "unknown"
-	if _, err := service.Commit(ctx, request, testOwnerID); !errors.Is(err, ErrInvalidCommit) {
+	if _, err := service.Commit(ctx, request, store.owner); !errors.Is(err, ErrInvalidCommit) {
 		t.Fatalf("invalid source: %v", err)
 	}
 }

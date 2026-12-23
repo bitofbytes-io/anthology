@@ -21,10 +21,18 @@ import (
 	"anthology/internal/catalog"
 	"anthology/internal/importer"
 	"anthology/internal/items"
+	"anthology/internal/platform/testdb"
+	"anthology/internal/shelves"
 )
 
 // testOwnerID is a fixed UUID for tests
 var testOwnerID = uuid.MustParse("00000000-0000-0000-0000-000000000001")
+
+func newItemService(t *testing.T) (*items.Service, uuid.UUID) {
+	t.Helper()
+	db := testdb.Open(t)
+	return items.NewService(items.NewPostgresRepository(db)), testdb.CreateOwner(t, db)
+}
 
 func TestDecodeJSONBody_AllowsPayloadWithinLimit(t *testing.T) {
 	body := strings.NewReader(`{"name":"anthology"}`)
@@ -125,31 +133,29 @@ func TestItemHandlerImportCSVUnavailable(t *testing.T) {
 }
 
 func TestItemHandlerExportCSV(t *testing.T) {
-	now := time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)
-	itemOld := items.Item{
-		ID:            uuid.New(),
-		Title:         "Old Title",
-		Creator:       "Old Creator",
-		ItemType:      items.ItemTypeBook,
-		OwnerID:       testOwnerID,
-		ReadingStatus: items.BookStatusReading, ShelfPlacement: &items.ShelfPlacement{},
-		CreatedAt: now.Add(-24 * time.Hour),
-		UpdatedAt: now.Add(-24 * time.Hour),
-	}
-	itemNew := items.Item{
-		ID:            uuid.New(),
-		Title:         "New Title",
-		Creator:       "New Creator",
-		ItemType:      items.ItemTypeBook,
-		OwnerID:       testOwnerID,
-		ReadingStatus: items.BookStatusReading, ShelfPlacement: &items.ShelfPlacement{},
-		CreatedAt: now,
-		UpdatedAt: now,
-	}
-	repo := &exportRepoStub{
-		Repository: items.NewInMemoryRepository([]items.Item{itemOld, itemNew}),
-	}
+	db := testdb.Open(t)
+	owner := testdb.CreateOwner(t, db)
+	repo := &exportRepoStub{Repository: items.NewPostgresRepository(db)}
 	service := items.NewService(repo)
+	storage := shelves.NewService(shelves.NewPostgresRepository(db), repo, nil, service)
+	shelf, err := storage.CreateShelf(t.Context(), shelves.CreateShelfInput{Name: "Study", PhotoURL: "https://example.com/shelf.jpg"}, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, prefix := range []string{"Old", "New"} {
+		created := time.Date(2024, 1, i+1, 3, 4, 5, 0, time.UTC)
+		book, err := service.Create(t.Context(), items.CreateItemInput{
+			OwnerID: owner, Title: prefix + " Title", Creator: prefix + " Creator",
+			ItemType: items.ItemTypeBook, ReadingStatus: items.BookStatusReading,
+			CreatedAt: &created, UpdatedAt: &created,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := storage.AssignItem(t.Context(), shelf.Shelf.ID, shelf.Slots[0].ID, book.ID, owner); err != nil {
+			t.Fatal(err)
+		}
+	}
 	handler := NewItemHandler(service, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	req := httptest.NewRequest(
@@ -157,7 +163,7 @@ func TestItemHandlerExportCSV(t *testing.T) {
 		"/api/items/export?type=book&status=reading&shelf_status=on&limit=25",
 		nil,
 	)
-	req = reqWithUser(req)
+	req = reqWithOwner(req, owner)
 	rec := httptest.NewRecorder()
 
 	handler.ExportCSV(rec, req)
@@ -231,8 +237,12 @@ func addRequestCookie(req *http.Request, name, value string) {
 
 // reqWithUser adds test user context to a request
 func reqWithUser(req *http.Request) *http.Request {
+	return reqWithOwner(req, testOwnerID)
+}
+
+func reqWithOwner(req *http.Request, owner uuid.UUID) *http.Request {
 	user := &auth.User{
-		ID:    testOwnerID,
+		ID:    owner,
 		Email: "test@example.com",
 	}
 	ctx := context.WithValue(req.Context(), userContextKey, user)

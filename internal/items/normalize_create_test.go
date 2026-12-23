@@ -9,12 +9,12 @@ import (
 )
 
 func TestNormalizeCreateInputMatchesCreateWithoutWriting(t *testing.T) {
-	repo := NewInMemoryRepository(nil)
+	repo, owner := newTestRepository(t)
 	svc := NewService(repo)
 	pages, current, rating, volume := 300, 42, 12, 2
 	at := time.Date(2024, time.March, 1, 10, 0, 0, 0, time.FixedZone("CET", 3600))
 	input := CreateItemInput{
-		OwnerID:       testOwnerID,
+		OwnerID:       owner,
 		Title:         "  Spaced Title  ",
 		Creator:       " Author ",
 		ItemType:      ItemTypeBook,
@@ -35,7 +35,10 @@ func TestNormalizeCreateInputMatchesCreateWithoutWriting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("normalize: %v", err)
 	}
-	stored, _ := repo.List(context.Background(), ListOptions{OwnerID: testOwnerID})
+	stored, err := repo.List(context.Background(), ListOptions{OwnerID: owner})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(stored) != 0 {
 		t.Fatalf("normalizing must not write, found %d items", len(stored))
 	}
@@ -45,7 +48,7 @@ func TestNormalizeCreateInputMatchesCreateWithoutWriting(t *testing.T) {
 	if normalized.Format != FormatUnknown || normalized.Rating != nil || normalized.Platform != "" {
 		t.Fatalf("expected normalized enums and cleared fields, got %+v", normalized)
 	}
-	if normalized.OwnerID != testOwnerID || normalized.CreatedAt != &at || normalized.UpdatedAt != &at {
+	if normalized.OwnerID != owner || normalized.CreatedAt != &at || normalized.UpdatedAt != &at {
 		t.Fatalf("expected owner and timestamps to pass through, got %+v", normalized)
 	}
 

@@ -7,15 +7,26 @@ import (
 	"github.com/google/uuid"
 
 	"anthology/internal/items"
+	"anthology/internal/platform/testdb"
 )
 
-// testOwnerID is a fixed UUID for tests
-var testOwnerID = uuid.MustParse("00000000-0000-0000-0000-000000000001")
-
-func newShelfFixture(t *testing.T, itemRepo items.Repository, lookup CatalogService) (*Service, ShelfWithLayout) {
+func newShelfFixture(t *testing.T, lookup CatalogService) (*Service, ShelfWithLayout, *items.PostgresRepository) {
 	t.Helper()
-	svc := NewService(NewInMemoryRepository(), itemRepo, lookup, items.NewService(itemRepo))
-	return svc, createTestShelf(t, svc, testOwnerID)
+	db := testdb.Open(t)
+	itemRepo := items.NewPostgresRepository(db)
+	svc := NewService(NewPostgresRepository(db), itemRepo, lookup, items.NewService(itemRepo))
+	return svc, createTestShelf(t, svc, testdb.CreateOwner(t, db)), itemRepo
+}
+
+func createTestBook(t *testing.T, repo items.Repository, owner uuid.UUID, title, isbn string) items.Item {
+	t.Helper()
+	book, err := items.NewService(repo).Create(t.Context(), items.CreateItemInput{
+		OwnerID: owner, Title: title, ItemType: items.ItemTypeBook, ISBN13: isbn,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return book
 }
 
 func createTestShelf(t *testing.T, svc *Service, ownerID uuid.UUID) ShelfWithLayout {
@@ -41,26 +52,24 @@ func seedUnplaced(t *testing.T, svc *Service, slot ShelfSlot, book items.Item) {
 }
 
 func TestUpdateLayoutReturnsOnlyDisplacedItems(t *testing.T) {
-	t.Parallel()
-
 	ctx := t.Context()
-	displacedItem := items.Item{ID: uuid.New(), Title: "Placed Book", ItemType: items.ItemTypeBook, OwnerID: testOwnerID}
-	preexistingUnplaced := items.Item{ID: uuid.New(), Title: "Already Unplaced", ItemType: items.ItemTypeBook, OwnerID: testOwnerID}
-	itemsRepo := items.NewInMemoryRepository([]items.Item{displacedItem, preexistingUnplaced})
-	svc, shelf := newShelfFixture(t, itemsRepo, nil)
+	svc, shelf, itemsRepo := newShelfFixture(t, nil)
+	owner := shelf.Shelf.OwnerID
+	displacedItem := createTestBook(t, itemsRepo, owner, "Placed Book", "")
+	preexistingUnplaced := createTestBook(t, itemsRepo, owner, "Already Unplaced", "")
 	shelfID := shelf.Shelf.ID
 	left := LayoutSlotInput{SlotID: &shelf.Slots[0].ID, XEndNorm: 0.5, YEndNorm: 1}
 	right := LayoutSlotInput{ColIndex: 1, XStartNorm: 0.5, XEndNorm: 1, YEndNorm: 1}
-	layout, _, err := svc.UpdateLayout(ctx, shelfID, testOwnerID, UpdateLayoutInput{Slots: []LayoutSlotInput{left, right}})
+	layout, _, err := svc.UpdateLayout(ctx, shelfID, owner, UpdateLayoutInput{Slots: []LayoutSlotInput{left, right}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.AssignItem(ctx, shelfID, layout.Slots[1].ID, displacedItem.ID, testOwnerID); err != nil {
+	if _, err := svc.AssignItem(ctx, shelfID, layout.Slots[1].ID, displacedItem.ID, owner); err != nil {
 		t.Fatalf("assign displaced item: %v", err)
 	}
 	seedUnplaced(t, svc, layout.Slots[0], preexistingUnplaced)
 
-	updated, displaced, err := svc.UpdateLayout(ctx, shelfID, testOwnerID, UpdateLayoutInput{Slots: []LayoutSlotInput{left}})
+	updated, displaced, err := svc.UpdateLayout(ctx, shelfID, owner, UpdateLayoutInput{Slots: []LayoutSlotInput{left}})
 	if err != nil {
 		t.Fatalf("update layout: %v", err)
 	}
@@ -75,27 +84,25 @@ func TestUpdateLayoutReturnsOnlyDisplacedItems(t *testing.T) {
 	if len(updated.Unplaced) != 1 || updated.Unplaced[0].Item.ID != preexistingUnplaced.ID {
 		t.Fatal("only the preexisting unplaced item should remain on the shelf")
 	}
-	item, err := itemsRepo.Get(ctx, displacedItem.ID, testOwnerID)
+	item, err := itemsRepo.Get(ctx, displacedItem.ID, owner)
 	if err != nil || item.ShelfPlacement != nil {
-		t.Fatalf("displaced book should remain in library without cached placement: %+v, %v", item, err)
+		t.Fatalf("displaced book should remain in library without a placement: %+v, %v", item, err)
 	}
 }
 
-func TestAssignItemUpdatesItemPlacementInMemoryRepo(t *testing.T) {
-	t.Parallel()
-
+func TestAssignItemUpdatesItemPlacement(t *testing.T) {
 	ctx := t.Context()
-	item := items.Item{ID: uuid.New(), Title: "Book", ItemType: items.ItemTypeBook, OwnerID: testOwnerID}
-	itemsRepo := items.NewInMemoryRepository([]items.Item{item})
-	svc, shelf := newShelfFixture(t, itemsRepo, nil)
+	svc, shelf, itemsRepo := newShelfFixture(t, nil)
+	owner := shelf.Shelf.OwnerID
+	item := createTestBook(t, itemsRepo, owner, "Book", "")
 	shelfID, slot := shelf.Shelf.ID, shelf.Slots[0]
 
-	assigned, err := svc.AssignItem(ctx, shelfID, slot.ID, item.ID, testOwnerID)
+	assigned, err := svc.AssignItem(ctx, shelfID, slot.ID, item.ID, owner)
 	if err != nil {
 		t.Fatalf("assign item: %v", err)
 	}
 
-	stored, err := itemsRepo.Get(ctx, item.ID, testOwnerID)
+	stored, err := itemsRepo.Get(ctx, item.ID, owner)
 	if err != nil {
 		t.Fatalf("get item: %v", err)
 	}
@@ -109,10 +116,10 @@ func TestAssignItemUpdatesItemPlacementInMemoryRepo(t *testing.T) {
 		t.Fatalf("expected row/col to match slot")
 	}
 
-	if _, err := svc.RemoveItem(ctx, shelfID, slot.ID, item.ID, testOwnerID, &assigned.Placements[0].Placement.ID); err != nil {
+	if _, err := svc.RemoveItem(ctx, shelfID, slot.ID, item.ID, owner, &assigned.Placements[0].Placement.ID); err != nil {
 		t.Fatalf("remove item: %v", err)
 	}
-	stored, err = itemsRepo.Get(ctx, item.ID, testOwnerID)
+	stored, err = itemsRepo.Get(ctx, item.ID, owner)
 	if err != nil {
 		t.Fatalf("get item after remove: %v", err)
 	}
@@ -122,9 +129,8 @@ func TestAssignItemUpdatesItemPlacementInMemoryRepo(t *testing.T) {
 }
 
 func TestUpdateLayoutRejectsInvalidSlotIDs(t *testing.T) {
-	t.Parallel()
-
-	svc, shelf := newShelfFixture(t, items.NewInMemoryRepository(nil), nil)
+	svc, shelf, _ := newShelfFixture(t, nil)
+	owner := shelf.Shelf.OwnerID
 	id := shelf.Slots[0].ID
 	foreign := uuid.New()
 	for name, slots := range map[string][]LayoutSlotInput{
@@ -132,7 +138,7 @@ func TestUpdateLayoutRejectsInvalidSlotIDs(t *testing.T) {
 		"duplicate":   {{SlotID: &id, XEndNorm: 1, YEndNorm: 1}, {SlotID: &id, ColIndex: 1, XEndNorm: 1, YEndNorm: 1}},
 		"new with ID": {{NewSlot: true, SlotID: &id, XEndNorm: 1, YEndNorm: 1}},
 	} {
-		_, _, err := svc.UpdateLayout(t.Context(), shelf.Shelf.ID, testOwnerID, UpdateLayoutInput{Slots: slots})
+		_, _, err := svc.UpdateLayout(t.Context(), shelf.Shelf.ID, owner, UpdateLayoutInput{Slots: slots})
 		if !errors.Is(err, ErrValidation) {
 			t.Errorf("%s: expected ErrValidation, got %v", name, err)
 		}
@@ -140,10 +146,11 @@ func TestUpdateLayoutRejectsInvalidSlotIDs(t *testing.T) {
 }
 
 func TestLegacyAndNewSlotIdentity(t *testing.T) {
-	svc, shelf := newShelfFixture(t, items.NewInMemoryRepository(nil), nil)
+	svc, shelf, _ := newShelfFixture(t, nil)
+	owner := shelf.Shelf.OwnerID
 	for _, isNew := range []bool{false, true} {
 		input := UpdateLayoutInput{Slots: []LayoutSlotInput{{NewSlot: isNew, XEndNorm: 1, YEndNorm: 1}}}
-		updated, _, err := svc.UpdateLayout(t.Context(), shelf.Shelf.ID, testOwnerID, input)
+		updated, _, err := svc.UpdateLayout(t.Context(), shelf.Shelf.ID, owner, input)
 		if err != nil {
 			t.Fatal(err)
 		}

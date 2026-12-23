@@ -14,7 +14,7 @@ import (
 )
 
 func TestSeriesHandlerUpdateRejectsEmptyNewName(t *testing.T) {
-	service := items.NewService(items.NewInMemoryRepository(nil))
+	service := items.NewService(nil)
 	handler := NewSeriesHandler(service, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	req := httptest.NewRequest(http.MethodPut, "/api/series?name=Old", strings.NewReader(`{"newName":"   "}`))
@@ -37,7 +37,7 @@ func TestSeriesHandlerUpdateRejectsEmptyNewName(t *testing.T) {
 }
 
 func TestSeriesHandlerUpdateRejectsOversizedBody(t *testing.T) {
-	service := items.NewService(items.NewInMemoryRepository(nil))
+	service := items.NewService(nil)
 	handler := NewSeriesHandler(service, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	hugeName := strings.Repeat("a", int(maxJSONBodyBytes))

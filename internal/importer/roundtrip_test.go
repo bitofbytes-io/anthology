@@ -12,19 +12,20 @@ import (
 
 	"anthology/internal/exporter"
 	"anthology/internal/items"
+	"anthology/internal/platform/testdb"
 )
 
 func TestCSVExportImportRoundTrip(t *testing.T) {
 	ctx := context.Background()
-	sourceOwner := uuid.MustParse("00000000-0000-0000-0000-00000000000a")
-	targetOwner := uuid.MustParse("00000000-0000-0000-0000-00000000000b")
+	db := testdb.Open(t)
+	sourceOwner := testdb.CreateOwner(t, db)
+	service := items.NewService(items.NewPostgresRepository(db))
 
 	at := func(day int) *time.Time {
 		v := time.Date(2024, time.March, day, 10, 30, 0, 0, time.UTC)
 		return &v
 	}
 
-	source := items.NewService(items.NewInMemoryRepository(nil))
 	inputs := []items.CreateItemInput{
 		{
 			Title:          "=SUM(A1:A2)",
@@ -82,11 +83,11 @@ func TestCSVExportImportRoundTrip(t *testing.T) {
 	}
 	for _, input := range inputs {
 		input.OwnerID = sourceOwner
-		if _, err := source.Create(ctx, input); err != nil {
+		if _, err := service.Create(ctx, input); err != nil {
 			t.Fatalf("seed %q: %v", input.Title, err)
 		}
 	}
-	exported, err := source.List(ctx, items.ListOptions{OwnerID: sourceOwner})
+	exported, err := service.List(ctx, items.ListOptions{OwnerID: sourceOwner})
 	if err != nil {
 		t.Fatalf("list source items: %v", err)
 	}
@@ -122,17 +123,17 @@ func TestCSVExportImportRoundTrip(t *testing.T) {
 		{"legacy blank timestamps", legacy, true},
 	} {
 		t.Run(file.name+"/import", func(t *testing.T) {
-			target := items.NewService(items.NewInMemoryRepository(nil))
-			summary, err := NewCSVImporter(target, nil).Import(ctx, bytes.NewReader(file.data), targetOwner)
+			targetOwner := testdb.CreateOwner(t, db)
+			summary, err := NewCSVImporter(service, nil).Import(ctx, bytes.NewReader(file.data), targetOwner)
 			if err != nil || summary.Imported != len(inputs) || len(summary.Failed) != 0 || len(summary.SkippedDuplicates) != 0 {
 				t.Fatalf("import summary: %+v, %v", summary, err)
 			}
-			assertRoundTrip(t, target, targetOwner, exported, file.blankTimes)
+			assertRoundTrip(t, service, targetOwner, exported, file.blankTimes)
 		})
 
 		t.Run(file.name+"/preview and commit", func(t *testing.T) {
-			target := items.NewService(items.NewInMemoryRepository(nil))
-			importer := NewCSVImporter(target, nil)
+			targetOwner := testdb.CreateOwner(t, db)
+			importer := NewCSVImporter(service, nil)
 			preview, err := importer.Preview(ctx, bytes.NewReader(file.data), targetOwner)
 			if err != nil || preview.Ready != len(inputs) {
 				t.Fatalf("preview: %+v, %v", preview, err)
@@ -141,7 +142,7 @@ func TestCSVExportImportRoundTrip(t *testing.T) {
 			if err != nil || result.Added != len(inputs) {
 				t.Fatalf("commit: %+v, %v", result, err)
 			}
-			assertRoundTrip(t, target, targetOwner, exported, file.blankTimes)
+			assertRoundTrip(t, service, targetOwner, exported, file.blankTimes)
 		})
 	}
 }
@@ -178,6 +179,9 @@ func assertRoundTrip(t *testing.T, target *items.Service, targetOwner uuid.UUID,
 			}
 			want.CreatedAt, want.UpdatedAt = got.CreatedAt, got.UpdatedAt
 		}
+		// PostgreSQL returns timestamps in the session time zone.
+		want.CreatedAt, got.CreatedAt = want.CreatedAt.UTC(), got.CreatedAt.UTC()
+		want.UpdatedAt, got.UpdatedAt = want.UpdatedAt.UTC(), got.UpdatedAt.UTC()
 		if !reflect.DeepEqual(want, got) {
 			t.Fatalf("round trip mismatch for %q:\nwant %+v\ngot  %+v", want.Title, want, got)
 		}

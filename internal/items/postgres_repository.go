@@ -358,7 +358,7 @@ func (r *PostgresRepository) Delete(ctx context.Context, id uuid.UUID, ownerID u
 // BETWEEN 'A' AND 'Z', and under a linguistic collation such as en_US 'É' sorts
 // inside that range: accented titles got their own histogram bucket but
 // matched no rail letter. With "C" only ASCII A-Z count as letters and
-// everything else falls under "#", matching the in-memory repository.
+// everything else falls under "#".
 func titleInitialSQL(column string) string {
 	return `upper(substr(trim(` + column + `), 1, 1)) COLLATE "C"`
 }
@@ -444,6 +444,32 @@ func (r *PostgresRepository) FindDuplicates(ctx context.Context, input Duplicate
 	}
 
 	return matches, nil
+}
+
+// itemToDuplicateMatch converts an Item to a DuplicateMatch.
+func itemToDuplicateMatch(item Item) DuplicateMatch {
+	match := DuplicateMatch{
+		ID:        item.ID,
+		Title:     item.Title,
+		CoverURL:  item.CoverImage,
+		UpdatedAt: item.UpdatedAt,
+	}
+
+	// Set primary identifier (prefer ISBN13, then ISBN10)
+	if item.ISBN13 != "" {
+		match.PrimaryIdentifier = item.ISBN13
+		match.IdentifierType = "ISBN-13"
+	} else if item.ISBN10 != "" {
+		match.PrimaryIdentifier = item.ISBN10
+		match.IdentifierType = "ISBN-10"
+	}
+
+	// Set location from shelf placement if available
+	if item.ShelfPlacement != nil {
+		match.Location = item.ShelfPlacement.ShelfName
+	}
+
+	return match
 }
 
 // ListSeries returns all unique series with their items grouped.

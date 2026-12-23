@@ -144,6 +144,8 @@ make lint
 
 `make api-test` runs `go test -race ./...`, the same single run CI uses, so every Go package is checked with the race detector. The race detector needs cgo (a C compiler) locally.
 
+For the full suite, set `ANTHOLOGY_TEST_DATABASE_URL` to a dedicated, disposable PostgreSQL database before running `make api-test`. Tests apply migrations and create temporary owners. Without this variable, Go skips the database-backed repository, service, importer and HTTP tests. CI sets it automatically.
+
 Go checks use golangci-lint v2.15.0, pinned in `.golangci-lint-version`. `make api-lint`, CI and the pre-commit hook share the same version and `.golangci.yml` configuration, including gofmt/goimports checks, security checks, SQL/HTTP resource handling and wrapped-error checks. See [local lint setup](docs/LOCAL_DEVELOPMENT.md#formatting-and-lint) for installation and formatting commands.
 
 Frontend-specific development notes live in [`web/README.md`](web/README.md). Architecture documentation is under [`docs/architecture`](docs/architecture).

@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	"anthology/internal/items"
+	"anthology/internal/platform/testdb"
 )
 
 // updateContractSeeds are the stored items the update contract cases start
@@ -82,6 +83,8 @@ type updateContractCase struct {
 // plain string fields unchanged, resets format, genre and readingStatus, and
 // is rejected for itemType; a value is normalized as on create.
 func TestItemUpdateContract(t *testing.T) {
+	// Compare the exact readAt JSON in UTC regardless of the database default.
+	t.Setenv("PGOPTIONS", "-c timezone=UTC")
 	cases := []updateContractCase{
 		// title
 		{name: "title value", seed: "readingBook", body: `{"title":"  Dune Messiah  "}`, want: map[string]any{"title": "Dune Messiah"}},
@@ -227,6 +230,7 @@ func TestItemUpdateContract(t *testing.T) {
 		{name: "empty body", seed: "readingBook", body: ``, status: 400, errMsg: "invalid request body"},
 	}
 
+	svc, owner := newItemService(t)
 	// Omit each key on a seed where it has a meaningful value. An absent
 	// omitempty field would otherwise generate the same request repeatedly.
 	for _, tc := range []struct {
@@ -242,7 +246,7 @@ func TestItemUpdateContract(t *testing.T) {
 		{"readBook", []string{"readAt"}},
 		{"game", []string{"platform", "ageGroup", "playerCount"}},
 	} {
-		_, _, seeded := newUpdateContractFixture(t, tc.seed)
+		_, seeded := newUpdateContractFixture(t, svc, owner, tc.seed)
 		fields := itemJSONMap(t, seeded)
 		for _, k := range []string{"id", "createdAt", "updatedAt", "shelfPlacement"} {
 			delete(fields, k)
@@ -267,10 +271,10 @@ func TestItemUpdateContract(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			handler, svc, seeded := newUpdateContractFixture(t, tc.seed)
+			handler, seeded := newUpdateContractFixture(t, svc, owner, tc.seed)
 			before := itemJSONMap(t, seeded)
 
-			rec := putItem(handler, seeded.ID.String(), tc.body)
+			rec := putItem(handler, owner, seeded.ID.String(), tc.body)
 
 			status := tc.status
 			if status == 0 {
@@ -280,7 +284,7 @@ func TestItemUpdateContract(t *testing.T) {
 				t.Fatalf("status = %d, want %d; body %s", rec.Code, status, rec.Body.String())
 			}
 
-			stored, err := svc.Get(context.Background(), seeded.ID, testOwnerID)
+			stored, err := svc.Get(context.Background(), seeded.ID, owner)
 			if err != nil {
 				t.Fatalf("get after update: %v", err)
 			}
@@ -331,56 +335,57 @@ func TestItemUpdateContract(t *testing.T) {
 }
 
 func TestItemUpdateContractUnknownItem(t *testing.T) {
-	handler, _, _ := newUpdateContractFixture(t, "readingBook")
+	svc, owner := newItemService(t)
+	handler, _ := newUpdateContractFixture(t, svc, owner, "readingBook")
 
-	rec := putItem(handler, uuid.NewString(), `{"title":"Other"}`)
+	rec := putItem(handler, owner, uuid.NewString(), `{"title":"Other"}`)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404; body %s", rec.Code, rec.Body.String())
 	}
 
 	// The body is checked before the item is looked up.
-	rec = putItem(handler, uuid.NewString(), `{"title":5}`)
+	rec = putItem(handler, owner, uuid.NewString(), `{"title":5}`)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400; body %s", rec.Code, rec.Body.String())
 	}
 
-	rec = putItem(handler, "not-a-uuid", `{}`)
+	rec = putItem(handler, owner, "not-a-uuid", `{}`)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400; body %s", rec.Code, rec.Body.String())
 	}
 }
 
 func TestItemUpdateContractPayloadTooLarge(t *testing.T) {
-	handler, _, seeded := newUpdateContractFixture(t, "readingBook")
+	svc, owner := newItemService(t)
+	handler, seeded := newUpdateContractFixture(t, svc, owner, "readingBook")
 
 	body := `{"notes":"` + strings.Repeat("a", int(maxJSONBodyBytes)) + `"}`
-	rec := putItem(handler, seeded.ID.String(), body)
+	rec := putItem(handler, owner, seeded.ID.String(), body)
 	if rec.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("status = %d, want 413", rec.Code)
 	}
 }
 
-func newUpdateContractFixture(t *testing.T, seedName string) (*ItemHandler, *items.Service, items.Item) {
+func newUpdateContractFixture(t *testing.T, svc *items.Service, owner uuid.UUID, seedName string) (*ItemHandler, items.Item) {
 	t.Helper()
 	seed, ok := updateContractSeeds[seedName]
 	if !ok {
 		t.Fatalf("unknown seed %q", seedName)
 	}
-	seed.OwnerID = testOwnerID
+	seed.OwnerID = owner
 	createdAt := time.Date(2020, 5, 6, 7, 8, 9, 0, time.UTC)
 	seed.CreatedAt = &createdAt
 
-	svc := items.NewService(items.NewInMemoryRepository(nil))
 	seeded, err := svc.Create(context.Background(), seed)
 	if err != nil {
 		t.Fatalf("seed %s: %v", seedName, err)
 	}
 	handler := NewItemHandler(svc, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	return handler, svc, seeded
+	return handler, seeded
 }
 
-func putItem(handler *ItemHandler, id, body string) *httptest.ResponseRecorder {
-	req := reqWithUser(httptest.NewRequest(http.MethodPut, "/api/items/"+id, strings.NewReader(body)))
+func putItem(handler *ItemHandler, owner uuid.UUID, id, body string) *httptest.ResponseRecorder {
+	req := reqWithOwner(httptest.NewRequest(http.MethodPut, "/api/items/"+id, strings.NewReader(body)), owner)
 	route := chi.NewRouteContext()
 	route.URLParams.Add("id", id)
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, route))
@@ -490,11 +495,11 @@ func TestItemCreateContract(t *testing.T) {
 		{name: "wrong type", body: `{"title":"Dune","itemType":"book","pageCount":"12"}`, status: 400, errMsg: "invalid request body"},
 	}
 
+	svc, owner := newItemService(t)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			svc := items.NewService(items.NewInMemoryRepository(nil))
 			handler := NewItemHandler(svc, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
-			req := reqWithUser(httptest.NewRequest(http.MethodPost, "/api/items", strings.NewReader(tc.body)))
+			req := reqWithOwner(httptest.NewRequest(http.MethodPost, "/api/items", strings.NewReader(tc.body)), owner)
 			rec := httptest.NewRecorder()
 			handler.Create(rec, req)
 
@@ -520,7 +525,7 @@ func TestItemCreateContract(t *testing.T) {
 			if err != nil {
 				t.Fatalf("response id: %v", err)
 			}
-			stored, err := svc.Get(context.Background(), id, testOwnerID)
+			stored, err := svc.Get(context.Background(), id, owner)
 			if err != nil {
 				t.Fatalf("created item not stored for the caller: %v", err)
 			}
@@ -548,9 +553,12 @@ func TestItemCreateContract(t *testing.T) {
 // cover rules: an edit that omits coverImage, or sends it as null, keeps it,
 // and sending it back unchanged is validated like any other cover.
 func TestItemUpdateContractLegacyCover(t *testing.T) {
+	db := testdb.Open(t)
+	owner := testdb.CreateOwner(t, db)
+	repo := items.NewPostgresRepository(db)
 	legacy := items.Item{
 		ID:            uuid.New(),
-		OwnerID:       testOwnerID,
+		OwnerID:       owner,
 		Title:         "Old Book",
 		ItemType:      items.ItemTypeBook,
 		CoverImage:    "http://example.com/old.jpg",
@@ -559,10 +567,13 @@ func TestItemUpdateContractLegacyCover(t *testing.T) {
 		CreatedAt:     time.Date(2025, 11, 1, 0, 0, 0, 0, time.UTC),
 		UpdatedAt:     time.Date(2025, 11, 1, 0, 0, 0, 0, time.UTC),
 	}
-	svc := items.NewService(items.NewInMemoryRepository([]items.Item{legacy}))
+	if _, err := repo.Create(t.Context(), legacy); err != nil {
+		t.Fatal(err)
+	}
+	svc := items.NewService(repo)
 	handler := NewItemHandler(svc, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
-	rec := putItem(handler, legacy.ID.String(), `{"title":"Old Book, 2nd ed."}`)
+	rec := putItem(handler, owner, legacy.ID.String(), `{"title":"Old Book, 2nd ed."}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body %s", rec.Code, rec.Body.String())
 	}
@@ -574,12 +585,12 @@ func TestItemUpdateContractLegacyCover(t *testing.T) {
 		t.Fatalf("unexpected item %v", got)
 	}
 
-	rec = putItem(handler, legacy.ID.String(), `{"coverImage":null}`)
+	rec = putItem(handler, owner, legacy.ID.String(), `{"coverImage":null}`)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), legacy.CoverImage) {
 		t.Fatalf("null cover: status = %d, body %s; want the stored cover kept", rec.Code, rec.Body.String())
 	}
 
-	rec = putItem(handler, legacy.ID.String(), `{"title":"Old Book","coverImage":"http://example.com/old.jpg"}`)
+	rec = putItem(handler, owner, legacy.ID.String(), `{"title":"Old Book","coverImage":"http://example.com/old.jpg"}`)
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "coverImage URL must use HTTPS") {
 		t.Fatalf("status = %d, body %s; want the cover rejected", rec.Code, rec.Body.String())
 	}

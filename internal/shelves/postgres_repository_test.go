@@ -102,16 +102,11 @@ func TestPostgresLayoutRemovalPreservesSurvivors(t *testing.T) {
 		for removedIndex := 0; removedIndex < 3; removedIndex++ {
 			t.Run(fmt.Sprintf("%s%d", dimension, removedIndex), func(t *testing.T) {
 				owner := testdb.CreateOwner(t, db)
-				now := time.Now().UTC()
+				itemRepo := items.NewPostgresRepository(db)
 				books := make([]items.Item, 4)
 				for i := range books {
-					books[i] = items.Item{ID: uuid.New(), OwnerID: owner, Title: fmt.Sprintf("Book %d", i), ItemType: items.ItemTypeBook, CreatedAt: now, UpdatedAt: now}
-					if _, err := db.Exec(`INSERT INTO items(id,title,item_type,owner_id,created_at,updated_at) VALUES($1,$2,'book',$3,$4,$4)`, books[i].ID, books[i].Title, owner, now); err != nil {
-						t.Fatal(err)
-					}
+					books[i] = createTestBook(t, itemRepo, owner, fmt.Sprintf("Book %d", i), "")
 				}
-				// Use the in-memory item repository to exercise the placement cache.
-				itemRepo := items.NewInMemoryRepository(books)
 				repo := NewPostgresRepository(db)
 				service := NewService(repo, itemRepo, nil, items.NewService(itemRepo))
 				shelfID := createTestShelf(t, service, owner).Shelf.ID
@@ -173,7 +168,7 @@ func TestPostgresLayoutRemovalPreservesSurvivors(t *testing.T) {
 				}
 				book, err := itemRepo.Get(ctx, books[removedIndex].ID, owner)
 				if err != nil || book.ShelfPlacement != nil {
-					t.Fatalf("stale cache: %+v %v", book, err)
+					t.Fatalf("stale placement: %+v %v", book, err)
 				}
 				var count int
 				if err = db.Get(&count, `SELECT count(*) FROM items WHERE owner_id=$1`, owner); err != nil || count != 4 {
@@ -214,9 +209,9 @@ func TestPostgresLayoutRemovalPreservesSurvivors(t *testing.T) {
 					t.Fatalf("catalog changed after clear: %d %v", count, err)
 				}
 				for _, book := range books[:3] {
-					cached, err := itemRepo.Get(ctx, book.ID, owner)
-					if err != nil || cached.ShelfPlacement != nil {
-						t.Fatalf("stale empty-layout cache: %+v %v", cached, err)
+					stored, err := itemRepo.Get(ctx, book.ID, owner)
+					if err != nil || stored.ShelfPlacement != nil {
+						t.Fatalf("stale empty-layout placement: %+v %v", stored, err)
 					}
 				}
 				rebuilt, _, err := service.UpdateLayout(ctx, shelfID, owner, UpdateLayoutInput{Slots: []LayoutSlotInput{{NewSlot: true, XEndNorm: 1, YEndNorm: 1}}})

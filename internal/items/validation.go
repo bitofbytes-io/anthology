@@ -108,19 +108,6 @@ func normalizeItem(item *Item, checkCover, checkSeries bool) error {
 	return err
 }
 
-func compareItemsByCreatedDesc(a, b Item) int {
-	if a.CreatedAt.Equal(b.CreatedAt) {
-		if c := strings.Compare(a.Title, b.Title); c != 0 {
-			return c
-		}
-		return strings.Compare(a.ID.String(), b.ID.String())
-	}
-	if a.CreatedAt.After(b.CreatedAt) {
-		return -1
-	}
-	return 1
-}
-
 func normalizeYear(year *int) *int {
 	if year == nil {
 		return nil
