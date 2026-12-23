@@ -1,14 +1,25 @@
-<div
-    class="slot"
-    [ngClass]="{
-        'slot--draft': mode === 'edit',
-        'slot--selected': mode === 'view' && selected,
-        'slot--active': mode === 'edit' && active,
-    }"
-    [ngStyle]="slotStyle"
-    (click)="mode === 'view' ? onClick() : null"
->
-    @if (mode === 'edit') {
+@if (mode !== 'edit') {
+    <button
+        type="button"
+        class="slot"
+        [class.slot--place]="mode === 'place'"
+        [class.slot--selected]="selected"
+        [ngStyle]="slotStyle"
+        [attr.aria-label]="
+            (mode === 'place' ? 'Place book in ' : 'Select ') +
+            'row ' +
+            (rowIndex + 1) +
+            ', column ' +
+            (colIndex + 1)
+        "
+        (click)="onClick()"
+    >
+        @if (selected && mode === 'view') {
+            <span class="slot__label"> {{ rowIndex + 1 }}/{{ colIndex + 1 }} </span>
+        }
+    </button>
+} @else {
+    <div class="slot slot--draft" [class.slot--active]="active" [ngStyle]="slotStyle">
         <button
             type="button"
             class="slot__label slot__label-button"
@@ -43,10 +54,5 @@
                 [attr.aria-label]="'Adjust bottom-right corner of ' + ariaLabelPrefix"
             ></button>
         }
-    }
-    @if (mode === 'view') {
-        @if (selected) {
-            <span class="slot__label"> {{ rowIndex + 1 }}/{{ colIndex + 1 }} </span>
-        }
-    }
-</div>
+    </div>
+}

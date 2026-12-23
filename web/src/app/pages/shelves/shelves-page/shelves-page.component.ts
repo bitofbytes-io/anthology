@@ -1,5 +1,9 @@
 import {
+    afterNextRender,
     Component,
+    ElementRef,
+    Injector,
+    viewChild,
     DestroyRef,
     computed,
     inject,
@@ -7,13 +11,15 @@ import {
     ChangeDetectionStrategy,
 } from '@angular/core';
 
+import { NgTemplateOutlet } from '@angular/common';
+import { ShelfCanvasComponent } from '../../../components/shelves/shelf-canvas/shelf-canvas.component';
 import { CoverComponent } from '../../../components/cover.component';
 import { ItemService } from '../../../services/item.service';
 import { Item } from '../../../models';
 import { Subscription, finalize } from 'rxjs';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
-import { RouterModule } from '@angular/router';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 
@@ -24,12 +30,23 @@ import { NotificationService } from '../../../services/notification.service';
 @Component({
     selector: 'app-shelves-page',
     standalone: true,
-    imports: [CoverComponent, MatIconModule, MatProgressBarModule, RouterModule, MatButtonModule],
+    imports: [
+        ShelfCanvasComponent,
+        NgTemplateOutlet,
+        CoverComponent,
+        MatIconModule,
+        MatProgressBarModule,
+        RouterModule,
+        MatButtonModule,
+    ],
     templateUrl: './shelves-page.component.html',
     changeDetection: ChangeDetectionStrategy.Eager,
     styleUrl: './shelves-page.component.scss',
 })
 export class ShelvesPageComponent {
+    private readonly injector = inject(Injector);
+    private readonly items = inject(ItemService);
+    private readonly router = inject(Router);
     private readonly shelfService = inject(ShelfService);
     private readonly notification = inject(NotificationService);
     private readonly destroyRef = inject(DestroyRef);
@@ -38,7 +55,6 @@ export class ShelvesPageComponent {
     readonly shelves = signal<ShelfSummary[]>([]);
     readonly hasShelves = computed(() => this.shelves().length > 0);
 
-    private readonly items = inject(ItemService);
     readonly search = signal('');
     readonly list = signal(false);
     readonly visible = computed(() =>
@@ -47,7 +63,7 @@ export class ShelvesPageComponent {
         ),
     );
     readonly books = signal<Item[] | null>(null);
-    readonly placing = signal(false);
+    readonly booksOpen = signal(false);
     readonly bookSearch = signal('');
     readonly filteredBooks = computed(() =>
         this.books()?.filter((b) =>
@@ -56,61 +72,99 @@ export class ShelvesPageComponent {
                 .includes(this.bookSearch().trim().toLowerCase()),
         ),
     );
+    readonly selectedBook = signal<Item | null>(null);
+    readonly loadingRoom = signal(false);
     readonly destination = signal<ShelfWithLayout | null>(null);
-    readonly selectedSlot = signal('');
-    readonly saving = signal(false);
+    readonly savingSlot = signal<string | null>(null);
     readonly error = signal('');
-    private request?: Subscription;
+    private roomRequest?: Subscription;
+
+    private readonly step = viewChild<ElementRef<HTMLElement>>('step');
+
+    private focusStep() {
+        afterNextRender(
+            () => {
+                const heading = this.step()?.nativeElement;
+                heading?.focus({ preventScroll: true });
+                heading?.scrollIntoView({ block: 'start' });
+            },
+            { injector: this.injector },
+        );
+    }
 
     canDeactivate() {
-        return !this.saving();
+        return !this.savingSlot();
     }
-    togglePlacement() {
-        if (this.saving()) return;
-        this.chooseShelf('');
-        this.placing.update((open) => !open);
+
+    selectBook(book: Item) {
+        this.selectedBook.set(book);
+        this.focusStep();
     }
-    chooseShelf(id: string) {
-        this.request?.unsubscribe();
-        this.selectedSlot.set('');
+
+    changeRoom() {
+        if (!this.savingSlot()) this.resetRoom();
+    }
+
+    private resetRoom() {
+        this.roomRequest?.unsubscribe();
         this.destination.set(null);
-        if (!id) return;
-        this.request = this.shelfService
+        this.focusStep();
+    }
+
+    roomUnavailable() {
+        this.changeRoom();
+        this.notification.error('Could not load this room. Choose a room to try again.');
+    }
+
+    cancelPlacement() {
+        if (this.savingSlot()) return;
+        this.finishPlacement();
+    }
+
+    chooseShelf(id: string) {
+        if (!this.selectedBook() || this.savingSlot()) return;
+        this.resetRoom();
+        this.loadingRoom.set(true);
+        this.roomRequest = this.shelfService
             .get(id)
-            .pipe(takeUntilDestroyed(this.destroyRef))
+            .pipe(
+                takeUntilDestroyed(this.destroyRef),
+                finalize(() => this.loadingRoom.set(false)),
+            )
             .subscribe({
                 next: (shelf) => this.destination.set(shelf),
-                error: () =>
-                    this.notification.error(
-                        'Could not load this shelf. Choose a shelf to try again.',
-                    ),
+                error: () => this.roomUnavailable(),
             });
     }
-    place(book: Item) {
+
+    place(slot: string) {
+        const book = this.selectedBook();
         const shelf = this.destination();
-        const slot = this.selectedSlot();
-        if (!shelf?.slots.some((s) => s.id === slot) || this.saving()) return;
-        this.saving.set(true);
+        if (!book || !shelf?.slots.some((s) => s.id === slot) || this.savingSlot()) return;
+        this.savingSlot.set(slot);
         this.shelfService
             .assignItem(shelf.shelf.id, slot, book.id, { requireUnshelved: true })
             .pipe(
                 takeUntilDestroyed(this.destroyRef),
-                finalize(() => this.saving.set(false)),
+                finalize(() => this.savingSlot.set(null)),
             )
             .subscribe({
                 next: (updated) => {
-                    this.destination.set(updated);
+                    this.finishPlacement();
                     this.books.update(
                         (books) => books?.filter((item) => item.id !== book.id) ?? null,
                     );
-                    this.notification.success('Placed ' + book.title + ' on ' + updated.shelf.name);
+                    if (!this.filteredBooks()?.length) this.bookSearch.set('');
+                    this.notification.success('Placed ' + book.title + ' in ' + updated.shelf.name);
                     this.loadShelves();
                 },
                 error: (error) => {
                     if (error.status === 409) {
+                        this.finishPlacement();
                         this.notification.warn(
                             'This book was already placed. Its location has been kept.',
                         );
+                        this.bookSearch.set('');
                         this.loadUnplaced();
                         this.loadShelves();
                         return;
@@ -122,18 +176,35 @@ export class ShelvesPageComponent {
             });
     }
 
+    private finishPlacement() {
+        this.selectedBook.set(null);
+        this.resetRoom();
+    }
+
     constructor() {
-        this.loadUnplaced();
+        this.loadUnplaced(inject(ActivatedRoute).snapshot.queryParamMap.get('place'));
         this.loadShelves();
     }
 
-    private loadUnplaced() {
+    private loadUnplaced(bookId: string | null = null) {
         this.books.set(null);
         this.items
             .list({ itemType: 'book', shelfStatus: 'off' })
             .pipe(takeUntilDestroyed(this.destroyRef))
             .subscribe({
-                next: (books) => this.books.set(books),
+                next: (books) => {
+                    this.books.set(books);
+                    if (!bookId) return;
+                    // Consume the shortcut once, and only for a book that is still off shelf.
+                    void this.router.navigate(['/shelves'], { replaceUrl: true });
+                    const book = books.find((item) => item.id === bookId);
+                    if (book) {
+                        this.booksOpen.set(true);
+                        this.selectBook(book);
+                    } else {
+                        this.notification.warn('This book is no longer available to place.');
+                    }
+                },
                 error: () => this.error.set('Unable to load unshelved books.'),
             });
     }

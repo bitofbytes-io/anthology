@@ -1,5 +1,5 @@
 <div class="canvas__figure">
-    <img class="canvas__image" [src]="photoUrl" [alt]="photoAlt" />
+    <img class="canvas__image" [src]="photoUrl" [alt]="photoAlt" (error)="photoFailed.emit()" />
     <div class="canvas__overlay" #canvasOverlay>
         @if (mode === 'edit') {
             @for (slot of layoutSlots; track slot.slotId) {
@@ -21,7 +21,7 @@
                     [rowIndex]="slot.rowIndex"
                     [colIndex]="slot.colIndex"
                     [position]="getSlotPosition(slot)"
-                    [mode]="'view'"
+                    [mode]="mode"
                     [selected]="selectedSlotId === slot.id"
                     [slotId]="slot.id"
                     (slotClick)="onViewSlotClick(slot)"

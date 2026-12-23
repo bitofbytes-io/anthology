@@ -2,10 +2,11 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 12px;
     margin: clamp(22px, 3.6vw, 55px) 0;
 }
 
-.shelf-heading a {
+.shelf-heading :is(a, button) {
     flex: none;
 }
 
@@ -96,21 +97,41 @@ h3 mat-icon {
 }
 
 .book-filter {
-    flex: 1 1 240px;
-    min-width: 0;
+    width: 100%;
+    margin-top: 10px;
 }
 
 .book {
     padding: 12px 0;
     border-bottom: 1px solid var(--line);
+}
 
-    span {
-        flex: 1;
-    }
-
+.book,
+.placement {
     app-cover {
         width: 46px;
         font-size: 10px;
+    }
+
+    > div {
+        flex: 1 1 148px;
+    }
+}
+
+@media (width <= 440px) {
+    .book {
+        display: grid;
+        grid-template-columns: 46px 1fr;
+        align-items: start;
+        column-gap: 14px;
+
+        app-cover {
+            grid-row: span 2;
+        }
+
+        button {
+            justify-self: start;
+        }
     }
 }
 
@@ -128,4 +149,25 @@ h3 mat-icon {
     .shelf-grid {
         grid-template-columns: 1fr;
     }
+}
+
+button.shelf-card {
+    padding: 0;
+    border: none;
+    background: none;
+    text-align: start;
+    font: inherit;
+    cursor: pointer;
+    align-self: start;
+
+    &:hover img,
+    &:focus-visible img {
+        outline: 3px solid var(--accent);
+        outline-offset: 3px;
+    }
+}
+
+[tabindex='-1'] {
+    scroll-margin-top: 24px;
+    outline: none;
 }

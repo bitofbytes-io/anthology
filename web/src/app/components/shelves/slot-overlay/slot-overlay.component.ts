@@ -1,5 +1,5 @@
 import { Component, EventEmitter, Input, Output, ChangeDetectionStrategy } from '@angular/core';
-import { NgClass, NgStyle } from '@angular/common';
+import { NgStyle } from '@angular/common';
 
 export type CornerPosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 
@@ -18,7 +18,7 @@ export interface CornerDragEvent {
 @Component({
     selector: 'app-slot-overlay',
     standalone: true,
-    imports: [NgClass, NgStyle],
+    imports: [NgStyle],
     templateUrl: './slot-overlay.component.html',
     changeDetection: ChangeDetectionStrategy.Eager,
     styleUrl: './slot-overlay.component.scss',
@@ -27,7 +27,7 @@ export class SlotOverlayComponent {
     @Input() rowIndex = 0;
     @Input() colIndex = 0;
     @Input() position: SlotPosition = { xStartNorm: 0, xEndNorm: 1, yStartNorm: 0, yEndNorm: 1 };
-    @Input() mode: 'view' | 'edit' = 'view';
+    @Input() mode: 'view' | 'place' | 'edit' = 'view';
     @Input() selected = false;
     @Input() active = false;
     @Input() slotId?: string;

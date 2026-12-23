@@ -159,6 +159,14 @@
                                 >View shelf</a
                             >
                         }
+                    } @else {
+                        <a
+                            mat-stroked-button
+                            routerLink="/shelves"
+                            [queryParams]="{ place: item.id }"
+                        >
+                            Place book
+                        </a>
                     }
                 </section>
                 <details>

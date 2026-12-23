@@ -58,7 +58,7 @@ export class ShelfCanvasComponent {
 
     @Input() photoUrl = '';
     @Input() photoAlt = '';
-    @Input() mode: 'view' | 'edit' = 'view';
+    @Input() mode: 'view' | 'place' | 'edit' = 'view';
 
     // View mode inputs
     @Input() slots: ShelfSlot[] = [];
@@ -68,6 +68,7 @@ export class ShelfCanvasComponent {
     @Input() layoutSlots: LayoutSlotData[] = [];
     @Input() selectedLayoutSlot: SlotSelectionEvent | null = null;
 
+    @Output() photoFailed = new EventEmitter<void>();
     @Output() slotSelected = new EventEmitter<ShelfSlot>();
     @Output() layoutSlotSelected = new EventEmitter<SlotSelectionEvent>();
     @Output() slotPositionChanged = new EventEmitter<SlotPositionUpdate>();
