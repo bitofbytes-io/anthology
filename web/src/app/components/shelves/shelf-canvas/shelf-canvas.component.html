@@ -1,5 +1,11 @@
 <div class="canvas__figure">
-    <img class="canvas__image" [src]="photoUrl" [alt]="photoAlt" />
+    <img
+        class="canvas__image"
+        [src]="photoUrl"
+        [alt]="photoAlt"
+        (load)="loadedPhoto = photoUrl"
+        (error)="photoFailed.emit()"
+    />
     <div class="canvas__overlay" #canvasOverlay>
         @if (mode === 'edit') {
             @for (slot of layoutSlots; track slot.slotId) {
@@ -15,13 +21,13 @@
                     (cornerDragStart)="onCornerDragStart(slot.rowIndex, slot.colIndex, $event)"
                 ></app-slot-overlay>
             }
-        } @else {
+        } @else if (mode === 'view' || loadedPhoto === photoUrl) {
             @for (slot of slots; track slot.id) {
                 <app-slot-overlay
                     [rowIndex]="slot.rowIndex"
                     [colIndex]="slot.colIndex"
                     [position]="getSlotPosition(slot)"
-                    [mode]="'view'"
+                    [mode]="mode"
                     [selected]="selectedSlotId === slot.id"
                     [slotId]="slot.id"
                     (slotClick)="onViewSlotClick(slot)"
