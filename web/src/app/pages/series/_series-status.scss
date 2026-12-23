@@ -1,16 +1,24 @@
-mat-chip {
-    &.status-complete {
-        --mat-chip-label-text-color: var(--mat-sys-on-tertiary-container);
-        --mat-chip-elevated-container-color: var(--mat-sys-tertiary-container);
-    }
+.status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.95em;
+    font-weight: 600;
+    color: var(--subtle);
+}
 
-    &.status-incomplete {
-        --mat-chip-label-text-color: var(--mat-sys-on-error-container);
-        --mat-chip-elevated-container-color: var(--mat-sys-error-container);
-    }
+.status::before {
+    content: '';
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentcolor;
+}
 
-    &.status-unknown {
-        --mat-chip-label-text-color: var(--mat-sys-on-surface-variant);
-        --mat-chip-elevated-container-color: var(--mat-sys-surface-variant);
-    }
+.status-complete {
+    color: light-dark(#256645, #9bd3af);
+}
+
+.status-incomplete {
+    color: var(--accent);
 }

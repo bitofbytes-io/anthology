@@ -3,7 +3,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 
 import { environment } from '../config/environment';
-import { SeriesListResponse, SeriesSummary, SeriesStatus } from '../models/series';
+import { SeriesListResponse, SeriesSummary, SeriesStatus, SeriesUpdate } from '../models/series';
 
 export interface SeriesListOptions {
     includeItems?: boolean;
@@ -36,9 +36,9 @@ export class SeriesService {
         return this.http.get<SeriesSummary>(`${this.baseUrl}/detail`, { params });
     }
 
-    update(name: string, newName: string): Observable<SeriesSummary> {
+    update(name: string, changes: SeriesUpdate): Observable<SeriesSummary> {
         const params = new HttpParams().set('name', name);
-        return this.http.put<SeriesSummary>(`${this.baseUrl}/detail`, { newName }, { params });
+        return this.http.put<SeriesSummary>(`${this.baseUrl}/detail`, changes, { params });
     }
 
     delete(name: string): Observable<SeriesDeleteResponse> {

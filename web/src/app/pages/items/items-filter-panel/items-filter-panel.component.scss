@@ -12,6 +12,15 @@
     padding: 16px 0 0;
 }
 
+.series-filters {
+    font-size: 14px;
+    color: var(--subtle);
+}
+
+.series-filters button {
+    display: none;
+}
+
 .folded {
     display: none;
 }
@@ -66,6 +75,10 @@ mat-form-field {
 }
 
 @media (width<=850px) {
+    .series-filters {
+        display: none;
+    }
+
     .view-toggle {
         padding: 0;
         background: none;
@@ -87,5 +100,16 @@ mat-form-field {
         font-size: 23px;
         width: 23px;
         height: 23px;
+    }
+}
+
+@media (width<=365px) {
+    .view-toggle.series span {
+        display: none;
+    }
+
+    .view-toggle.series button {
+        min-width: 44px;
+        justify-content: center;
     }
 }

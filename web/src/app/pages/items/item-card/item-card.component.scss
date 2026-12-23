@@ -53,3 +53,69 @@ p {
         font-size: 14px;
     }
 }
+
+.volume-number {
+    display: block;
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 650;
+    margin-top: 12px;
+}
+
+.volume-number + .card-title-row h4 {
+    margin-top: 3px;
+}
+
+@media (hover: none) and (width>700px) {
+    .volume .card-actions {
+        display: flex;
+        width: fit-content;
+    }
+}
+
+@media (width<=700px) {
+    .volume {
+        display: grid;
+        grid-template-columns: 46px minmax(0, 1fr);
+        align-items: center;
+        gap: 12px;
+        padding: 10px 0;
+        scroll-margin-bottom: 80px;
+        border-top: 1px solid var(--line);
+    }
+
+    .volume app-cover {
+        font-size: 8px;
+    }
+
+    .volume .card-body {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+    }
+
+    .volume .card-actions {
+        grid-area: 1 / 2 / 4;
+        display: flex;
+        position: static;
+        opacity: 1;
+    }
+
+    .volume .shelf-location-button {
+        width: 44px;
+        height: 44px;
+    }
+
+    .volume .series-button {
+        display: none;
+    }
+
+    .volume h4,
+    .volume-number {
+        margin-top: 0;
+    }
+
+    .volume p {
+        font-size: 14px;
+    }
+}

@@ -396,7 +396,7 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
         this.router.navigate(['/items/add']);
     }
 
-    startEdit(item: Item): void {
+    private saveLibraryState(): void {
         history.replaceState(
             {
                 ...history.state,
@@ -416,12 +416,17 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
             },
             '',
         );
+    }
+
+    startEdit(item: Item): void {
+        this.saveLibraryState();
         this.router.navigate(
             item.itemType === ItemTypes.Book ? ['/items', item.id] : ['/items', item.id, 'edit'],
         );
     }
 
     viewShelfPlacement(item: Item): void {
+        if (this.isSeriesView()) this.saveLibraryState();
         openShelf(this.router, item);
     }
 
@@ -487,14 +492,17 @@ export class ItemsPageComponent implements AfterViewInit, OnDestroy {
     }
 
     addMissingVolume(data: MissingVolume): void {
+        this.saveLibraryState();
         this.router.navigate(['/items/add'], {
             queryParams: { prefill: 'series', ...data },
         });
     }
 
     viewSeriesDetail(seriesName: string): void {
+        this.saveLibraryState();
         this.router.navigate(['/series'], {
             queryParams: { name: seriesName },
+            state: { fromLibrary: true },
         });
     }
 

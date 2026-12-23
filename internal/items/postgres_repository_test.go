@@ -105,7 +105,7 @@ func TestPostgresRepositoryOwnerIsolation(t *testing.T) {
 		t.Fatalf("GetSeriesByName across owners = %v; want ErrNotFound", err)
 	}
 
-	if _, err := repo.RenameSeries(ctx, "Bob Saga", "Stolen Saga", alice); !errors.Is(err, ErrNotFound) {
+	if _, err := repo.UpdateSeries(ctx, "Bob Saga", SeriesUpdate{NewName: "Stolen Saga"}, alice); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("rename across owners: %v", err)
 	}
 	if cleared, err := repo.ClearSeriesName(ctx, "Bob Saga", alice); err != nil || cleared != 0 {
@@ -234,7 +234,11 @@ func TestConcurrentSeriesRenameAndSummary(t *testing.T) {
 	start := make(chan struct{})
 	results := make(chan error, 2)
 	for name, svc := range map[string]*Service{"First": a, "Second": b} {
-		go func() { <-start; _, err := svc.UpdateSeriesName(ctx, name, "Target", owner); results <- err }()
+		go func() {
+			<-start
+			_, err := svc.UpdateSeries(ctx, name, SeriesUpdate{NewName: "Target"}, owner)
+			results <- err
+		}()
 	}
 	close(start)
 	one, two := <-results, <-results
@@ -244,10 +248,10 @@ func TestConcurrentSeriesRenameAndSummary(t *testing.T) {
 	if one != nil || !errors.Is(two, ErrValidation) {
 		t.Fatalf("expected one winner and one collision: %v %v", one, two)
 	}
-	if _, err := a.UpdateSeriesName(ctx, "Missing", "Target", owner); !errors.Is(err, ErrNotFound) {
+	if _, err := a.UpdateSeries(ctx, "Missing", SeriesUpdate{NewName: "Target"}, owner); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("stale rename: %v", err)
 	}
-	if _, err := a.UpdateSeriesName(ctx, "Target", "TARGET", owner); err != nil {
+	if _, err := a.UpdateSeries(ctx, "Target", SeriesUpdate{NewName: "TARGET"}, owner); err != nil {
 		t.Fatal(err)
 	}
 	for _, include := range []bool{false, true} {
@@ -264,5 +268,57 @@ func TestConcurrentSeriesRenameAndSummary(t *testing.T) {
 	exported, err := a.List(ctx, ListOptions{OwnerID: owner, ForExport: true})
 	if err != nil || len(exported) != 6 || exported[0].CoverImage != "" {
 		t.Fatalf("export projection: %v %v", exported, err)
+	}
+}
+
+func TestUpdateSeriesVolumesIsAtomic(t *testing.T) {
+	db := testdb.Open(t)
+	owner, other := testdb.CreateOwner(t, db), testdb.CreateOwner(t, db)
+	s := NewService(NewPostgresRepository(db))
+	ctx := t.Context()
+	for _, user := range []uuid.UUID{owner, other} {
+		for _, title := range []string{"A", "B"} {
+			if _, err := s.Create(ctx, CreateItemInput{OwnerID: user, Title: title, ItemType: ItemTypeBook, SeriesName: "Old", Notes: "keep"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	get := func(name string, user uuid.UUID) SeriesSummary {
+		t.Helper()
+		v, err := s.GetSeriesByName(ctx, name, user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	a, b := get("Old", owner).Items[0], get("Old", owner).Items[1]
+	foreign := get("Old", other).Items[0]
+	first := SeriesVolume{ID: a.ID, VolumeNumber: new(2), UpdatedAt: a.UpdatedAt}
+	second := SeriesVolume{ID: b.ID, VolumeNumber: new(1), UpdatedAt: b.UpdatedAt}
+	for _, invalid := range [][]SeriesVolume{
+		{first}, {first, first}, {first, {ID: foreign.ID, UpdatedAt: foreign.UpdatedAt}},
+		{first, {ID: b.ID, UpdatedAt: b.UpdatedAt.Add(-time.Second)}},
+	} {
+		_, err := s.UpdateSeries(ctx, "Old", SeriesUpdate{NewName: "New", Volumes: &SeriesVolumes{TotalVolumes: new(2), Books: invalid}}, owner)
+		if !errors.Is(err, ErrValidation) {
+			t.Fatalf("expected rejected edit, got %v", err)
+		}
+		if orig := get("Old", owner); orig.OwnedCount != 2 || orig.TotalVolumes != nil || orig.Items[0].VolumeNumber != nil {
+			t.Fatalf("partial edit: %+v", orig)
+		}
+	}
+	changed, err := s.UpdateSeries(ctx, "Old", SeriesUpdate{NewName: "New", Volumes: &SeriesVolumes{TotalVolumes: new(2), Books: []SeriesVolume{first, second}}}, owner)
+	if err != nil || changed.Status != SeriesStatusComplete || changed.Items[0].ID != b.ID || *changed.Items[1].VolumeNumber != 2 || *changed.Items[0].TotalVolumes != 2 || changed.Items[0].Notes != "keep" {
+		t.Fatalf("saved: %+v %v", changed, err)
+	}
+	if get("Old", other).TotalVolumes != nil {
+		t.Fatal("updated other owner's series")
+	}
+	changed, err = s.UpdateSeries(ctx, "New", SeriesUpdate{NewName: "New", Volumes: &SeriesVolumes{Books: []SeriesVolume{
+		{ID: b.ID, UpdatedAt: changed.Items[0].UpdatedAt},
+		{ID: a.ID, UpdatedAt: changed.Items[1].UpdatedAt, VolumeNumber: new(3)},
+	}}}, owner)
+	if err != nil || changed.TotalVolumes != nil || changed.Items[1].VolumeNumber != nil || !slices.Equal(changed.MissingVolumes, []int{1, 2}) {
+		t.Fatalf("cleared: %+v %v", changed, err)
 	}
 }

@@ -61,7 +61,7 @@ func (h *SeriesHandler) Get(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, summary)
 }
 
-// Update renames a series.
+// Update saves the series name and optionally its volume numbers and total.
 func (h *SeriesHandler) Update(w http.ResponseWriter, r *http.Request) {
 	user := UserFromContext(r.Context())
 
@@ -71,21 +71,13 @@ func (h *SeriesHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var body struct {
-		NewName string `json:"newName"`
-	}
+	var body items.SeriesUpdate
 	if err := decodeJSONBody(w, r, &body); err != nil {
 		writeJSONError(w, err)
 		return
 	}
 
-	newName := strings.TrimSpace(body.NewName)
-	if newName == "" {
-		writeError(w, http.StatusBadRequest, "new series name is required")
-		return
-	}
-
-	summary, err := h.service.UpdateSeriesName(r.Context(), name, newName, user.ID)
+	summary, err := h.service.UpdateSeries(r.Context(), name, body, user.ID)
 	if err != nil {
 		switch {
 		case errors.Is(err, items.ErrNotFound):

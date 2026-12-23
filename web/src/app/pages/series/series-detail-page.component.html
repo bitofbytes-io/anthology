@@ -1,114 +1,78 @@
-<div class="page">
+<div class="desk page">
     @if (loading()) {
-        <mat-progress-bar mode="indeterminate"></mat-progress-bar>
+        <mat-progress-bar mode="indeterminate" />
     }
-
     @if (series(); as s) {
-        <header class="page-header">
-            <button mat-icon-button type="button" (click)="goBack()" aria-label="Go back">
-                <mat-icon>arrow_back</mat-icon>
+        <div class="toolbar">
+            <button mat-button type="button" (click)="goBack()" aria-label="Go back">
+                <mat-icon>arrow_back</mat-icon>Back
             </button>
-            <div class="header-content">
-                <h1>{{ s.seriesName }}</h1>
-                <div class="header-actions">
-                    <button
-                        mat-icon-button
-                        type="button"
-                        (click)="openEditDialog()"
-                        [disabled]="busy()"
-                        aria-label="Edit series"
-                    >
-                        <mat-icon>edit</mat-icon>
-                    </button>
-                    <button
-                        mat-icon-button
-                        type="button"
-                        class="delete-button"
-                        (click)="openDeleteDialog()"
-                        [disabled]="busy()"
-                        aria-label="Delete series"
-                    >
-                        <mat-icon>delete</mat-icon>
-                    </button>
-                </div>
-                <mat-chip class="status-{{ s.status }}">
-                    {{ statusLabels[s.status] }}
-                </mat-chip>
+            <button mat-stroked-button type="button" (click)="openEditDialog()" [disabled]="busy()">
+                <mat-icon>edit</mat-icon>Edit series
+            </button>
+            <button
+                mat-icon-button
+                type="button"
+                class="delete-button"
+                (click)="openDeleteDialog()"
+                [disabled]="busy()"
+                aria-label="Delete series"
+            >
+                <mat-icon>delete_outline</mat-icon>
+            </button>
+        </div>
+        <header>
+            <h1>{{ s.seriesName }}</h1>
+            <div class="summary-stats">
+                <span>{{ s.ownedCount }} owned</span>
+                @if (s.totalVolumes) {
+                    <span>{{ s.totalVolumes }} total</span>
+                }
+                @if (s.missingCount) {
+                    <span>{{ s.missingCount }} missing</span>
+                }
+                <span class="status status-{{ s.status }}">{{ statusLabel(s) }}</span>
             </div>
+            @if (!s.totalVolumes) {
+                <p class="muted">Set the total in Edit series to track completion.</p>
+            }
         </header>
-        <div class="content">
-            <mat-card class="summary-card">
-                <mat-card-header>
-                    <mat-card-title>Series Summary</mat-card-title>
-                </mat-card-header>
-                <mat-card-content>
-                    <div class="summary-stats">
-                        <div class="stat">
-                            <span class="stat-value">{{ s.ownedCount }}</span>
-                            <span class="stat-label">Owned</span>
+        @if (s.items?.length) {
+            <section>
+                <h2>Owned volumes</h2>
+                <div class="items-grid">
+                    @for (item of s.items; track item.id) {
+                        <app-item-card
+                            [showSeries]="false"
+                            [showVolume]="true"
+                            (shelfLocationClicked)="viewShelf($event)"
+                            [item]="item"
+                            (cardClicked)="editItem($event)"
+                        />
+                    }
+                </div>
+            </section>
+        }
+        @if (s.missingVolumes?.length) {
+            <section>
+                <h2>Missing volumes</h2>
+                <div class="missing-grid">
+                    @for (volume of s.missingVolumes; track volume) {
+                        <div class="missing-volume-card">
+                            <button
+                                mat-stroked-button
+                                type="button"
+                                (click)="addMissingVolume(volume)"
+                            >
+                                <mat-icon>add</mat-icon>Add Vol. {{ volume }}
+                            </button>
                         </div>
-                        @if (s.missingCount !== null && s.missingCount !== undefined) {
-                            <div class="stat">
-                                <span class="stat-value missing">{{ s.missingCount }}</span>
-                                <span class="stat-label">Missing</span>
-                            </div>
-                        }
-                        @if (s.totalVolumes !== null && s.totalVolumes !== undefined) {
-                            <div class="stat">
-                                <span class="stat-value">{{ s.totalVolumes }}</span>
-                                <span class="stat-label">Total Volumes</span>
-                            </div>
-                        }
-                    </div>
-                </mat-card-content>
-            </mat-card>
-            @if (s.items && s.items.length > 0) {
-                <section class="owned-section">
-                    <h2>Owned Volumes</h2>
-                    <div class="items-grid">
-                        @for (item of s.items; track item.id) {
-                            <app-item-card
-                                [showSeries]="false"
-                                (shelfLocationClicked)="viewShelf($event)"
-                                [item]="item"
-                                (cardClicked)="editItem($event)"
-                            ></app-item-card>
-                        }
-                    </div>
-                </section>
-            }
-            @if (s.missingVolumes && s.missingVolumes.length > 0) {
-                <section class="missing-section">
-                    <h2>Missing Volumes</h2>
-                    <div class="missing-grid">
-                        @for (volume of s.missingVolumes; track volume) {
-                            <div class="missing-volume-card">
-                                <div class="missing-volume-content">
-                                    <span class="volume-label">Volume {{ volume }}</span>
-                                    <span class="missing-label">Not in collection</span>
-                                </div>
-                                <button
-                                    mat-flat-button
-                                    color="primary"
-                                    type="button"
-                                    (click)="addMissingVolume(volume)"
-                                >
-                                    <mat-icon>add</mat-icon>
-                                    Add to Collection
-                                </button>
-                            </div>
-                        }
-                    </div>
-                </section>
-            }
-        </div>
-    }
-
-    @if (!loading() && !series()) {
-        <div class="empty-state">
-            <mat-icon>search_off</mat-icon>
-            <p>Series not found</p>
-            <button mat-stroked-button type="button" (click)="goBack()">Back to Library</button>
-        </div>
+                    }
+                </div>
+            </section>
+        }
+    } @else if (!loading()) {
+        <p>Series not found</p>
+        <button mat-stroked-button type="button" (click)="goBack()">Back to Library</button>
     }
 </div>

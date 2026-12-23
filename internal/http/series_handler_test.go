@@ -53,3 +53,21 @@ func TestSeriesHandlerUpdateRejectsOversizedBody(t *testing.T) {
 		t.Fatalf("expected status 413, got %d", rec.Code)
 	}
 }
+
+func TestSeriesUpdateInvalidNumbering(t *testing.T) {
+	handler := NewSeriesHandler(items.NewService(nil), slog.Default())
+	for _, raw := range []string{
+		`{"totalVolumes":5,"books":[]}`,
+		`{"totalVolumes":201,"books":[{}]}`,
+		`{"totalVolumes":2,"books":[{"id":"00000000-0000-0000-0000-000000000001","volumeNumber":3,"updatedAt":"2025-01-01T00:00:00Z"}]}`,
+		`{"totalVolumes":null,"books":[{"id":"00000000-0000-0000-0000-000000000001","volumeNumber":0,"updatedAt":"2025-01-01T00:00:00Z"}]}`,
+		`{"books":[{"volumeNumber":1.5}]}`,
+	} {
+		req := httptest.NewRequest(http.MethodPut, "/api/series/detail?name=Old", strings.NewReader(`{"newName":"New","volumes":`+raw+`}`))
+		rec := httptest.NewRecorder()
+		handler.Update(rec, reqWithUser(req))
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s: got %d", raw, rec.Code)
+		}
+	}
+}

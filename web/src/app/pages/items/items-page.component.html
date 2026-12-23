@@ -26,10 +26,12 @@
         </div>
     }
 
-    <div class="library-head">
+    <div class="library-head" [class.series-head]="isSeriesView()">
         <h1>
             {{ isSeriesView() ? 'Series' : 'Library' }}
-            @if (isUnfiltered() && !loading() && !isSeriesView()) {
+            @if (isSeriesView() && !loading() && !loadError()) {
+                <sup>{{ seriesData().length }}</sup>
+            } @else if (isUnfiltered() && !loading() && !isSeriesView()) {
                 <sup>{{ items().length }}</sup>
             }
         </h1>

@@ -228,6 +228,24 @@ type SeriesSummary struct {
 	MissingVolumes []int        `json:"missingVolumes,omitempty"`
 }
 
+// SeriesUpdate leaves numbering untouched when a client only sends newName.
+type SeriesUpdate struct {
+	NewName string         `json:"newName"`
+	Volumes *SeriesVolumes `json:"volumes,omitempty"`
+}
+
+// SeriesVolumes is a complete snapshot. Null numbers clear the respective fields.
+type SeriesVolumes struct {
+	TotalVolumes *int           `json:"totalVolumes"`
+	Books        []SeriesVolume `json:"books"`
+}
+
+type SeriesVolume struct {
+	ID           uuid.UUID `json:"id"`
+	VolumeNumber *int      `json:"volumeNumber"`
+	UpdatedAt    time.Time `json:"updatedAt"`
+}
+
 // SeriesListOptions describes service-level filters for listing series.
 type SeriesListOptions struct {
 	IncludeItems bool
@@ -263,7 +281,7 @@ type Repository interface {
 	FindDuplicates(ctx context.Context, input DuplicateCheckInput, ownerID uuid.UUID) ([]DuplicateMatch, error)
 	ListSeries(ctx context.Context, ownerID uuid.UUID, includeItems bool) ([]SeriesSummary, error)
 	GetSeriesByName(ctx context.Context, name string, ownerID uuid.UUID) (SeriesSummary, error)
-	// RenameSeries checks collisions and returns the renamed books atomically.
-	RenameSeries(ctx context.Context, oldName, newName string, ownerID uuid.UUID) (SeriesSummary, error)
+	// UpdateSeries checks collisions and applies the series changes atomically.
+	UpdateSeries(ctx context.Context, oldName string, changes SeriesUpdate, ownerID uuid.UUID) (SeriesSummary, error)
 	ClearSeriesName(ctx context.Context, seriesName string, ownerID uuid.UUID) (int64, error)
 }

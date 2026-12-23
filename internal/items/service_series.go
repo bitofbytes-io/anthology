@@ -79,11 +79,11 @@ func (s *Service) GetSeriesByName(ctx context.Context, name string, ownerID uuid
 	return s.enrichSeriesSummary(summary), nil
 }
 
-// UpdateSeriesName renames a series by updating series_name on all matching items.
-// Returns the updated series summary.
-func (s *Service) UpdateSeriesName(ctx context.Context, oldName, newName string, ownerID uuid.UUID) (SeriesSummary, error) {
+// UpdateSeries updates the series and recalculates gaps from the saved numbers.
+func (s *Service) UpdateSeries(ctx context.Context, oldName string, changes SeriesUpdate, ownerID uuid.UUID) (SeriesSummary, error) {
 	oldName = strings.TrimSpace(oldName)
-	newName = strings.TrimSpace(newName)
+	changes.NewName = strings.TrimSpace(changes.NewName)
+	newName := changes.NewName
 
 	if oldName == "" {
 		return SeriesSummary{}, validationErr("series name is required")
@@ -94,7 +94,30 @@ func (s *Service) UpdateSeriesName(ctx context.Context, oldName, newName string,
 	if err := validateSeriesName(newName); err != nil {
 		return SeriesSummary{}, err
 	}
-	summary, err := s.repo.RenameSeries(ctx, oldName, newName, ownerID)
+	if v := changes.Volumes; v != nil {
+		if len(v.Books) == 0 {
+			return SeriesSummary{}, validationErr("include all books when editing volumes")
+		}
+		if v.TotalVolumes != nil && (*v.TotalVolumes < 1 || *v.TotalVolumes > maxSeriesVolumes) {
+			return SeriesSummary{}, validationErr("total volumes must be between 1 and 200")
+		}
+		seen := make(map[uuid.UUID]bool, len(v.Books))
+		for _, book := range v.Books {
+			if book.ID == uuid.Nil || seen[book.ID] || book.UpdatedAt.IsZero() {
+				return SeriesSummary{}, validationErr("each book must have a unique ID and an update time")
+			}
+			seen[book.ID] = true
+			if n := book.VolumeNumber; n != nil {
+				if *n < 1 || *n > maxSeriesVolumes {
+					return SeriesSummary{}, validationErr("volume numbers must be between 1 and 200")
+				}
+				if v.TotalVolumes != nil && *n > *v.TotalVolumes {
+					return SeriesSummary{}, validationErr("volume number cannot exceed total volumes")
+				}
+			}
+		}
+	}
+	summary, err := s.repo.UpdateSeries(ctx, oldName, changes, ownerID)
 	if err != nil {
 		return SeriesSummary{}, err
 	}

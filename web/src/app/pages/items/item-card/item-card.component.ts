@@ -27,6 +27,7 @@ export class ItemCardComponent {
     @Input({ required: true }) item!: Item;
 
     @Input() showSeries = true;
+    @Input() showVolume = false;
     @Output() cardClicked = new EventEmitter<Item>();
     @Output() shelfLocationClicked = new EventEmitter<Item>();
     @Output() seriesClicked = new EventEmitter<string>();
