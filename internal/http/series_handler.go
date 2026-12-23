@@ -1,10 +1,14 @@
 package http
 
 import (
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
+
+	"github.com/google/uuid"
 
 	"anthology/internal/items"
 )
@@ -61,6 +65,40 @@ func (h *SeriesHandler) Get(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, summary)
 }
 
+// A volume edit replaces the entire snapshot. Require an explicit number or
+// null for each field so an omitted key cannot erase a saved value.
+func decodeSeriesUpdate(w http.ResponseWriter, r *http.Request) (items.SeriesUpdate, error) {
+	var body struct {
+		NewName string `json:"newName"`
+		Volumes *struct {
+			TotalVolumes json.RawMessage `json:"totalVolumes"`
+			Books        []struct {
+				ID           uuid.UUID       `json:"id"`
+				VolumeNumber json.RawMessage `json:"volumeNumber"`
+				UpdatedAt    time.Time       `json:"updatedAt"`
+			} `json:"books"`
+		} `json:"volumes"`
+	}
+	if err := decodeJSONBody(w, r, &body); err != nil {
+		return items.SeriesUpdate{}, err
+	}
+	update := items.SeriesUpdate{NewName: body.NewName}
+	if v := body.Volumes; v != nil {
+		update.Volumes = &items.SeriesVolumes{Books: make([]items.SeriesVolume, len(v.Books))}
+		if err := json.Unmarshal(v.TotalVolumes, &update.Volumes.TotalVolumes); err != nil {
+			return items.SeriesUpdate{}, err
+		}
+		for i, b := range v.Books {
+			book := items.SeriesVolume{ID: b.ID, UpdatedAt: b.UpdatedAt}
+			if err := json.Unmarshal(b.VolumeNumber, &book.VolumeNumber); err != nil {
+				return items.SeriesUpdate{}, err
+			}
+			update.Volumes.Books[i] = book
+		}
+	}
+	return update, nil
+}
+
 // Update saves the series name and optionally its volume numbers and total.
 func (h *SeriesHandler) Update(w http.ResponseWriter, r *http.Request) {
 	user := UserFromContext(r.Context())
@@ -71,8 +109,8 @@ func (h *SeriesHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var body items.SeriesUpdate
-	if err := decodeJSONBody(w, r, &body); err != nil {
+	body, err := decodeSeriesUpdate(w, r)
+	if err != nil {
 		writeJSONError(w, err)
 		return
 	}

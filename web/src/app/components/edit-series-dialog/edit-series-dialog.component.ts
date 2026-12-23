@@ -1,7 +1,20 @@
 import { seriesLength } from '../../models/item-form';
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import {
+    ChangeDetectionStrategy,
+    Component,
+    Directive,
+    ElementRef,
+    forwardRef,
+    inject,
+} from '@angular/core';
 
-import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
+import {
+    FormControl,
+    NG_VALIDATORS,
+    ReactiveFormsModule,
+    Validator,
+    Validators,
+} from '@angular/forms';
 import { A11yModule } from '@angular/cdk/a11y';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialogModule, MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
@@ -22,11 +35,32 @@ function volumeControl(initial?: number | null) {
     ]);
 }
 
+// Number inputs expose incomplete text such as "-" as an empty value. Only
+// an intentional blank should clear a previously saved number.
+@Directive({
+    selector: 'input[type=number]',
+    providers: [
+        {
+            provide: NG_VALIDATORS,
+            useExisting: forwardRef(() => VolumeInputValidator),
+            multi: true,
+        },
+    ],
+})
+class VolumeInputValidator implements Validator {
+    private readonly input = inject<ElementRef<HTMLInputElement>>(ElementRef);
+
+    validate() {
+        return this.input.nativeElement.validity.badInput ? { badInput: true } : null;
+    }
+}
+
 @Component({
     selector: 'app-edit-series-dialog',
     standalone: true,
     imports: [
         ReactiveFormsModule,
+        VolumeInputValidator,
         A11yModule,
         MatButtonModule,
         MatDialogModule,

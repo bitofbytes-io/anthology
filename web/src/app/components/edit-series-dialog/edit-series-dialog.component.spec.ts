@@ -60,6 +60,17 @@ describe(EditSeriesDialogComponent.name, () => {
         });
     });
 
+    it('rejects incomplete numeric input even when the browser reports an empty value', () => {
+        const { close, dialog, page } = render();
+        const input = page.querySelector<HTMLInputElement>('label input')!;
+        input.value = '';
+        Object.defineProperty(input, 'validity', { value: { badInput: true } });
+        input.dispatchEvent(new Event('input'));
+        expect(dialog.books[0].number.hasError('badInput')).toBe(true);
+        dialog.handleSave();
+        expect(close).not.toHaveBeenCalled();
+    });
+
     it('can clear total and individual volume numbers', () => {
         const { close, dialog } = render();
         dialog.total.setValue(null);
