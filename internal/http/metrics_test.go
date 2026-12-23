@@ -3,6 +3,7 @@ package http
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"mime/multipart"
@@ -171,5 +172,48 @@ func TestCSVUploadsAreCountedByResult(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("metrics output missing %q", want)
 		}
+	}
+}
+
+func TestCSVUploadErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		handle  func(*ItemHandler, http.ResponseWriter, *http.Request)
+		wantErr string
+		wantLog string
+	}{
+		{"import", (*ItemHandler).ImportCSV, "bulk import failed", "csv import failed"},
+		{"preview", (*ItemHandler).PreviewCSVImport, "import preview failed", "csv import preview failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			store := &csvStoreStub{listErr: errors.New("store unavailable")}
+			logger := slog.New(slog.NewTextHandler(&logs, nil))
+			handler := NewItemHandler(nil, nil, importer.NewCSVImporter(store, nil), logger)
+
+			checkError := func(csv string, status int, message, result string) {
+				t.Helper()
+				handler.metrics = metrics.New()
+				rec := httptest.NewRecorder()
+				tc.handle(handler, rec, reqWithUser(newMultipartCSVRequest(t, csv)))
+				var response map[string]string
+				if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+					t.Fatalf("decode error response: %v", err)
+				}
+				if rec.Code != status || response["error"] != message {
+					t.Errorf("got %d %s, want %d with error %q", rec.Code, rec.Body, status, message)
+				}
+				want := `anthology_uploads_total{result="` + result + `"} 1`
+				if !strings.Contains(scrapeMetrics(t, handler.metrics), want+"\n") {
+					t.Errorf("metrics output missing %q", want)
+				}
+			}
+			checkError("", http.StatusBadRequest, "invalid csv upload: file is empty", metrics.UploadInvalid)
+			checkError(validPreviewCSV, http.StatusInternalServerError, tc.wantErr, metrics.UploadError)
+
+			if !strings.Contains(logs.String(), `msg="`+tc.wantLog+`"`) {
+				t.Errorf("missing failure log %q in %s", tc.wantLog, logs.String())
+			}
+		})
 	}
 }
