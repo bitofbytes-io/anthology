@@ -234,10 +234,11 @@ type SeriesUpdate struct {
 	Volumes *SeriesVolumes `json:"volumes,omitempty"`
 }
 
-// SeriesVolumes is a complete snapshot. Null numbers clear the respective fields.
+// SeriesVolumes includes every book. Only an explicit total replaces per-book totals.
 type SeriesVolumes struct {
-	TotalVolumes *int           `json:"totalVolumes"`
-	Books        []SeriesVolume `json:"books"`
+	PreserveTotals bool           `json:"-"`
+	TotalVolumes   *int           `json:"totalVolumes"`
+	Books          []SeriesVolume `json:"books"`
 }
 
 type SeriesVolume struct {

@@ -196,6 +196,12 @@ describe(ItemsPageComponent.name, () => {
             [['/shelves', 's1'], { queryParams: { slot: 'slot1' } }],
             [['/series'], { queryParams: { name: 'Test Series' }, state: { fromLibrary: true } }],
         ]);
+        fixture.destroy();
+        listSeries.mockReturnValue(of({ series: [{ ...series, seriesName: 'Renamed' }] }));
+        const restored = TestBed.createComponent(ItemsPageComponent);
+        restored.autoDetectChanges();
+        await restored.whenStable();
+        expect([...restored.componentInstance.expandedSeries()]).toEqual(['Renamed']);
     });
 
     it('renders a cover or placeholder and only offers series navigation for a series', () => {

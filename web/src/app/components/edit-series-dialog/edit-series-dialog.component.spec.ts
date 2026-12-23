@@ -83,6 +83,16 @@ describe(EditSeriesDialogComponent.name, () => {
         expect(close).not.toHaveBeenCalled();
     });
 
+    it('leaves individual totals alone when renumbering unless the total is edited', () => {
+        const { close, dialog } = render();
+        dialog.books[1].number.setValue(2);
+        dialog.handleSave();
+        expect(close.mock.calls[0][0].volumes).not.toHaveProperty('totalVolumes');
+        dialog.total.markAsDirty();
+        dialog.handleSave();
+        expect(close.mock.calls[1][0].volumes.totalVolumes).toBe(3);
+    });
+
     it('can clear total and individual volume numbers', () => {
         const { close, dialog } = render();
         dialog.total.setValue(null);

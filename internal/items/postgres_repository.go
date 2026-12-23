@@ -552,10 +552,11 @@ func (r *PostgresRepository) UpdateSeries(ctx context.Context, oldName string, c
 		}
 		// Roll back the entire edit if any ID, membership or timestamp is stale.
 		result, err = tx.ExecContext(ctx, `UPDATE items i SET
- series_name=$3,total_volumes=$4,volume_number=b."volumeNumber",updated_at=NOW()
+ series_name=$3,total_volumes=CASE WHEN $6 THEN i.total_volumes ELSE $4 END,volume_number=b."volumeNumber",updated_at=NOW()
  FROM jsonb_to_recordset($5::jsonb) AS b(id uuid, "volumeNumber" integer, "updatedAt" timestamptz)
  WHERE i.owner_id=$1 AND i.item_type='book' AND i.series_name=$2
- AND i.id=b.id AND i.updated_at=b."updatedAt"`, ownerID, oldName, newName, v.TotalVolumes, string(books))
+ AND i.id=b.id AND i.updated_at=b."updatedAt"
+ AND ($6 IS FALSE OR i.total_volumes IS NULL OR b."volumeNumber" IS NULL OR b."volumeNumber" <= i.total_volumes)`, ownerID, oldName, newName, v.TotalVolumes, string(books), v.PreserveTotals)
 	} else {
 		result, err = tx.ExecContext(ctx, `UPDATE items SET series_name=$3,updated_at=NOW() WHERE owner_id=$1 AND item_type='book' AND series_name=$2`, ownerID, oldName, newName)
 	}
@@ -572,6 +573,20 @@ func (r *PostgresRepository) UpdateSeries(ctx context.Context, oldName string, c
 	summary, err := getSeries(ctx, tx, newName, ownerID)
 	if err != nil {
 		return SeriesSummary{}, err
+	}
+	// Older API instances may still change membership during a rolling update.
+	// Reject any newly visible members under either name before committing.
+	if summary.OwnedCount != count {
+		return SeriesSummary{}, validationErr(stale)
+	}
+	if oldName != newName {
+		var leftBehind bool
+		if err := tx.GetContext(ctx, &leftBehind, `SELECT EXISTS(SELECT 1 FROM items WHERE owner_id=$1 AND item_type='book' AND series_name=$2)`, ownerID, oldName); err != nil {
+			return SeriesSummary{}, err
+		}
+		if leftBehind {
+			return SeriesSummary{}, validationErr(stale)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return SeriesSummary{}, err

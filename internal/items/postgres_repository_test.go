@@ -377,3 +377,25 @@ func TestSeriesEditWaitsForPendingAddition(t *testing.T) {
 		t.Fatalf("expected both original books without a total: %+v %v", original, err)
 	}
 }
+
+func TestRenumberPreservesIndividualTotals(t *testing.T) {
+	db := testdb.Open(t)
+	owner := testdb.CreateOwner(t, db)
+	s := NewService(NewPostgresRepository(db))
+	ctx := t.Context()
+	volumes := &SeriesVolumes{PreserveTotals: true}
+	for i, total := range []*int{nil, new(3), new(5)} {
+		item, err := s.Create(ctx, CreateItemInput{OwnerID: owner, Title: "Book", ItemType: ItemTypeBook, SeriesName: "Set", TotalVolumes: total})
+		if err != nil {
+			t.Fatal(err)
+		}
+		volumes.Books = append(volumes.Books, SeriesVolume{ID: item.ID, UpdatedAt: item.UpdatedAt, VolumeNumber: new(i + 1)})
+	}
+	got, err := s.UpdateSeries(ctx, "Set", SeriesUpdate{NewName: "Set", Volumes: volumes}, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Items) != 3 || got.Items[0].TotalVolumes != nil || *got.Items[1].TotalVolumes != 3 || *got.Items[2].TotalVolumes != 5 {
+		t.Fatalf("changed individual totals: %+v", got)
+	}
+}

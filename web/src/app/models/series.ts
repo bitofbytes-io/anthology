@@ -38,7 +38,7 @@ export function seriesStatusLabel(series: SeriesSummary): string {
 export interface SeriesUpdate {
     newName: string;
     volumes?: {
-        totalVolumes: number | null;
+        totalVolumes?: number | null;
         books: { id: string; volumeNumber: number | null; updatedAt: string }[];
     };
 }

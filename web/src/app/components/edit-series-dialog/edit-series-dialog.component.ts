@@ -102,9 +102,19 @@ export class EditSeriesDialogComponent {
         );
     }
 
+    get replaceTotal(): boolean {
+        return this.total.dirty || this.total.value !== (this.data.totalVolumes ?? null);
+    }
+
+    volumeLimit(stored?: number | null): number {
+        if (!this.replaceTotal && stored != null) return stored;
+        return this.total.value ?? 200;
+    }
+
     get exceedsTotal(): boolean {
-        const total = this.total.value;
-        return total !== null && this.books.some(({ number }) => (number.value ?? 0) > total);
+        return this.books.some(
+            ({ item, number }) => (number.value ?? 0) > this.volumeLimit(item.totalVolumes),
+        );
     }
 
     get invalid(): boolean {
@@ -128,7 +138,7 @@ export class EditSeriesDialogComponent {
         const changes: SeriesUpdate = { newName };
         if (this.numberingChanged) {
             changes.volumes = {
-                totalVolumes: this.total.value,
+                ...(this.replaceTotal ? { totalVolumes: this.total.value } : {}),
                 books: this.books.map(({ item, number }) => ({
                     id: item.id,
                     volumeNumber: number.value,

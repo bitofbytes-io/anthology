@@ -39,7 +39,8 @@
                 [attr.aria-label]="'Volume number for ' + book.item.title"
                 [attr.aria-invalid]="
                     editingNumbers &&
-                    (book.number.invalid || (book.number.value ?? 0) > (total.value ?? 200))
+                    (book.number.invalid ||
+                        (book.number.value ?? 0) > volumeLimit(book.item.totalVolumes))
                 "
             />
         </label>
@@ -47,7 +48,9 @@
 </mat-dialog-content>
 <mat-dialog-actions align="end">
     @if (editingNumbers && exceedsTotal) {
-        <small role="alert">A volume number exceeds the total.</small>
+        <small role="alert"
+            >A volume exceeds its total. Adjust the number or set a new total for all books.</small
+        >
     } @else if (invalid && !nameControl.invalid && !total.invalid) {
         <small role="alert">Use whole numbers from 1 to 200 or leave blank.</small>
     }

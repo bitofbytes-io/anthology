@@ -65,8 +65,8 @@ func (h *SeriesHandler) Get(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, summary)
 }
 
-// A volume edit replaces the entire snapshot. Require an explicit number or
-// null for each field so an omitted key cannot erase a saved value.
+// Require a number or explicit null for each book. Omitting the series
+// total preserves individual totals, while explicit null clears them.
 func decodeSeriesUpdate(w http.ResponseWriter, r *http.Request) (items.SeriesUpdate, error) {
 	var body struct {
 		NewName string `json:"newName"`
@@ -85,7 +85,9 @@ func decodeSeriesUpdate(w http.ResponseWriter, r *http.Request) (items.SeriesUpd
 	update := items.SeriesUpdate{NewName: body.NewName}
 	if v := body.Volumes; v != nil {
 		update.Volumes = &items.SeriesVolumes{Books: make([]items.SeriesVolume, len(v.Books))}
-		if err := json.Unmarshal(v.TotalVolumes, &update.Volumes.TotalVolumes); err != nil {
+		if v.TotalVolumes == nil {
+			update.Volumes.PreserveTotals = true
+		} else if err := json.Unmarshal(v.TotalVolumes, &update.Volumes.TotalVolumes); err != nil {
 			return items.SeriesUpdate{}, err
 		}
 		for i, b := range v.Books {
