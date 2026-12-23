@@ -245,6 +245,8 @@ func TestItemHandlerCommitCSVImportRefusesUnsafeStore(t *testing.T) {
 // router, as the browser does, against a fake Google Books upstream.
 func TestImportReviewRoundTripThroughRouter(t *testing.T) {
 	const origin = "http://localhost:4200"
+	service, owner := newItemService(t)
+
 	var lookups atomic.Int32
 	books := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		lookups.Add(1)
@@ -253,7 +255,6 @@ func TestImportReviewRoundTripThroughRouter(t *testing.T) {
 	}))
 	defer books.Close()
 
-	service, owner := newItemService(t)
 	user := &auth.User{ID: owner, Email: "reader@example.test"}
 	authService := auth.NewService(repoWithSession(user), time.Hour, nil)
 	catalogService := catalog.NewService(books.Client(), catalog.WithGoogleBooksBaseURL(books.URL))
