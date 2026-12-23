@@ -98,3 +98,25 @@ func decodeFields(fields map[string]json.RawMessage, dst *Item) error {
 	}
 	return json.Unmarshal(data, dst)
 }
+
+// cloneItem returns a copy of item that shares no pointer fields with it.
+func cloneItem(item Item) Item {
+	item.ReleaseYear = clonePtr(item.ReleaseYear)
+	item.PageCount = clonePtr(item.PageCount)
+	item.CurrentPage = clonePtr(item.CurrentPage)
+	item.Rating = clonePtr(item.Rating)
+	item.RetailPriceUsd = clonePtr(item.RetailPriceUsd)
+	item.ReadAt = clonePtr(item.ReadAt)
+	item.VolumeNumber = clonePtr(item.VolumeNumber)
+	item.TotalVolumes = clonePtr(item.TotalVolumes)
+	item.ShelfPlacement = clonePtr(item.ShelfPlacement)
+	return item
+}
+
+func clonePtr[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}

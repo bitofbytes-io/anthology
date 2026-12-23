@@ -16,24 +16,25 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"anthology/internal/auth"
 	"anthology/internal/catalog"
 	"anthology/internal/config"
 	"anthology/internal/importer"
 	"anthology/internal/items"
 	"anthology/internal/metrics"
+	"anthology/internal/platform/testdb"
 )
 
-func newReviewHandler(t *testing.T, lookups importer.CatalogLookup) (*ItemHandler, *items.Service) {
-	t.Helper()
-	service := items.NewService(items.NewInMemoryRepository(nil))
+func newPreviewHandler(store importer.ItemStore) *ItemHandler {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return NewItemHandler(service, nil, importer.NewCSVImporter(service, lookups), logger), service
+	return NewItemHandler(nil, nil, importer.NewCSVImporter(store, nil), logger)
 }
 
-func ownedItems(t *testing.T, service *items.Service) []items.Item {
+func ownedItems(t *testing.T, service *items.Service, owner uuid.UUID) []items.Item {
 	t.Helper()
-	list, err := service.List(context.Background(), items.ListOptions{OwnerID: testOwnerID})
+	list, err := service.List(context.Background(), items.ListOptions{OwnerID: owner})
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -41,7 +42,8 @@ func ownedItems(t *testing.T, service *items.Service) []items.Item {
 }
 
 func TestItemHandlerPreviewCSVImportReportsNonFinitePricesPerRow(t *testing.T) {
-	handler, service := newReviewHandler(t, nil)
+	store := &csvStoreStub{}
+	handler := newPreviewHandler(store)
 	csv := strings.Join([]string{
 		"title,creator,itemType,releaseYear,pageCount,isbn13,isbn10,description,coverImage,notes,retailPriceUsd",
 		"Valid,,book,,,,,,,,12.34",
@@ -72,7 +74,7 @@ func TestItemHandlerPreviewCSVImportReportsNonFinitePricesPerRow(t *testing.T) {
 			t.Fatalf("row %d: got %s %q", row.Row, row.Status, row.Problem)
 		}
 	}
-	if got := len(ownedItems(t, service)); got != 0 {
+	if got := len(store.items); got != 0 {
 		t.Fatalf("preview saved %d items", got)
 	}
 }
@@ -80,7 +82,7 @@ func TestItemHandlerPreviewCSVImportReportsNonFinitePricesPerRow(t *testing.T) {
 const validPreviewCSV = "title,creator,itemType,releaseYear,pageCount,isbn13,isbn10,description,coverImage,notes\nTitle,,book,,,,,,,Notes"
 
 func TestItemHandlerPreviewCSVImportValidatesFiles(t *testing.T) {
-	handler, _ := newReviewHandler(t, nil)
+	handler := newPreviewHandler(&csvStoreStub{})
 	rec := httptest.NewRecorder()
 	handler.PreviewCSVImport(rec, reqWithUser(newMultipartCSVRequest(t, "title,itemType\nbad,csv\n")))
 	if rec.Code != http.StatusBadRequest {
@@ -102,7 +104,7 @@ func TestItemHandlerPreviewCSVImportValidatesFiles(t *testing.T) {
 }
 
 func TestItemHandlerPreviewCSVImportRejectsOversizedMultipartRequest(t *testing.T) {
-	handler, _ := newReviewHandler(t, nil)
+	handler := newPreviewHandler(&csvStoreStub{})
 	handler.metrics = metrics.New()
 
 	// Exceed the request limit without exceeding the CSV file limit.
@@ -144,21 +146,22 @@ func TestItemHandlerPreviewCSVImportRejectsOversizedMultipartRequest(t *testing.
 	}
 }
 
-func commitRequest(body string) *http.Request {
+func commitRequest(owner uuid.UUID, body string) *http.Request {
 	req := httptest.NewRequest(http.MethodPost, csvImportCommitPath, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	return reqWithUser(req)
+	return reqWithOwner(req, owner)
 }
 
 func TestItemHandlerCommitCSVImportSavesReviewedItems(t *testing.T) {
-	handler, service := newReviewHandler(t, nil)
+	service, owner := newItemService(t)
+	handler := NewItemHandler(service, nil, importer.NewCSVImporter(service, nil), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	body := `{"rows":[
 		{"row":3,"item":{"title":"Reviewed","creator":"Author","itemType":"book","googleVolumeId":"vol-1","createdAt":"2024-01-01T00:00:00Z"}},
 		{"row":2,"item":{"title":"Movie","itemType":"movie"}}
 	]}`
 	rec := httptest.NewRecorder()
 
-	handler.CommitCSVImport(rec, commitRequest(body))
+	handler.CommitCSVImport(rec, commitRequest(owner, body))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected status 200, got %d: %s", rec.Code, rec.Body.String())
@@ -170,12 +173,12 @@ func TestItemHandlerCommitCSVImportSavesReviewedItems(t *testing.T) {
 	if result.Added != 2 || result.Rows[0].Row != 2 || result.Rows[1].Row != 3 {
 		t.Fatalf("unexpected result: %+v", result)
 	}
-	saved := ownedItems(t, service)
+	saved := ownedItems(t, service, owner)
 	if len(saved) != 2 {
 		t.Fatalf("expected items saved for the signed-in user, got %d", len(saved))
 	}
 	idx := slices.IndexFunc(saved, func(item items.Item) bool { return item.Title == "Reviewed" })
-	if idx < 0 || saved[idx].GoogleVolumeId != "vol-1" || saved[idx].CreatedAt.Year() != 2024 {
+	if idx < 0 || saved[idx].GoogleVolumeId != "vol-1" || saved[idx].CreatedAt.UTC().Year() != 2024 {
 		t.Fatalf("reviewed fields not kept: %+v", saved)
 	}
 }
@@ -194,13 +197,14 @@ func TestItemHandlerCommitCSVImportRejectsBadRequestsBeforeSaving(t *testing.T) 
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			handler, service := newReviewHandler(t, nil)
+			service, owner := newItemService(t)
+			handler := NewItemHandler(service, nil, importer.NewCSVImporter(service, nil), slog.New(slog.NewTextHandler(io.Discard, nil)))
 			rec := httptest.NewRecorder()
-			handler.CommitCSVImport(rec, commitRequest(tc.body))
+			handler.CommitCSVImport(rec, commitRequest(owner, tc.body))
 			if rec.Code != tc.code {
 				t.Fatalf("expected status %d, got %d: %s", tc.code, rec.Code, rec.Body.String())
 			}
-			if got := len(ownedItems(t, service)); got != 0 {
+			if got := len(ownedItems(t, service, owner)); got != 0 {
 				t.Fatalf("expected nothing saved, found %d", got)
 			}
 		})
@@ -210,7 +214,7 @@ func TestItemHandlerCommitCSVImportRejectsBadRequestsBeforeSaving(t *testing.T) 
 func TestItemHandlerCommitCSVImportUnavailable(t *testing.T) {
 	handler := NewItemHandler(nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	rec := httptest.NewRecorder()
-	handler.CommitCSVImport(rec, commitRequest(`{"rows":[]}`))
+	handler.CommitCSVImport(rec, commitRequest(testOwnerID, `{"rows":[]}`))
 	if rec.Code != http.StatusNotImplemented {
 		t.Fatalf("expected status 501, got %d", rec.Code)
 	}
@@ -222,15 +226,17 @@ func TestItemHandlerCommitCSVImportUnavailable(t *testing.T) {
 }
 
 func TestItemHandlerCommitCSVImportRefusesUnsafeStore(t *testing.T) {
-	// The plain Repository interface hides the in-memory exclusive inserts.
-	service := items.NewService(struct{ items.Repository }{items.NewInMemoryRepository(nil)})
+	// The plain Repository interface hides exclusive inserts.
+	db := testdb.Open(t)
+	owner := testdb.CreateOwner(t, db)
+	service := items.NewService(struct{ items.Repository }{items.NewPostgresRepository(db)})
 	handler := NewItemHandler(service, nil, importer.NewCSVImporter(service, nil), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	rec := httptest.NewRecorder()
-	handler.CommitCSVImport(rec, commitRequest(`{"rows":[{"row":2,"item":{"title":"A","itemType":"book"}}]}`))
+	handler.CommitCSVImport(rec, commitRequest(owner, `{"rows":[{"row":2,"item":{"title":"A","itemType":"book"}}]}`))
 	if rec.Code != http.StatusNotImplemented {
 		t.Fatalf("expected status 501, got %d: %s", rec.Code, rec.Body.String())
 	}
-	if got := len(ownedItems(t, service)); got != 0 {
+	if got := len(ownedItems(t, service, owner)); got != 0 {
 		t.Fatalf("refused commit saved %d items", got)
 	}
 }
@@ -247,9 +253,9 @@ func TestImportReviewRoundTripThroughRouter(t *testing.T) {
 	}))
 	defer books.Close()
 
-	user := &auth.User{ID: testOwnerID, Email: "reader@example.test"}
+	service, owner := newItemService(t)
+	user := &auth.User{ID: owner, Email: "reader@example.test"}
 	authService := auth.NewService(repoWithSession(user), time.Hour, nil)
-	service := items.NewService(items.NewInMemoryRepository(nil))
 	catalogService := catalog.NewService(books.Client(), catalog.WithGoogleBooksBaseURL(books.URL))
 	router := NewRouter(
 		config.Config{Environment: "development", AllowedOrigins: []string{origin}},
@@ -287,7 +293,7 @@ func TestImportReviewRoundTripThroughRouter(t *testing.T) {
 	}
 
 	first := preview()
-	if got := len(ownedItems(t, service)); got != 0 {
+	if got := len(ownedItems(t, service, owner)); got != 0 {
 		t.Fatalf("preview saved %d items", got)
 	}
 	if first.Ready != 1 || first.Duplicates != 1 || first.NeedsMatch != 1 || len(first.Rows[1].Candidates) != 1 {
@@ -314,7 +320,7 @@ func TestImportReviewRoundTripThroughRouter(t *testing.T) {
 	if result.Added != 2 || lookups.Load() != lookupsBeforeCommit {
 		t.Fatalf("expected 2 added without lookups, got %+v and %d lookups", result, lookups.Load()-lookupsBeforeCommit)
 	}
-	saved := ownedItems(t, service)
+	saved := ownedItems(t, service, owner)
 	if len(saved) != 2 {
 		t.Fatalf("expected 2 saved items, got %d", len(saved))
 	}
@@ -329,7 +335,7 @@ func TestImportReviewRoutesRequireAuthAndSameOrigin(t *testing.T) {
 	const origin = "http://localhost:4200"
 	router := NewRouter(
 		config.Config{Environment: "development", AllowedOrigins: []string{origin}},
-		items.NewService(items.NewInMemoryRepository(nil)),
+		items.NewService(nil),
 		nil,
 		nil,
 		nil,
@@ -360,8 +366,9 @@ func TestImportReviewRoutesRequireAuthAndSameOrigin(t *testing.T) {
 }
 
 func TestPreviewCatalogDrafts(t *testing.T) {
-	handler, service := newReviewHandler(t, nil)
-	req := commitRequest(`{"rows":[{"source":"search","row":2,"item":{"itemType":"book","title":"  Foundation  ","createdAt":"2024-01-01T00:00:00Z"}}]}`)
+	store := &csvStoreStub{}
+	handler := newPreviewHandler(store)
+	req := commitRequest(testOwnerID, `{"rows":[{"source":"search","row":2,"item":{"itemType":"book","title":"  Foundation  ","createdAt":"2024-01-01T00:00:00Z"}}]}`)
 	req.URL.Path = "/api/items/import/drafts"
 	rec := httptest.NewRecorder()
 	handler.PreviewDrafts(rec, req)
@@ -369,7 +376,7 @@ func TestPreviewCatalogDrafts(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &results); err != nil || rec.Code != http.StatusOK || len(results) != 1 || results[0].Item.Title != "Foundation" || results[0].Item.CreatedAt != nil || len(results[0].Keys) == 0 {
 		t.Fatalf("draft preview: %d %s", rec.Code, rec.Body.String())
 	}
-	if len(ownedItems(t, service)) != 0 {
+	if len(store.items) != 0 {
 		t.Fatal("draft preview wrote items")
 	}
 }

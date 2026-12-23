@@ -311,7 +311,7 @@ func TestDirectImportReportsUnconfirmedSaveAndStops(t *testing.T) {
 		return items.Item{}, fmt.Errorf("connection lost: %w", items.ErrSaveOutcomeUnknown)
 	}
 	input := reviewHeader + "First,,book,,,,,,,,,\nSecond,,book,,,,,,,,,\n"
-	summary, err := NewCSVImporter(store, nil).Import(t.Context(), strings.NewReader(input), testOwnerID)
+	summary, err := NewCSVImporter(store, nil).Import(t.Context(), strings.NewReader(input), store.owner)
 	if err != nil || !summary.Interrupted || store.creates.Load() != 1 || len(summary.Failed) != 2 {
 		t.Fatalf("unexpected import: %+v, %v", summary, err)
 	}

@@ -1,7 +1,6 @@
 package items
 
 import (
-	"anthology/internal/platform/testdb"
 	"context"
 	"errors"
 	"slices"
@@ -12,9 +11,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// assertTargetedLookups exercises ListByIDs and FindByISBN against any
-// Repository implementation so the in-memory and Postgres repositories stay in
-// parity. ownerA and ownerB must be distinct, existing owners.
+// ownerA and ownerB must be distinct, existing owners.
 func assertTargetedLookups(t *testing.T, repo Repository, ownerA, ownerB uuid.UUID) {
 	t.Helper()
 	ctx := context.Background()
@@ -115,10 +112,6 @@ func assertTargetedLookups(t *testing.T, repo Repository, ownerA, ownerB uuid.UU
 	}
 }
 
-func TestInMemoryRepositoryTargetedLookups(t *testing.T) {
-	assertTargetedLookups(t, NewInMemoryRepository(nil), uuid.New(), uuid.New())
-}
-
 // assertLetterFiltering checks that every title counted in a histogram bucket
 // is returned by the matching letter filter, including titles that start with
 // an accented letter (counted under "#").
@@ -170,20 +163,8 @@ func assertLetterFiltering(t *testing.T, repo Repository, owner uuid.UUID) {
 	}
 }
 
-func TestInMemoryRepositoryLetterFiltering(t *testing.T) {
-	assertLetterFiltering(t, NewInMemoryRepository(nil), uuid.New())
-}
-
 func TestLibraryOrderingAndSearch(t *testing.T) {
-	t.Run("memory", func(t *testing.T) { assertLibraryOrder(t, NewInMemoryRepository(nil), uuid.New()) })
-	t.Run("postgres", func(t *testing.T) {
-		db := testdb.Open(t)
-		assertLibraryOrder(t, NewPostgresRepository(db), testdb.CreateOwner(t, db))
-	})
-}
-
-func assertLibraryOrder(t *testing.T, repo Repository, owner uuid.UUID) {
-	t.Helper()
+	repo, owner := newTestRepository(t)
 	ctx := t.Context()
 	var ids []uuid.UUID
 	stamp := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)

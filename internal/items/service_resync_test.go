@@ -38,10 +38,10 @@ func newResyncCatalog(t *testing.T, onLookup func(isbn string)) *catalog.Service
 	return catalog.NewService(books.Client(), catalog.WithGoogleBooksBaseURL(books.URL))
 }
 
-func newResyncBook(t *testing.T, repo *InMemoryRepository) Item {
+func newResyncBook(t *testing.T, repo Repository, owner uuid.UUID) Item {
 	t.Helper()
 	now := time.Now().UTC()
-	item, err := repo.Create(context.Background(), Item{ID: uuid.New(), OwnerID: testOwnerID, Title: "Book", ItemType: ItemTypeBook, ISBN13: resyncISBNA, CreatedAt: now, UpdatedAt: now})
+	item, err := repo.Create(context.Background(), Item{ID: uuid.New(), OwnerID: owner, Title: "Book", ItemType: ItemTypeBook, ISBN13: resyncISBNA, CreatedAt: now, UpdatedAt: now})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -51,19 +51,19 @@ func newResyncBook(t *testing.T, repo *InMemoryRepository) Item {
 // A book turned into a game during the lookup must not get book-only fields back.
 func TestResyncMetadataRejectsItemThatStoppedBeingABook(t *testing.T) {
 	ctx := context.Background()
-	repo := NewInMemoryRepository(nil)
+	repo, owner := newTestRepository(t)
 	svc := NewService(repo)
-	item := newResyncBook(t, repo)
+	item := newResyncBook(t, repo, owner)
 	catalogSvc := newResyncCatalog(t, func(string) {
-		if _, err := svc.Update(ctx, item.ID, testOwnerID, patchOf(t, map[string]any{"itemType": ItemTypeGame})); err != nil {
+		if _, err := svc.Update(ctx, item.ID, owner, patchOf(t, map[string]any{"itemType": ItemTypeGame})); err != nil {
 			t.Errorf("concurrent update: %v", err)
 		}
 	})
 
-	if _, err := svc.ResyncMetadata(ctx, item.ID, testOwnerID, catalogSvc); !errors.Is(err, ErrValidation) {
+	if _, err := svc.ResyncMetadata(ctx, item.ID, owner, catalogSvc); !errors.Is(err, ErrValidation) {
 		t.Fatalf("ResyncMetadata = %v; want validation error", err)
 	}
-	stored, err := repo.Get(ctx, item.ID, testOwnerID)
+	stored, err := repo.Get(ctx, item.ID, owner)
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}
@@ -76,21 +76,21 @@ func TestResyncMetadataRejectsItemThatStoppedBeingABook(t *testing.T) {
 // the resync repeats the lookup for the new one.
 func TestResyncMetadataRetriesWhenIdentifiersChange(t *testing.T) {
 	ctx := context.Background()
-	repo := NewInMemoryRepository(nil)
+	repo, owner := newTestRepository(t)
 	svc := NewService(repo)
-	item := newResyncBook(t, repo)
+	item := newResyncBook(t, repo, owner)
 	var lookups []string
 	catalogSvc := newResyncCatalog(t, func(isbn string) {
 		lookups = append(lookups, isbn)
 		if len(lookups) > 1 {
 			return
 		}
-		if _, err := svc.Update(ctx, item.ID, testOwnerID, patchOf(t, map[string]any{"isbn13": resyncISBNB})); err != nil {
+		if _, err := svc.Update(ctx, item.ID, owner, patchOf(t, map[string]any{"isbn13": resyncISBNB})); err != nil {
 			t.Errorf("concurrent update: %v", err)
 		}
 	})
 
-	resynced, err := svc.ResyncMetadata(ctx, item.ID, testOwnerID, catalogSvc)
+	resynced, err := svc.ResyncMetadata(ctx, item.ID, owner, catalogSvc)
 	if err != nil {
 		t.Fatalf("ResyncMetadata: %v", err)
 	}
@@ -105,9 +105,9 @@ func TestResyncMetadataRetriesWhenIdentifiersChange(t *testing.T) {
 // A resync that keeps losing to identifier edits gives up instead of looping.
 func TestResyncMetadataGivesUpWhenIdentifiersKeepChanging(t *testing.T) {
 	ctx := context.Background()
-	repo := NewInMemoryRepository(nil)
+	repo, owner := newTestRepository(t)
 	svc := NewService(repo)
-	item := newResyncBook(t, repo)
+	item := newResyncBook(t, repo, owner)
 	lookups := 0
 	catalogSvc := newResyncCatalog(t, func(isbn string) {
 		lookups++
@@ -115,18 +115,18 @@ func TestResyncMetadataGivesUpWhenIdentifiersKeepChanging(t *testing.T) {
 		if isbn == resyncISBNA {
 			next = resyncISBNB
 		}
-		if _, err := svc.Update(ctx, item.ID, testOwnerID, patchOf(t, map[string]any{"isbn13": next})); err != nil {
+		if _, err := svc.Update(ctx, item.ID, owner, patchOf(t, map[string]any{"isbn13": next})); err != nil {
 			t.Errorf("concurrent update: %v", err)
 		}
 	})
 
-	if _, err := svc.ResyncMetadata(ctx, item.ID, testOwnerID, catalogSvc); !errors.Is(err, ErrValidation) {
+	if _, err := svc.ResyncMetadata(ctx, item.ID, owner, catalogSvc); !errors.Is(err, ErrValidation) {
 		t.Fatalf("ResyncMetadata = %v; want validation error", err)
 	}
 	if lookups != resyncAttempts {
 		t.Fatalf("lookups = %d; want %d", lookups, resyncAttempts)
 	}
-	stored, err := repo.Get(ctx, item.ID, testOwnerID)
+	stored, err := repo.Get(ctx, item.ID, owner)
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}

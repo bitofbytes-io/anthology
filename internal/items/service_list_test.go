@@ -8,7 +8,8 @@ import (
 )
 
 func TestServiceListAndHistogram(t *testing.T) {
-	svc := NewService(NewInMemoryRepository(nil))
+	repo, owner := newTestRepository(t)
+	svc := NewService(repo)
 	start := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
 	for i, input := range []CreateItemInput{
 		{Title: "Alpha", ItemType: ItemTypeBook},
@@ -19,7 +20,7 @@ func TestServiceListAndHistogram(t *testing.T) {
 		{Title: "99 Luftballons", ItemType: ItemTypeMusic},
 		{Title: "Blue", ItemType: ItemTypeMusic},
 	} {
-		input.OwnerID = testOwnerID
+		input.OwnerID = owner
 		input.CreatedAt = new(start.Add(time.Duration(i) * time.Hour))
 		if _, err := svc.Create(t.Context(), input); err != nil {
 			t.Fatalf("seed %q: %v", input.Title, err)
@@ -42,7 +43,7 @@ func TestServiceListAndHistogram(t *testing.T) {
 		{"movies cannot be read", ListOptions{ItemType: new(ItemTypeMovie), ReadingStatus: new(BookStatusRead)}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tc.opts.OwnerID = testOwnerID
+			tc.opts.OwnerID = owner
 			items, err := svc.List(t.Context(), tc.opts)
 			if err != nil {
 				t.Fatalf("list: %v", err)
@@ -66,7 +67,7 @@ func TestServiceListAndHistogram(t *testing.T) {
 		{BookStatusNone, LetterHistogram{"A": 1, "B": 1, "H": 1, "#": 2}, 5},
 	} {
 		t.Run("histogram/"+string(tc.status), func(t *testing.T) {
-			got, total, err := svc.Histogram(t.Context(), HistogramOptions{OwnerID: testOwnerID, ReadingStatus: &tc.status})
+			got, total, err := svc.Histogram(t.Context(), HistogramOptions{OwnerID: owner, ReadingStatus: &tc.status})
 			if err != nil {
 				t.Fatalf("histogram: %v", err)
 			}

@@ -13,17 +13,20 @@ import (
 	"anthology/internal/auth"
 	"anthology/internal/config"
 	"anthology/internal/items"
+	"anthology/internal/platform/testdb"
 	"anthology/internal/shelves"
 )
 
 func TestLibraryRoutes(t *testing.T) {
 	const origin = "http://localhost:4200"
-	repo := items.NewInMemoryRepository(nil)
+	db := testdb.Open(t)
+	owner := testdb.CreateOwner(t, db)
+	repo := items.NewPostgresRepository(db)
 	library := items.NewService(repo)
-	storage := shelves.NewService(shelves.NewInMemoryRepository(), repo, nil, library)
-	sessions := auth.NewService(repoWithSession(&auth.User{ID: testOwnerID, Email: "reader@example.test"}), time.Hour, nil)
+	storage := shelves.NewService(shelves.NewPostgresRepository(db), repo, nil, library)
+	sessions := auth.NewService(repoWithSession(&auth.User{ID: owner, Email: "reader@example.test"}), time.Hour, nil)
 	router := NewRouter(config.Config{Environment: "development", AllowedOrigins: []string{origin}}, library, nil, storage, sessions, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
-	shelf, err := storage.CreateShelf(t.Context(), shelves.CreateShelfInput{Name: "Study", PhotoURL: "https://example.com/shelf.jpg"}, testOwnerID)
+	shelf, err := storage.CreateShelf(t.Context(), shelves.CreateShelfInput{Name: "Study", PhotoURL: "https://example.com/shelf.jpg"}, owner)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,10 +37,10 @@ func TestLibraryRoutes(t *testing.T) {
 		}
 		return book.ID.String()
 	}
-	id, other := add(testOwnerID), add(uuid.New())
+	id, other := add(owner), add(testdb.CreateOwner(t, db))
 	location := "/shelves/" + shelf.Shelf.ID.String()
 	assignments := location + "/slots/" + shelf.Slots[0].ID.String() + "/items"
-	second, err := storage.CreateShelf(t.Context(), shelves.CreateShelfInput{Name: "Bedroom", PhotoURL: "https://example.com/shelf.jpg"}, testOwnerID)
+	second, err := storage.CreateShelf(t.Context(), shelves.CreateShelfInput{Name: "Bedroom", PhotoURL: "https://example.com/shelf.jpg"}, owner)
 	if err != nil {
 		t.Fatal(err)
 	}

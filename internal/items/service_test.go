@@ -6,14 +6,20 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"anthology/internal/platform/testdb"
 )
 
-// testOwnerID is a fixed UUID for tests
-var testOwnerID = uuid.MustParse("00000000-0000-0000-0000-000000000001")
+func newTestRepository(t *testing.T) (*PostgresRepository, uuid.UUID) {
+	t.Helper()
+	db := testdb.Open(t)
+	return NewPostgresRepository(db), testdb.CreateOwner(t, db)
+}
 
 func TestServiceCreateSetsIDAndTimestamps(t *testing.T) {
-	svc := NewService(NewInMemoryRepository(nil))
-	item, err := svc.Create(t.Context(), CreateItemInput{OwnerID: testOwnerID, Title: "Dune", ItemType: ItemTypeBook})
+	repo, owner := newTestRepository(t)
+	svc := NewService(repo)
+	item, err := svc.Create(t.Context(), CreateItemInput{OwnerID: owner, Title: "Dune", ItemType: ItemTypeBook})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -23,12 +29,13 @@ func TestServiceCreateSetsIDAndTimestamps(t *testing.T) {
 }
 
 func TestServicePreservesProvidedTimestampsUntilUpdate(t *testing.T) {
-	svc := NewService(NewInMemoryRepository(nil))
+	repo, owner := newTestRepository(t)
+	svc := NewService(repo)
 	createdAt := time.Date(2024, 2, 1, 12, 0, 0, 0, time.UTC)
 	updatedAt := time.Date(2024, 2, 2, 15, 30, 0, 0, time.UTC)
 
 	item, err := svc.Create(t.Context(), CreateItemInput{
-		OwnerID:   testOwnerID,
+		OwnerID:   owner,
 		Title:     "Timestamped",
 		ItemType:  ItemTypeBook,
 		CreatedAt: &createdAt,
@@ -45,7 +52,7 @@ func TestServicePreservesProvidedTimestampsUntilUpdate(t *testing.T) {
 		t.Fatalf("expected updatedAt to be %s", updatedAt.Format(time.RFC3339))
 	}
 
-	updated, err := svc.Update(t.Context(), item.ID, testOwnerID, patchOf(t, map[string]any{"title": "Updated"}))
+	updated, err := svc.Update(t.Context(), item.ID, owner, patchOf(t, map[string]any{"title": "Updated"}))
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}

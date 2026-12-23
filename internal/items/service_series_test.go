@@ -10,9 +10,10 @@ import (
 )
 
 func TestSeriesNameLengthCountsTrimmedCodePoints(t *testing.T) {
-	service := NewService(NewInMemoryRepository(nil))
+	repo, owner := newTestRepository(t)
+	service := NewService(repo)
 	name := strings.Repeat("📚", 200)
-	input := CreateItemInput{OwnerID: testOwnerID, ItemType: ItemTypeBook, Title: "One", SeriesName: "  " + name}
+	input := CreateItemInput{OwnerID: owner, ItemType: ItemTypeBook, Title: "One", SeriesName: "  " + name}
 	book, err := service.Create(t.Context(), input)
 	if err != nil || book.SeriesName != name {
 		t.Fatalf("create at limit: %v", err)
@@ -21,11 +22,11 @@ func TestSeriesNameLengthCountsTrimmedCodePoints(t *testing.T) {
 	if _, err := service.Create(t.Context(), input); !errors.Is(err, ErrValidation) {
 		t.Fatalf("create beyond limit: %v", err)
 	}
-	if _, err := service.UpdateSeriesName(t.Context(), name, name+"a", testOwnerID); !errors.Is(err, ErrValidation) {
+	if _, err := service.UpdateSeriesName(t.Context(), name, name+"a", owner); !errors.Is(err, ErrValidation) {
 		t.Fatalf("rename beyond limit: %v", err)
 	}
 	renamed := strings.Repeat("🌍", 200)
-	if summary, err := service.UpdateSeriesName(t.Context(), name, renamed+"  ", testOwnerID); err != nil || summary.SeriesName != renamed {
+	if summary, err := service.UpdateSeriesName(t.Context(), name, renamed+"  ", owner); err != nil || summary.SeriesName != renamed {
 		t.Fatalf("rename at limit: %v", err)
 	}
 }
@@ -33,19 +34,20 @@ func TestSeriesNameLengthCountsTrimmedCodePoints(t *testing.T) {
 func TestServiceUpdateSeriesNameReturnsUnexpectedLookupError(t *testing.T) {
 	ctx := context.Background()
 	lookupErr := errors.New("lookup failed")
-	book := Item{ID: uuid.New(), OwnerID: testOwnerID, ItemType: ItemTypeBook, SeriesName: "Old Series"}
-	repo := &seriesUpdateRepo{
-		InMemoryRepository: NewInMemoryRepository([]Item{book}),
-		lookupErr:          lookupErr,
-	}
+	base, owner := newTestRepository(t)
+	repo := &seriesUpdateRepo{Repository: base, lookupErr: lookupErr}
 	svc := NewService(repo)
+	book, err := svc.Create(ctx, CreateItemInput{OwnerID: owner, Title: "Book", ItemType: ItemTypeBook, SeriesName: "Old Series"})
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	_, err := svc.UpdateSeriesName(ctx, book.SeriesName, "New Series", testOwnerID)
+	_, err = svc.UpdateSeriesName(ctx, book.SeriesName, "New Series", owner)
 	if !errors.Is(err, lookupErr) {
 		t.Fatalf("expected lookup error to propagate, got %v", err)
 	}
 
-	stored, err := repo.Get(ctx, book.ID, testOwnerID)
+	stored, err := repo.Get(ctx, book.ID, owner)
 	if err != nil {
 		t.Fatalf("get book after lookup error: %v", err)
 	}
@@ -55,12 +57,12 @@ func TestServiceUpdateSeriesNameReturnsUnexpectedLookupError(t *testing.T) {
 }
 
 func TestServiceUpdateSeriesNameRejectsCaseInsensitiveCollision(t *testing.T) {
-	repo := NewInMemoryRepository(nil)
+	repo, owner := newTestRepository(t)
 	svc := NewService(repo)
 	ctx := context.Background()
 
 	_, err := svc.Create(ctx, CreateItemInput{
-		OwnerID:    testOwnerID,
+		OwnerID:    owner,
 		Title:      "First Book",
 		ItemType:   ItemTypeBook,
 		SeriesName: "abc",
@@ -70,7 +72,7 @@ func TestServiceUpdateSeriesNameRejectsCaseInsensitiveCollision(t *testing.T) {
 	}
 
 	_, err = svc.Create(ctx, CreateItemInput{
-		OwnerID:    testOwnerID,
+		OwnerID:    owner,
 		Title:      "Second Book",
 		ItemType:   ItemTypeBook,
 		SeriesName: "ABC",
@@ -79,15 +81,14 @@ func TestServiceUpdateSeriesNameRejectsCaseInsensitiveCollision(t *testing.T) {
 		t.Fatalf("create failed: %v", err)
 	}
 
-	_, err = svc.UpdateSeriesName(ctx, "abc", "Abc", testOwnerID)
+	_, err = svc.UpdateSeriesName(ctx, "abc", "Abc", owner)
 	if err == nil || !errors.Is(err, ErrValidation) {
 		t.Fatalf("expected validation error for case-insensitive collision, got %v", err)
 	}
 }
 
 func TestServiceEnrichSeriesSummarySetsMissingCountWhenCompleteWithoutVolumeNumbers(t *testing.T) {
-	repo := NewInMemoryRepository(nil)
-	svc := NewService(repo)
+	svc := NewService(nil)
 
 	summary := SeriesSummary{
 		SeriesName:   "Saga",
@@ -111,8 +112,7 @@ func TestServiceEnrichSeriesSummarySetsMissingCountWhenCompleteWithoutVolumeNumb
 }
 
 func TestServiceEnrichSeriesSummaryMarksIncompleteWhenTotalsExceedOwnedWithoutVolumeNumbers(t *testing.T) {
-	repo := NewInMemoryRepository(nil)
-	svc := NewService(repo)
+	svc := NewService(nil)
 
 	summary := SeriesSummary{
 		SeriesName:   "Saga",
@@ -135,7 +135,7 @@ func TestServiceEnrichSeriesSummaryMarksIncompleteWhenTotalsExceedOwnedWithoutVo
 }
 
 type seriesUpdateRepo struct {
-	*InMemoryRepository
+	Repository
 	lookupErr error
 }
 

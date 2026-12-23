@@ -6,9 +6,10 @@ import (
 )
 
 func TestServiceFindDuplicates(t *testing.T) {
-	svc := NewService(NewInMemoryRepository(nil))
+	repo, owner := newTestRepository(t)
+	svc := NewService(repo)
 	book, err := svc.Create(t.Context(), CreateItemInput{
-		OwnerID:    testOwnerID,
+		OwnerID:    owner,
 		Title:      "Clean Code",
 		ItemType:   ItemTypeBook,
 		ISBN13:     "978-0132350884",
@@ -45,7 +46,7 @@ func TestServiceFindDuplicates(t *testing.T) {
 		{"empty input", DuplicateCheckInput{}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := svc.FindDuplicates(t.Context(), tc.input, testOwnerID)
+			got, err := svc.FindDuplicates(t.Context(), tc.input, owner)
 			if err != nil {
 				t.Fatalf("find duplicates: %v", err)
 			}

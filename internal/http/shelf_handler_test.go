@@ -12,24 +12,30 @@ import (
 
 	"anthology/internal/catalog"
 	"anthology/internal/items"
+	"anthology/internal/platform/testdb"
 	"anthology/internal/shelves"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
 
+func newShelfService(t *testing.T, lookup shelves.CatalogService) (*shelves.Service, uuid.UUID) {
+	t.Helper()
+	db := testdb.Open(t)
+	repo := items.NewPostgresRepository(db)
+	return shelves.NewService(shelves.NewPostgresRepository(db), repo, lookup, items.NewService(repo)), testdb.CreateOwner(t, db)
+}
+
 func TestShelfUpdateLayoutExplicitEmptyArray(t *testing.T) {
-	req := reqWithUser(httptest.NewRequest(http.MethodPut, "/", strings.NewReader(`{"slots":[]}`)))
-	owner := UserFromContext(req.Context()).ID
-	repo := shelves.NewInMemoryRepository()
-	shelf := shelves.Shelf{ID: uuid.New(), OwnerID: owner, Name: "Shelf"}
-	if _, err := repo.CreateShelf(context.Background(), shelf, nil, nil, nil); err != nil {
+	svc, owner := newShelfService(t, nil)
+	req := reqWithOwner(httptest.NewRequest(http.MethodPut, "/", strings.NewReader(`{"slots":[]}`)), owner)
+	created, err := svc.CreateShelf(t.Context(), shelves.CreateShelfInput{Name: "Shelf", PhotoURL: "https://example.com/shelf.jpg"}, owner)
+	if err != nil {
 		t.Fatal(err)
 	}
-	itemRepo := items.NewInMemoryRepository(nil)
-	handler := NewShelfHandler(shelves.NewService(repo, itemRepo, nil, items.NewService(itemRepo)), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler := NewShelfHandler(svc, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	route := chi.NewRouteContext()
-	route.URLParams.Add("id", shelf.ID.String())
+	route.URLParams.Add("id", created.Shelf.ID.String())
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, route))
 	recorder := httptest.NewRecorder()
 	handler.UpdateLayout(recorder, req)
@@ -48,7 +54,7 @@ func TestShelfUpdateLayoutExplicitEmptyArray(t *testing.T) {
 		}
 	}
 	for _, body := range []string{`{}`, `{"slots":null}`} {
-		bad := reqWithUser(httptest.NewRequest(http.MethodPut, "/", strings.NewReader(body)))
+		bad := reqWithOwner(httptest.NewRequest(http.MethodPut, "/", strings.NewReader(body)), owner)
 		bad = bad.WithContext(context.WithValue(bad.Context(), chi.RouteCtxKey, route))
 		recorder = httptest.NewRecorder()
 		handler.UpdateLayout(recorder, bad)
@@ -59,12 +65,11 @@ func TestShelfUpdateLayoutExplicitEmptyArray(t *testing.T) {
 }
 
 func TestShelfCreateDuplicateNameReturnsConflict(t *testing.T) {
-	repo := shelves.NewInMemoryRepository()
-	itemRepo := items.NewInMemoryRepository(nil)
-	handler := NewShelfHandler(shelves.NewService(repo, itemRepo, nil, items.NewService(itemRepo)), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	svc, owner := newShelfService(t, nil)
+	handler := NewShelfHandler(svc, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	body := `{"name":"Living room","photoUrl":"https://example.com/shelf.jpg"}`
 
-	first := reqWithUser(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)))
+	first := reqWithOwner(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)), owner)
 	recorder := httptest.NewRecorder()
 	handler.Create(recorder, first)
 	if recorder.Code != http.StatusCreated {
@@ -100,10 +105,8 @@ func TestShelfScanValidationErrorsReturnBadRequest(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			req := reqWithUser(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"isbn":"`+tt.isbn+`"}`)))
-			owner := UserFromContext(req.Context()).ID
-			itemRepo := items.NewInMemoryRepository(nil)
-			svc := shelves.NewService(shelves.NewInMemoryRepository(), itemRepo, scanCatalogStub{tt.metadata}, items.NewService(itemRepo))
+			svc, owner := newShelfService(t, scanCatalogStub{tt.metadata})
+			req := reqWithOwner(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"isbn":"`+tt.isbn+`"}`)), owner)
 			created, err := svc.CreateShelf(context.Background(), shelves.CreateShelfInput{Name: "Shelf", PhotoURL: "https://example.com/shelf.jpg"}, owner)
 			if err != nil {
 				t.Fatal(err)
