@@ -4,7 +4,7 @@ import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { EditSeriesDialogComponent } from './edit-series-dialog.component';
 
 describe(EditSeriesDialogComponent.name, () => {
-    function render() {
+    function render(totalVolumes = 3) {
         const close = vi.fn();
         const items = [
             { id: 'one', title: 'First', volumeNumber: 1, updatedAt: '2025-01-01T00:00:00Z' },
@@ -14,7 +14,7 @@ describe(EditSeriesDialogComponent.name, () => {
             providers: [
                 {
                     provide: MAT_DIALOG_DATA,
-                    useValue: { seriesName: 'Islands', totalVolumes: 3, items },
+                    useValue: { seriesName: 'Islands', totalVolumes, items },
                 },
                 { provide: MatDialogRef, useValue: { close } },
             ],
@@ -33,6 +33,18 @@ describe(EditSeriesDialogComponent.name, () => {
         dialog.nameControl.setValue('  Earthsea  ');
         dialog.handleSave();
         expect(close).toHaveBeenCalledWith({ action: 'save', newName: 'Earthsea' });
+    });
+
+    it('allows a rename when existing numbers exceed a total recorded on another book', () => {
+        const { close, dialog } = render(2);
+        dialog.nameControl.setValue('Earthsea');
+        expect(dialog.invalid).toBe(false);
+        dialog.handleSave();
+        expect(close).toHaveBeenCalledWith({ action: 'save', newName: 'Earthsea' });
+        dialog.books[0].number.setValue(2);
+        expect(dialog.invalid).toBe(true);
+        dialog.books[0].number.setValue(1);
+        expect(dialog.invalid).toBe(false);
     });
 
     it('edits the total and book numbers together and rejects impossible values', () => {

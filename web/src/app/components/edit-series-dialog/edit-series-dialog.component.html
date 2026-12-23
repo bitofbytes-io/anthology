@@ -1,3 +1,4 @@
+@let editingNumbers = numberingChanged;
 <h2 mat-dialog-title>Edit series</h2>
 <mat-dialog-content>
     <mat-form-field appearance="outline">
@@ -20,7 +21,7 @@
         <mat-label>Total volumes</mat-label>
         <input matInput type="number" inputmode="numeric" [formControl]="total" min="1" max="200" />
         <mat-hint>Leave blank if the total is unknown.</mat-hint>
-        @if (total.invalid) {
+        @if (editingNumbers && total.invalid) {
             <mat-error>Use a whole number from 1 to 200</mat-error>
         }
     </mat-form-field>
@@ -37,14 +38,15 @@
                 [formControl]="book.number"
                 [attr.aria-label]="'Volume number for ' + book.item.title"
                 [attr.aria-invalid]="
-                    book.number.invalid || (book.number.value ?? 0) > (total.value ?? 200)
+                    editingNumbers &&
+                    (book.number.invalid || (book.number.value ?? 0) > (total.value ?? 200))
                 "
             />
         </label>
     }
 </mat-dialog-content>
 <mat-dialog-actions align="end">
-    @if (exceedsTotal) {
+    @if (editingNumbers && exceedsTotal) {
         <small role="alert">A volume number exceeds the total.</small>
     } @else if (invalid && !nameControl.invalid && !total.invalid) {
         <small role="alert">Use whole numbers from 1 to 200 or leave blank.</small>

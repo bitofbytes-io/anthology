@@ -322,3 +322,58 @@ func TestUpdateSeriesVolumesIsAtomic(t *testing.T) {
 		t.Fatalf("cleared: %+v %v", changed, err)
 	}
 }
+
+func TestSeriesEditWaitsForPendingAddition(t *testing.T) {
+	db, editor := testdb.Open(t), testdb.Open(t)
+	owner := testdb.CreateOwner(t, db)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	editor.SetMaxOpenConns(1)
+	var pid int
+	if err := editor.GetContext(ctx, &pid, `SELECT pg_backend_pid()`); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService(NewPostgresRepository(editor))
+	a, err := svc.Create(ctx, CreateItemInput{OwnerID: owner, Title: "A", ItemType: ItemTypeBook, SeriesName: "Old"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := db.BeginTxx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO items (id,owner_id,title,item_type,series_name,created_at,updated_at)
+	VALUES ($1,$2,'B','book','Old',NOW(),NOW())`, uuid.New(), owner); err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() {
+		_, err := svc.UpdateSeries(ctx, "Old", SeriesUpdate{NewName: "New", Volumes: &SeriesVolumes{
+			TotalVolumes: new(2), Books: []SeriesVolume{{ID: a.ID, UpdatedAt: a.UpdatedAt, VolumeNumber: new(1)}},
+		}}, owner)
+		result <- err
+	}()
+	// Commit only once the series edit actually waits on the pending insert.
+	for waiting := false; !waiting; {
+		select {
+		case err := <-result:
+			t.Fatalf("edit bypassed pending addition: %v", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(10 * time.Millisecond):
+		}
+		if err := tx.GetContext(ctx, &waiting, `SELECT pg_backend_pid() = ANY(pg_blocking_pids($1))`, pid); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-result; !errors.Is(err, ErrValidation) {
+		t.Fatalf("expected stale edit, got %v", err)
+	}
+	if original, err := svc.GetSeriesByName(ctx, "Old", owner); err != nil || original.OwnedCount != 2 || original.TotalVolumes != nil {
+		t.Fatalf("expected both original books without a total: %+v %v", original, err)
+	}
+}

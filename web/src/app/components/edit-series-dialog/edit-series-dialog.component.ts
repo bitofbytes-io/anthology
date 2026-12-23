@@ -91,6 +91,17 @@ export class EditSeriesDialogComponent {
         number: volumeControl(item.volumeNumber),
     }));
 
+    get numberingChanged(): boolean {
+        return (
+            this.total.hasError('badInput') ||
+            this.total.value !== (this.data.totalVolumes ?? null) ||
+            this.books.some(
+                ({ item, number }) =>
+                    number.hasError('badInput') || number.value !== (item.volumeNumber ?? null),
+            )
+        );
+    }
+
     get exceedsTotal(): boolean {
         const total = this.total.value;
         return total !== null && this.books.some(({ number }) => (number.value ?? 0) > total);
@@ -99,9 +110,10 @@ export class EditSeriesDialogComponent {
     get invalid(): boolean {
         return (
             this.nameControl.invalid ||
-            this.total.invalid ||
-            this.books.some(({ number }) => number.invalid) ||
-            this.exceedsTotal
+            (this.numberingChanged &&
+                (this.total.invalid ||
+                    this.books.some(({ number }) => number.invalid) ||
+                    this.exceedsTotal))
         );
     }
 
@@ -114,10 +126,7 @@ export class EditSeriesDialogComponent {
         }
         if (this.invalid) return;
         const changes: SeriesUpdate = { newName };
-        if (
-            this.total.value !== (this.data.totalVolumes ?? null) ||
-            this.books.some(({ item, number }) => number.value !== (item.volumeNumber ?? null))
-        ) {
+        if (this.numberingChanged) {
             changes.volumes = {
                 totalVolumes: this.total.value,
                 books: this.books.map(({ item, number }) => ({

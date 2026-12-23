@@ -285,6 +285,11 @@ func (r *PostgresRepository) Update(ctx context.Context, id uuid.UUID, ownerID u
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// This edit can move a book into a series. Match the owner lock taken
+	// by an insert's foreign key check, before locking the item itself.
+	if _, err := tx.ExecContext(ctx, `SELECT id FROM users WHERE id=$1 FOR KEY SHARE`, ownerID); err != nil {
+		return Item{}, fmt.Errorf("lock item owner: %w", err)
+	}
 	var row itemRow
 	if err := tx.GetContext(ctx, &row, baseSelect+" WHERE i.id = $1 AND i.owner_id = $2 FOR UPDATE OF i", id, ownerID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -509,8 +514,9 @@ func getSeries(ctx context.Context, db sqlx.QueryerContext, name string, ownerID
 	return summarizeSeries(name, rows.toItems()), nil
 }
 
-// UpdateSeries serializes edits on the owner's row. A separate statement
-// after the lock is acquired sees the preceding transaction's committed name.
+// UpdateSeries takes FOR UPDATE to conflict with the KEY SHARE acquired by
+// inserts (items_owner_id_fkey) and individual item edits. Count members in a
+// separate statement so it sees any changes committed while waiting.
 func (r *PostgresRepository) UpdateSeries(ctx context.Context, oldName string, changes SeriesUpdate, ownerID uuid.UUID) (SeriesSummary, error) {
 	newName := changes.NewName
 	tx, err := r.db.BeginTxx(ctx, nil)
@@ -518,7 +524,7 @@ func (r *PostgresRepository) UpdateSeries(ctx context.Context, oldName string, c
 		return SeriesSummary{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `SELECT id FROM users WHERE id=$1 FOR NO KEY UPDATE`, ownerID); err != nil {
+	if _, err := tx.ExecContext(ctx, `SELECT id FROM users WHERE id=$1 FOR UPDATE`, ownerID); err != nil {
 		return SeriesSummary{}, err
 	}
 	var count int
