@@ -129,23 +129,27 @@ Tabs:
 
 ```mermaid
 sequenceDiagram
+    actor User
     participant AddItem as AddItemPageComponent
     participant Search as SearchPanelComponent
     participant Lookup as ItemLookupService
     participant API
     participant Items as ItemService
+    User->>Search: Submit search
     Search->>Lookup: lookup(query, category)
     Lookup->>API: GET /api/catalog/lookup?query&category
     API-->>Lookup: items[]
     Lookup-->>Search: Metadata
     Search-->>AddItem: lookupCompleted
+    AddItem-->>User: Show results
+    User->>AddItem: Save to library now
     AddItem->>Items: checkDuplicates
-    opt User proceeds with save
+    opt No duplicates or user confirms addition
         AddItem->>Items: create(selected draft)
         Items->>API: POST /api/items
         API-->>Items: item
         Items-->>AddItem: item
-        AddItem-->>UI: navigate '/'
+        AddItem-->>User: Return to library
     end
 ```
 
