@@ -32,7 +32,6 @@ flowchart LR
 
 ## Configuration
 
-* `DATA_STORE` (`postgres` required).
 * `DATABASE_URL` (`postgres://…`) or `DATABASE_URL_FILE`.
 * `PORT`/`HTTP_PORT` (default 8080).
 * `ALLOWED_ORIGINS` CSV list; wildcards only allowed in `APP_ENV=development`.
@@ -57,7 +56,7 @@ OAuth sessions are stored in Postgres; Postgres is required for all deployments.
 
 ## Endpoints (current)
 
-Base URL: `http://<host>:<port>`. Application endpoints under `/api/*` require the session cookie; `/health`, `/api/health`, `/ready`, and `/api/ready` remain public.
+Base URL: `http://<host>:<port>`. Health and readiness checks, Google OAuth, and session status and logout (`/api/session`) are public. Other endpoints require the session cookie.
 
 | Method | Path | Description | Handler |
 | --- | --- | --- | --- |
@@ -194,8 +193,8 @@ Catalog lookup:
 * Publish year parsed from Google Books `publishedDate` via regex; cover URLs forced to https.
 
 Shelves:
-* Layout updates require at least one slot; row/col indexes must be non-negative; slot boundaries must be within [0,1] and non-overlapping per key.
-* Slot IDs preserved when coordinates refer to existing rows/cols to keep placements stable; removed slots trigger displaced items returned to client and unplaced in persistence.
+* Layout updates require a `slots` array, which can be empty. Each slot needs a unique pair of non-negative row and column indexes and increasing bounds within [0,1] on each axis.
+* The editor sends `slotId` to keep placements when a slot moves and `newSlot` for a new slot. Removing a slot unplaces its items and returns them to the client as displaced.
 
 ## Persistence
 
@@ -209,7 +208,7 @@ Shelves:
 * `migrations/0001_baseline.sql` captures the current schema as a Goose baseline (built from a schema-only dump).
 * Future schema changes live in new Goose migrations (Up/Down) in `migrations/`.
 
-`internal/platform/migrate` embeds migrations and runs `goose.Up` on startup, tracking applied versions in `goose_db_version`.
+`migrations/embed.go` embeds the SQL files. On startup, `migrate.Apply` in `internal/platform/migrate` runs `goose.UpContext` and tracks applied versions in `goose_db_version`.
 
 ## Request flows
 
@@ -220,11 +219,11 @@ sequenceDiagram
     participant UI
     participant API as Anthology API
     participant Google
-    UI->>API: GET /api/auth/google?redirectTo=/items
-    API-->>UI: 302 Redirect to Google
+    UI->>API: GET /api/auth/google?redirectTo=/
+    API-->>UI: 307 Redirect to Google
     UI->>Google: OAuth consent
     Google-->>API: GET /api/auth/google/callback?code=...
-    API-->>UI: 302 Redirect + Set-Cookie anthology_session
+    API-->>UI: 307 Redirect + Set-Cookie anthology_session
     UI->>API: Subsequent /api/* with cookie
     API-->>UI: 200/… (authorized)
 ```
@@ -265,7 +264,7 @@ sequenceDiagram
     API-->>UI: 200 OK (nothing saved)
     Note over UI: User reviews rows and chooses editions
     UI->>API: POST /api/items/import/commit {rows: [{row, item}]}
-    API->>Importer: Commit(ctx, rows, owner)
+    API->>Importer: Commit(ctx, request, owner)
     Importer->>Items: BeginImportBatch(ctx, owner)
     Items-->>Importer: Batch holding the owner's insert lock
     Importer->>Items: Read library under lock
@@ -307,15 +306,8 @@ sequenceDiagram
 
 ## How to run locally
 
-```bash
-export DATA_STORE=postgres
-export DATABASE_URL="postgres://anthology:anthology@localhost:5432/anthology?sslmode=disable"
-export PORT=8080
-export APP_ENV=development
-export GOOGLE_BOOKS_API_KEY="your-key"
-go run ./cmd/api
-```
+Follow the [local development guide](../LOCAL_DEVELOPMENT.md) to copy `local.mk.example` to `local.mk` and configure Postgres, the Google Books API key, Google OAuth credentials, and an allowlist. Then run `make api-run` from the repository root.
 
-Health: `curl http://localhost:8080/health` or `curl http://localhost:8080/api/health`
-Readiness (includes a database ping): `curl http://localhost:8080/ready` or `curl http://localhost:8080/api/ready`
-List items (dev without OAuth): `curl http://localhost:8080/api/items`
+* Check health with `curl http://localhost:8080/health` or `curl http://localhost:8080/api/health`.
+* Check readiness, including a database ping, with `curl http://localhost:8080/ready` or `curl http://localhost:8080/api/ready`.
+* Listing items with `GET /api/items` requires a signed-in session even in development.
