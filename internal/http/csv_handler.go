@@ -1,15 +1,11 @@
 package http
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"io"
 	"mime/multipart"
 	"net/http"
 	"time"
-
-	"github.com/google/uuid"
 
 	"anthology/internal/importer"
 	"anthology/internal/metrics"
@@ -21,44 +17,12 @@ const (
 )
 
 // csvImportWriteDeadline replaces the server-wide WriteTimeout for CSV imports.
-// It outlasts the import's request context (csvImportTimeout) so the summary,
-// including rows reported as not processed when the context expires, is
-// always delivered after rows have been committed.
+// Leave time to report per-row outcomes after the request context expires.
 const csvImportWriteDeadline = csvImportTimeout + 15*time.Second
-
-// ImportCSV ingests a CSV file of catalog items.
-func (h *ItemHandler) ImportCSV(w http.ResponseWriter, r *http.Request) {
-	handleCSVUpload(h, w, r, h.importer.Import, "csv import failed", "bulk import failed",
-		func(userID uuid.UUID, summary importer.Summary) {
-			h.logger.Info("csv import completed",
-				"user_id", userID,
-				"total_rows", summary.TotalRows,
-				"imported", summary.Imported,
-				"skipped_duplicates", len(summary.SkippedDuplicates),
-				"failed", len(summary.Failed),
-			)
-		})
-}
 
 // PreviewCSVImport reports what importing an uploaded CSV would do without
 // saving anything.
 func (h *ItemHandler) PreviewCSVImport(w http.ResponseWriter, r *http.Request) {
-	handleCSVUpload(h, w, r, h.importer.Preview, "csv import preview failed", "import preview failed",
-		func(userID uuid.UUID, preview importer.Preview) {
-			h.logger.Info("csv import previewed",
-				"user_id", userID,
-				"total_rows", preview.TotalRows,
-				"ready", preview.Ready,
-				"duplicates", preview.Duplicates,
-				"needs_match", preview.NeedsMatch,
-			)
-		})
-}
-
-func handleCSVUpload[T any](h *ItemHandler, w http.ResponseWriter, r *http.Request,
-	run func(context.Context, io.Reader, uuid.UUID) (T, error),
-	logMessage, errorMessage string, logSuccess func(uuid.UUID, T),
-) {
 	user := UserFromContext(r.Context())
 	file, closeUpload, ok := h.openCSVUpload(w, r)
 	if !ok {
@@ -66,20 +30,26 @@ func handleCSVUpload[T any](h *ItemHandler, w http.ResponseWriter, r *http.Reque
 	}
 	defer closeUpload()
 
-	result, err := run(r.Context(), file, user.ID)
+	preview, err := h.importer.Preview(r.Context(), file, user.ID)
 	h.metrics.Upload(csvUploadResult(err))
 	if err != nil {
 		if errors.Is(err, importer.ErrInvalidCSV) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		h.logger.Error(logMessage, "error", err)
-		writeError(w, http.StatusInternalServerError, errorMessage)
+		h.logger.Error("csv import preview failed", "error", err)
+		writeError(w, http.StatusInternalServerError, "import preview failed")
 		return
 	}
 
-	logSuccess(user.ID, result)
-	writeJSON(w, http.StatusOK, result)
+	h.logger.Info("csv import previewed",
+		"user_id", user.ID,
+		"total_rows", preview.TotalRows,
+		"ready", preview.Ready,
+		"duplicates", preview.Duplicates,
+		"needs_match", preview.NeedsMatch,
+	)
+	writeJSON(w, http.StatusOK, preview)
 }
 
 // maxImportCommitBytes bounds a reviewed import body. It leaves room for a
@@ -188,7 +158,7 @@ func (h *ItemHandler) openCSVUpload(w http.ResponseWriter, r *http.Request) (mul
 	return file, closeUpload, true
 }
 
-// csvUploadResult maps the outcome of importing or previewing an uploaded CSV
+// csvUploadResult maps the outcome of a CSV preview
 // to an anthology_uploads_total result.
 func csvUploadResult(err error) string {
 	switch {

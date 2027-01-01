@@ -15,7 +15,7 @@ Anthology is a split-stack application with a stateless Go API and an Angular Ma
 * `internal/items` — domain logic, validation, repository interfaces.
 * `internal/shelves` — shelf management, layout definition, and item placement logic.
 * `internal/catalog` — Google Books client plus metadata aggregation helpers.
-* `internal/importer` — CSV importer used by both the HTTP endpoint and CLI tests.
+* `internal/importer` — CSV preview, draft checks, and reviewed import commits.
 * `internal/http` — request/response helpers, item handler, catalog handler, and router definitions.
 * `web/src/app` — Angular standalone application. Each feature (e.g., Add Item) lives in `pages/` with supporting services under `services/`.
 * `web/public` — static assets copied to the dist bundle, including `csv-import-template.csv` so the UI can offer a downloadable example.
@@ -35,19 +35,18 @@ Anthology is a split-stack application with a stateless Go API and an Angular Ma
 4. Results stream back to the UI, which can either quick-add an item or copy the metadata into the manual form.
 
 ### CSV import
-1. The Angular CSV tab uploads the file to `POST /api/items/import/preview`. `CSVImporter.Preview` parses the whole file, validates each row with the same rules as item creation, checks duplicates against the library, and looks up catalog editions for titleless books. Nothing is saved.
+1. The Angular import page uploads the file to `POST /api/items/import/preview`. `CSVImporter.Preview` parses the whole file, validates each row with the same rules as item creation, checks duplicates against the library, and looks up catalog editions for titleless books. Nothing is saved.
 2. The user reviews the rows, chooses editions, and deselects rows they don't want.
 3. The UI sends the selected rows, with their exact reviewed items, to `POST /api/items/import/commit`. `CSVImporter.Commit` rechecks duplicates and saves each row without catalog lookups, returning an outcome per row. The request carries everything it needs, so any API replica can handle it.
-4. `POST /api/items/import` still imports in a single request (first catalog match, no review) for existing clients.
 
 ## Data contracts
 
 * **Catalog items** — `internal/items.Item` and `web/src/app/models/item.ts` share the same fields: `title`, `creator`, `itemType`, optional `releaseYear`, `pageCount`, notes/description/ISBNs, and an optional `coverImage` (either a remote URL or a small data URI capped at 500KB).
 * **Metadata lookup** — `internal/catalog.Metadata` is mapped to the UI via `ItemLookupService` so selected previews can be passed directly to `ItemService.create`.
-* **CSV import** — The UI models in `web/src/app/models/import.ts` cover the review flow. `internal/importer.Preview` reports every data row with its row number. The UI sends selected rows in a `CommitRequest`, and `CommitResult` reports an outcome for each submitted row. The legacy single-request API returns a `Summary` with an aggregate `imported` count and row numbers only for skipped and failed entries (up to 100 of each, with `truncatedRecords` set beyond that).
+* **CSV import** — The UI models in `web/src/app/models/import.ts` cover the review flow. `internal/importer.Preview` reports every data row with its row number. The UI sends selected rows in a `CommitRequest`, and `CommitResult` reports an outcome for each submitted row.
 
 ## Testing expectations
 
-* `go test ./internal/catalog ./internal/importer ./internal/http` covers lookup, CSV enrichment, and the HTTP surface area (including the new import endpoint).
+* `go test ./internal/catalog ./internal/importer ./internal/http` covers lookup, CSV enrichment, and the HTTP surface area (including preview and commit).
 * `web/src/app/pages/add-item/add-item-page.component.spec.ts` exercises the three Add Item tabs, ensuring UI regressions are caught when importer/search behavior changes.
 * Full regression runs should also include `go test ./...` and `cd web && npm test -- --watch=false` before publishing a release.

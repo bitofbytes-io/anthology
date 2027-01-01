@@ -79,69 +79,52 @@ func TestRouterRecordsREDMetricsByRoutePattern(t *testing.T) {
 }
 
 // Both response writer wrappers must let the upload extend the connection's write deadline.
-func TestCSVImportOutlivesServerWriteTimeoutThroughMetricsMiddleware(t *testing.T) {
-	for _, path := range []string{csvImportPath, csvImportPreviewPath} {
-		t.Run(path, func(t *testing.T) {
-			m := metrics.New()
-			logger := newTestLogger()
-			lookup := slowCatalogStub{delay: 300 * time.Millisecond}
-			handler := NewItemHandler(nil, nil, importer.NewCSVImporter(&csvStoreStub{}, lookup), logger)
-			handler.metrics = m
+func TestCSVPreviewOutlivesServerWriteTimeoutThroughMetricsMiddleware(t *testing.T) {
+	m := metrics.New()
+	logger := newTestLogger()
+	lookup := slowCatalogStub{delay: 300 * time.Millisecond}
+	handler := NewItemHandler(nil, nil, importer.NewCSVImporter(&csvStoreStub{}, lookup), logger)
+	handler.metrics = m
 
-			r := chi.NewRouter()
-			r.Use(m.Middleware(r))
-			r.Use(newSlogMiddleware(logger))
-			r.Post(csvImportPath, func(w http.ResponseWriter, r *http.Request) {
-				handler.ImportCSV(w, reqWithUser(r))
-			})
-			r.Post(csvImportPreviewPath, func(w http.ResponseWriter, r *http.Request) {
-				handler.PreviewCSVImport(w, reqWithUser(r))
-			})
-			srv := httptest.NewUnstartedServer(r)
-			srv.Config.WriteTimeout = 100 * time.Millisecond
-			srv.Start()
-			defer srv.Close()
+	r := chi.NewRouter()
+	r.Use(m.Middleware(r))
+	r.Use(newSlogMiddleware(logger))
+	r.Post(csvImportPreviewPath, func(w http.ResponseWriter, r *http.Request) {
+		handler.PreviewCSVImport(w, reqWithUser(r))
+	})
+	srv := httptest.NewUnstartedServer(r)
+	srv.Config.WriteTimeout = 100 * time.Millisecond
+	srv.Start()
+	defer srv.Close()
 
-			upload := newMultipartCSVRequest(t, strings.Join([]string{
-				"title,creator,itemType,releaseYear,pageCount,isbn13,isbn10,description,coverImage,notes",
-				",,book,,,9780000000001,,,,",
-			}, "\n"))
-			resp, err := srv.Client().Post(srv.URL+path, upload.Header.Get("Content-Type"), upload.Body)
-			if err != nil {
-				t.Fatalf("response lost after server WriteTimeout: %v", err)
-			}
-			defer func() { _ = resp.Body.Close() }()
-			if resp.StatusCode != http.StatusOK {
-				t.Fatalf("expected status 200, got %d", resp.StatusCode)
-			}
-			if path == csvImportPreviewPath {
-				var preview importer.Preview
-				if err := json.NewDecoder(resp.Body).Decode(&preview); err != nil {
-					t.Fatalf("decode preview: %v", err)
-				}
-				if len(preview.Rows) != 1 || len(preview.Rows[0].Candidates) != 1 {
-					t.Fatalf("expected one candidate, got %+v", preview)
-				}
-			} else {
-				var summary importer.Summary
-				if err := json.NewDecoder(resp.Body).Decode(&summary); err != nil {
-					t.Fatalf("decode summary: %v", err)
-				}
-				if summary.Imported != 1 {
-					t.Fatalf("expected one imported row, got %+v", summary)
-				}
-			}
+	upload := newMultipartCSVRequest(t, strings.Join([]string{
+		"title,creator,itemType,releaseYear,pageCount,isbn13,isbn10,description,coverImage,notes",
+		",,book,,,9780000000001,,,,",
+	}, "\n"))
+	resp, err := srv.Client().Post(srv.URL+csvImportPreviewPath, upload.Header.Get("Content-Type"), upload.Body)
+	if err != nil {
+		t.Fatalf("response lost after server WriteTimeout: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", resp.StatusCode)
+	}
+	var preview importer.Preview
+	if err := json.NewDecoder(resp.Body).Decode(&preview); err != nil {
+		t.Fatalf("decode preview: %v", err)
+	}
+	if len(preview.Rows) != 1 || len(preview.Rows[0].Candidates) != 1 {
+		t.Fatalf("expected one candidate, got %+v", preview)
+	}
 
-			body := scrapeMetrics(t, m)
-			for _, want := range []string{
-				`http_requests_total{method="POST",route="` + path + `",status="200"} 1`,
-				`anthology_uploads_total{result="success"} 1`,
-			} {
-				if !strings.Contains(body, want) {
-					t.Errorf("metrics output missing %q", want)
-				}
-			}
-		})
+	body := scrapeMetrics(t, m)
+	for _, want := range []string{
+		`http_requests_total{method="POST",route="` + csvImportPreviewPath + `",status="200"} 1`,
+		`anthology_uploads_total{result="success"} 1`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("metrics output missing %q", want)
+		}
 	}
 }
 
@@ -150,19 +133,16 @@ func TestCSVUploadsAreCountedByResult(t *testing.T) {
 	handler := NewItemHandler(nil, nil, importer.NewCSVImporter(&csvStoreStub{}, nil), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	handler.metrics = m
 
-	handler.ImportCSV(httptest.NewRecorder(), reqWithUser(newMultipartCSVRequest(t, strings.Join([]string{
-		"title,creator,itemType,releaseYear,pageCount,isbn13,isbn10,description,coverImage,notes",
-		"Title A,Creator,book,2020,300,9780000000001,0000000001,Desc,,Notes",
-	}, "\n"))))
+	handler.PreviewCSVImport(httptest.NewRecorder(), reqWithUser(newMultipartCSVRequest(t, validPreviewCSV)))
 	handler.PreviewCSVImport(httptest.NewRecorder(), reqWithUser(newMultipartCSVRequest(t, "title,itemType\nbad,csv\n")))
 
 	var missingFile bytes.Buffer
 	writer := multipart.NewWriter(&missingFile)
 	_ = writer.WriteField("other", "value")
 	_ = writer.Close()
-	req := httptest.NewRequest(http.MethodPost, csvImportPath, &missingFile)
+	req := httptest.NewRequest(http.MethodPost, csvImportPreviewPath, &missingFile)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
-	handler.ImportCSV(httptest.NewRecorder(), reqWithUser(req))
+	handler.PreviewCSVImport(httptest.NewRecorder(), reqWithUser(req))
 
 	body := scrapeMetrics(t, m)
 	for _, want := range []string{
@@ -176,44 +156,32 @@ func TestCSVUploadsAreCountedByResult(t *testing.T) {
 }
 
 func TestCSVUploadErrors(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		handle  func(*ItemHandler, http.ResponseWriter, *http.Request)
-		wantErr string
-		wantLog string
-	}{
-		{"import", (*ItemHandler).ImportCSV, "bulk import failed", "csv import failed"},
-		{"preview", (*ItemHandler).PreviewCSVImport, "import preview failed", "csv import preview failed"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var logs bytes.Buffer
-			store := &csvStoreStub{listErr: errors.New("store unavailable")}
-			logger := slog.New(slog.NewTextHandler(&logs, nil))
-			handler := NewItemHandler(nil, nil, importer.NewCSVImporter(store, nil), logger)
+	var logs bytes.Buffer
+	store := &csvStoreStub{listErr: errors.New("store unavailable")}
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	handler := NewItemHandler(nil, nil, importer.NewCSVImporter(store, nil), logger)
 
-			checkError := func(csv string, status int, message, result string) {
-				t.Helper()
-				handler.metrics = metrics.New()
-				rec := httptest.NewRecorder()
-				tc.handle(handler, rec, reqWithUser(newMultipartCSVRequest(t, csv)))
-				var response map[string]string
-				if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
-					t.Fatalf("decode error response: %v", err)
-				}
-				if rec.Code != status || response["error"] != message {
-					t.Errorf("got %d %s, want %d with error %q", rec.Code, rec.Body, status, message)
-				}
-				want := `anthology_uploads_total{result="` + result + `"} 1`
-				if !strings.Contains(scrapeMetrics(t, handler.metrics), want+"\n") {
-					t.Errorf("metrics output missing %q", want)
-				}
-			}
-			checkError("", http.StatusBadRequest, "invalid csv upload: file is empty", metrics.UploadInvalid)
-			checkError(validPreviewCSV, http.StatusInternalServerError, tc.wantErr, metrics.UploadError)
+	checkError := func(csv string, status int, message, result string) {
+		t.Helper()
+		handler.metrics = metrics.New()
+		rec := httptest.NewRecorder()
+		handler.PreviewCSVImport(rec, reqWithUser(newMultipartCSVRequest(t, csv)))
+		var response map[string]string
+		if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+			t.Fatalf("decode error response: %v", err)
+		}
+		if rec.Code != status || response["error"] != message {
+			t.Errorf("got %d %s, want %d with error %q", rec.Code, rec.Body, status, message)
+		}
+		want := `anthology_uploads_total{result="` + result + `"} 1`
+		if !strings.Contains(scrapeMetrics(t, handler.metrics), want+"\n") {
+			t.Errorf("metrics output missing %q", want)
+		}
+	}
+	checkError("", http.StatusBadRequest, "invalid csv upload: file is empty", metrics.UploadInvalid)
+	checkError(validPreviewCSV, http.StatusInternalServerError, "import preview failed", metrics.UploadError)
 
-			if !strings.Contains(logs.String(), `msg="`+tc.wantLog+`"`) {
-				t.Errorf("missing failure log %q in %s", tc.wantLog, logs.String())
-			}
-		})
+	if !strings.Contains(logs.String(), `msg="csv import preview failed"`) {
+		t.Errorf("missing preview failure log in %s", logs.String())
 	}
 }

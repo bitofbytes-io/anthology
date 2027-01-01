@@ -1,10 +1,6 @@
 package importer
 
-import (
-	"fmt"
-
-	"anthology/internal/items"
-)
+import "anthology/internal/items"
 
 // Duplicate fields, in the order they are checked.
 const (
@@ -98,21 +94,6 @@ func (t *duplicateTracker) Matches(input items.CreateItemInput) []duplicateSourc
 		}
 	}
 	return matches
-}
-
-// Check reports whether input is a duplicate and, if so, the field that
-// matched first.
-func (t *duplicateTracker) Check(input items.CreateItemInput) (string, bool) {
-	matches := t.Matches(input)
-	if len(matches) == 0 {
-		return "", false
-	}
-	return fmt.Sprintf("duplicate %s", matches[0].field), true
-}
-
-// Add records input as imported without a row number.
-func (t *duplicateTracker) Add(input items.CreateItemInput) {
-	t.AddRow(input, 0)
 }
 
 // AddRow records input as saved (or, in a preview, as going to be saved) from

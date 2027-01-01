@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/google/uuid"
-
 	"anthology/internal/catalog"
 	"anthology/internal/items"
 )
@@ -16,26 +14,6 @@ import (
 type lookupAllowance struct {
 	ctx       context.Context
 	remaining int
-}
-
-func (i *CSVImporter) buildInput(lookups *lookupAllowance, values map[string]string, ownerID uuid.UUID) (items.CreateItemInput, rowMeta, error) {
-	draft, err := parseRow(values)
-	if err != nil {
-		return items.CreateItemInput{}, draft.meta, err
-	}
-	input := draft.input
-	input.OwnerID = ownerID
-	if draft.needsLookup {
-		candidates, err := i.lookupBook(lookups, draft.meta.identifier)
-		if err != nil {
-			return items.CreateItemInput{}, draft.meta, err
-		}
-		input, _ = mergeCatalogMetadata(input, candidates[0])
-		if input.Title == "" {
-			return items.CreateItemInput{}, draft.meta, fmt.Errorf("title is required for %s rows", input.ItemType)
-		}
-	}
-	return input, draft.meta, nil
 }
 
 // mergeCatalogMetadata fills the catalog-provided fields a titleless book row

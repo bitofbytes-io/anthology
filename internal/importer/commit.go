@@ -184,6 +184,10 @@ func (i *CSVImporter) Commit(ctx context.Context, request CommitRequest, ownerID
 	return result, nil
 }
 
+func firstIdentifier(input items.CreateItemInput) string {
+	return cmp.Or(input.ISBN13, input.ISBN10)
+}
+
 func (r *CommitResult) addUnprocessed(rows []ReviewedRow, message string) {
 	for _, row := range rows {
 		r.add(RowOutcome{

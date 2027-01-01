@@ -23,29 +23,18 @@ import (
 // cancelled and chi responds with 504 Gateway Timeout.
 const requestTimeout = 60 * time.Second
 
-// CSV import routes, which get csvImportTimeout instead of requestTimeout:
-// the single-request import, the read-only preview, and the reviewed commit.
+// CSV preview and commit get csvImportTimeout instead of requestTimeout.
 const (
-	csvImportPath        = "/api/items/import"
 	csvImportPreviewPath = "/api/items/import/preview"
 	csvImportCommitPath  = "/api/items/import/commit"
 )
 
-// csvImportTimeout bounds a CSV import request. It covers the upload (bounded by
-// the server's 15s ReadTimeout), the importer's 30s lookup budget
-// (importer.LookupBudget, spent by imports and previews), and up to 1000 row
-// inserts (imports and commits), with headroom. The import write deadline
-// (csvImportWriteDeadline) is longer still, so the summary can be written even
-// when the import is cut short.
+// Allow for the upload plus a preview's 30s lookup budget or a commit's
+// 1000 row inserts. The write deadline outlasts this timeout.
 const csvImportTimeout = 75 * time.Second
 
 func isCSVImportPath(path string) bool {
-	switch path {
-	case csvImportPath, csvImportPreviewPath, csvImportCommitPath:
-		return true
-	default:
-		return false
-	}
+	return path == csvImportPreviewPath || path == csvImportCommitPath
 }
 
 // newRequestTimeoutMiddleware applies chi's Timeout middleware, giving CSV
@@ -132,7 +121,6 @@ func NewRouter(cfg config.Config, svc *items.Service, catalogSvc *catalog.Servic
 				r.Get("/duplicates", handler.Duplicates)
 				r.Get("/export", handler.ExportCSV)
 				r.Post("/", handler.Create)
-				r.Post("/import", handler.ImportCSV)
 				r.Post("/import/drafts", handler.PreviewDrafts)
 				r.Post("/import/preview", handler.PreviewCSVImport)
 				r.Post("/import/commit", handler.CommitCSVImport)
