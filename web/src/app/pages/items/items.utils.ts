@@ -1,12 +1,5 @@
 import { Router } from '@angular/router';
-import {
-    BookStatus,
-    BOOK_STATUS_LABELS,
-    Item,
-    ItemType,
-    ItemTypes,
-    ITEM_TYPE_LABELS,
-} from '../../models';
+import { BookStatus, Item, ItemType, ItemTypes, ITEM_TYPE_LABELS } from '../../models';
 
 export interface ReadingProgress {
     current: number;
@@ -16,18 +9,6 @@ export interface ReadingProgress {
 
 export function labelFor(item: Item): string {
     return ITEM_TYPE_LABELS[item.itemType];
-}
-
-export function readingStatusLabel(item: Item): string | null {
-    if (
-        item.itemType !== ItemTypes.Book ||
-        !item.readingStatus ||
-        item.readingStatus === BookStatus.None
-    ) {
-        return null;
-    }
-
-    return BOOK_STATUS_LABELS[item.readingStatus];
 }
 
 export function readingProgress(item: Item): ReadingProgress | null {
