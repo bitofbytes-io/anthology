@@ -5,19 +5,19 @@ This note captures how the Anthology frontend applies [Material Design](https://
 ## Reference stack
 
 - **Design language:** The UI follows Material Design 3; use the Material guidance above for color, typography, and motion decisions.
-- **Component library:** [Angular Material](https://material.angular.io/) is installed via `@angular/material` and drives theming plus the component primitives (table, toolbar, snack-bar, etc.).
-- **Theme definition:** `web/src/styles.scss` imports `@angular/material` with `@use '@angular/material' as mat;` and defines the `$anthology-theme` tokens, including the Azure and Rose palettes along with the Inter/Segoe/Roboto font stack. `mat.core()`, `mat.all-component-themes()`, and `mat.all-component-typographies()` are included globally so standalone components automatically inherit the theme.
-- **Runtime configuration:** Because the UI is deployed independently of the API, `Docker/ui/entrypoint.sh` rewrites `web/dist/web/browser/assets/runtime-config.js` at container start when `NG_APP_API_URL` is present so static hosts can target any Anthology API instance without rebuilding.
+- [Angular Material](https://material.angular.io/) provides theming and components such as buttons, form fields, and snack bars.
+- `web/src/styles.scss` uses `mat.core()` and `mat.theme()` with orange and violet palettes and DM Sans typography. Both light and dark themes have compact variants.
+- At container startup, `Docker/ui/entrypoint.sh` writes `NG_APP_API_URL` to the served copy of `assets/runtime-config.js` when configured. Changing the API URL does not require rebuilding the UI.
 
 ## How the theme is applied
 
 1. `npm install` pulls Angular Material and its peer dependencies (see `web/package.json`).
-2. `web/src/main.ts` bootstraps the standalone `App` component, which imports no CSS of its own—global styles come entirely from `src/styles.scss`.
-3. Component SCSS files stay lean. Layout is mostly handled by Angular Material primitives:
-   - `ItemsPageComponent` uses `MatToolbarModule`, `MatTableModule`, `MatSnackBarModule`, `MatButtonModule`, and `MatIconModule`.
-   - `LoginPageComponent` consumes form-field, input, button, and card modules.
+2. `web/src/main.ts` bootstraps the standalone `AppComponent`. Global styles come from `web/src/styles.scss`.
+3. Standalone components import the Material controls they use.
+   - `ItemsPageComponent` imports `MatButtonModule`, `MatIcon`, and `MatProgressBarModule`.
+   - `LoginPageComponent` imports `MatButtonModule` and `MatIconModule`.
    - `ItemFormComponent` composes select, input, and button modules with Angular’s reactive forms.
-4. Icons come from Google Fonts (`Material Icons`) via the link tag in `web/src/index.html`.
+4. `web/src/styles.scss` imports Material Icons from `@fontsource/material-icons`.
 
 ## Formatting checklist
 

@@ -29,7 +29,7 @@ Anthology is a split-stack application with a stateless Go API and an Angular Ma
 4. In `APP_ENV=development`, cookies are non-secure to support localhost during OAuth.
 
 ### Metadata search
-1. `AddItemPageComponent` submits `GET /api/catalog/lookup?query=...&category=...` when the Search tab runs.
+1. On the Search tab, `SearchPanelComponent` calls `ItemLookupService.lookup` to send `GET /api/catalog/lookup?query=...&category=...`.
 2. `internal/http/catalog_handler.go` validates inputs and calls `internal/catalog.Service`.
 3. `internal/catalog.Service` queries Google Books (`/volumes?q=...`) to assemble normalized `Metadata` entries.
 4. Results stream back to the UI, which can either quick-add an item or copy the metadata into the manual form.
@@ -48,5 +48,5 @@ Anthology is a split-stack application with a stateless Go API and an Angular Ma
 ## Testing expectations
 
 * `go test ./internal/catalog ./internal/importer ./internal/http` covers lookup, CSV enrichment, and the HTTP surface area (including preview and commit).
-* `web/src/app/pages/add-item/add-item-page.component.spec.ts` exercises the three Add Item tabs, ensuring UI regressions are caught when importer/search behavior changes.
+* In `web/src/app/pages/add-item/`, `add-item-page.component.spec.ts` covers search and manual entry. `add-item-page.csv.spec.ts` checks tab switching and navigation during CSV imports.
 * Full regression runs should also include `go test ./...` and `cd web && npm test -- --watch=false` before publishing a release.

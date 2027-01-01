@@ -5,7 +5,7 @@ Snapshot of the Angular 22 Material frontend as of this commit. Covers runtime c
 ## Stack + conventions
 
 * Angular 22, standalone components, Signals (`signal`, `computed`) for local state.
-* Angular Material 3 theme (`web/src/styles.scss`), 2-space SCSS per component.
+* Angular Material 3 theme (`web/src/styles.scss`) and component-specific SCSS.
 * HTTP via `HttpClient`; services live in `web/src/app/services`.
 * Routing in `app.routes.ts`; guard enforces session.
 * API base URL resolved at runtime (meta tag, global override, or fallback).
@@ -14,9 +14,9 @@ Snapshot of the Angular 22 Material frontend as of this commit. Covers runtime c
 
 ```mermaid
 flowchart LR
-    meta[<meta name=\"anthology-api\">] --> env
     global[globalThis.NG_APP_API_URL] --> env
-    origin[window.location.origin + '/api'] --> env
+    meta["anthology-api meta tag"] --> env
+    fallback["Same-origin /api on HTTPS, localhost on HTTP"] --> env
     env[environment.apiUrl] --> services
 ```
 
@@ -30,11 +30,14 @@ Priority: `globalThis.NG_APP_API_URL` (from `assets/runtime-config.js` replaceme
     * `/items/add` → `CsvImportComponent` (Scan opens `/items/add?scan=1`)
     * `/items/add/single` → `AddItemPageComponent`
     * `/items/:id/edit` → `EditItemPageComponent`
+    * `/items/:id` → `BookDetailsComponent`
+    * `/series` → `SeriesDetailPageComponent`
     * `/shelves` → `ShelvesPageComponent`
     * `/shelves/add` → `AddShelfPageComponent`
     * `/shelves/:id` → `ShelfDetailPageComponent`
   * `/login` → `LoginPageComponent`
   * Fallback redirects to `/`.
+* `pendingWritesGuard` (`web/src/app/services/pending-writes.guard.ts`) calls the routed component’s `canDeactivate()` before leaving the import, single-item add, book details, shelf list, or shelf detail page. It allows redirects to `/login` after the session is cleared.
 * `AppShellComponent` renders the Library, Shelves, and Scan links in the header. At widths of 700px or less, the links move to a fixed bottom bar.
 
 ## Auth flow
@@ -55,32 +58,28 @@ sequenceDiagram
     participant API
     UI->>Auth: loginWithGoogle(redirectTo)
     Auth->>API: GET /api/auth/google
-    API-->>UI: 302 Redirect to Google
+    API-->>UI: 307 Redirect to Google
     UI->>API: GET /api/auth/google/callback?code=...
-    API-->>UI: 302 Redirect + Set-Cookie
+    API-->>UI: 307 Redirect + Set-Cookie
     UI->>Auth: ensureSession()
     Auth-->>UI: session=true
 ```
 
 ## Services (API clients)
 
-* `ItemService`: list/filter items, get/create/update/delete, CSV import. Normalizes form fields (numbers/dates) before sending.
-* `ItemLookupService`: `GET /catalog/lookup` for metadata search.
+* `ItemService`: list/filter items, get/create/update/delete, CSV import and export.
+* `ItemLookupService`: `GET /api/catalog/lookup` for metadata search.
 * `AuthService`: session/login/logout (above).
-* Shelves services live under `services` (detail not shown here) for layout CRUD and placements.
+* `ShelfService`: shelf creation, layout updates, and item placements.
 
 ## Feature surfaces
 
 ### Library (`ItemsPageComponent`)
 
-* Filters:
-  * Item type (`type` query)
-  * Alphabet letter (`letter`)
-  * Book status (`status` for reading states)
-  * Limit optional
-* View modes: table (default) or grid with cover thumbnails.
+* Grid (default) and table views filter by item type (`type`), reading status (`status`), and shelf status (`shelf_status`). The page searches titles, creators, and ISBNs locally.
+* Series view loads its own data through `SeriesService.list`.
 * Actions: edit item, add item, navigate to shelf placement (if present).
-* Data load: reactive to filter signals via `toObservable(computed(...))`; shows snack bar on load failure.
+* Data load: reactive to filter signals via `toObservable(computed(...))`. The page displays load errors inline.
 
 ### Add Item (`AddItemPageComponent`)
 
@@ -88,16 +87,16 @@ Tabs:
 1) **Search** (default):
    * Lookup by category (books enabled; others disabled) + query; validates length ≥3.
    * Barcode scanning: tries native `BarcodeDetector`; falls back to `@zxing/browser`; populates query then triggers lookup.
-   * Lookup uses `ItemLookupService`, maps metadata into `ItemForm` drafts. Quick add saves immediately; “Use for manual” populates manual form and switches tab.
+   * `SearchPanelComponent` uses `ItemLookupService` to build `ItemForm` drafts. “Save to library now” starts the save flow. “Use for manual entry” fills in the manual form and switches tabs.
 2) **Manual Entry**:
    * `ItemFormComponent` handles validation UI. Save delegates to `ItemService.create`; cancel returns to library.
    * Displays badge noting which query populated the draft (if coming from search).
 3) **CSV Import**:
    * Shows required columns; links `csv-import-template.csv`.
    * Preview via `ItemService.previewCsvImport` (read only), then a review list: ready rows are selected, duplicates are skipped with a comparison and an "Open existing" link, and titleless books need an explicit catalog edition. Choosing an edition re-runs the duplicate rule in the browser (`csv-import-review.ts`), so a choice can make that row or a later row a duplicate.
-   * `ItemService.commitCsvImport` sends only the selected rows with their exact reviewed items. While saving, controls are disabled, other tabs are locked, the route guard (`add-item.guard.ts`) blocks navigation, and unloading prompts. The result lists every row as added, skipped, failed, save not confirmed, or not imported.
+   * `ItemService.commitCsvImport` sends only the selected rows with their exact reviewed items. While saving, `pendingWritesGuard` blocks navigation away from the import and `CsvImportComponent` requests a browser prompt on unload. The result lists every row as added, skipped, failed, save not confirmed, or not imported.
    * If the commit request fails without a server answer (no response, gateway error), the UI says the outcome is unknown, does not retry, and offers a new preview, where saved rows show as duplicates.
-   * Handler auto-selects tab when importing or on error.
+   * `AddItemPageComponent` disables the other tabs while the CSV review is open or saving. The standalone import page at `/items/add` uses the same `CsvImportComponent`.
 
 ### Edit Item (`EditItemPageComponent`)
 
@@ -107,23 +106,21 @@ Tabs:
 ### Shelves
 
 * `ShelvesPageComponent`: lists shelf summaries with counts.
-* `AddShelfPageComponent`: create with name/description/photoUrl; uses Shelves service to POST.
+* `AddShelfPageComponent` calls `ShelfService.create` with a name, a photo URL, and an optional description.
 * `ShelfDetailPageComponent`: renders the photo-backed shelf layout.
-  * **Visual Layout Editor**: In "Edit Layout" mode, users can draw slots on the shelf photo.
-    * **Drag-and-drop**: Pointer events track start/end coordinates to define slot boundaries (normalized 0-1).
-    * **Axis locking**: Dragging significantly along one axis locks movement to X or Y to ensure clean alignment.
-    * **Form integration**: `LayoutRowGroup`/`LayoutColumnGroup` form arrays mirror the visual state, allowing fine-grained numeric adjustments.
+  * **Edit layout**: Users add or remove rows and columns in `LayoutEditorComponent`, select a slot, and drag its corners on the photo in `ShelfCanvasComponent`. Dragging mainly along one axis locks movement to that axis.
+    * The page stores rows of slots in the `layoutDraft` signal. It derives `layoutRows` for the editor and `layoutSlots` for the canvas and save request. Slot coordinates range from 0 to 1.
   * **Placement**: In "View" mode, selecting a slot shows assigned items. Users can search the catalogue to assign new items or remove existing ones.
   * **Drill-in**: Supports `?slot=<uuid>` to highlight a specific location when navigating from an item.
 
 ### Shared components
 
 * `AppShellComponent` opens the account dialog from the header. Readers can change appearance and spacing, import books, export the library, or log out. Logout calls `AuthService.logout()` and redirects to `/login`.
-* `ItemFormComponent`: reusable form for create/edit; emits `save` and `cancel`; handles reading-status-dependent inputs and cover image fields.
+* `ItemFormComponent` emits `save` and `cancelled` for create and edit forms and handles reading status and cover image fields.
 
 ## Data models (UI)
 
-* `Item` / `ItemForm` mirror API fields (`itemType`, `releaseYear`, `pageCount`, `isbn13/10`, `coverImage`, `readingStatus`, `readAt`, `notes`, `shelfPlacement` summary).
+* `Item` and `ItemForm` share fields such as `itemType`, `releaseYear`, `pageCount`, `isbn13`, `isbn10`, `coverImage`, `readingStatus`, `readAt`, and `notes`. Only `Item` includes the optional `shelfPlacement` summary.
 * `CsvImportPreview`, `CsvCommitRow`, `CsvCommitResult` (`models/import.ts`) mirror `internal/importer`'s preview and commit types.
 
 ## UI ↔ API flows
@@ -132,28 +129,39 @@ Tabs:
 
 ```mermaid
 sequenceDiagram
-    participant AddItem
-    participant LookupService
+    actor User
+    participant AddItem as AddItemPageComponent
+    participant Search as SearchPanelComponent
+    participant Lookup as ItemLookupService
     participant API
-    participant ItemSvc
-    AddItem->>LookupService: lookup(query, category)
-    LookupService->>API: GET /catalog/lookup?query&category
-    API-->>LookupService: items[]
-    AddItem->>ItemSvc: create(selected draft)
-    ItemSvc->>API: POST /items
-    API-->>ItemSvc: item
-    AddItem-->>UI: navigate '/'
+    participant Items as ItemService
+    User->>Search: Submit search
+    Search->>Lookup: lookup(query, category)
+    Lookup->>API: GET /api/catalog/lookup?query&category
+    API-->>Lookup: items[]
+    Lookup-->>Search: Metadata
+    Search-->>AddItem: lookupCompleted
+    AddItem-->>User: Show results
+    User->>AddItem: Save to library now
+    AddItem->>Items: checkDuplicates
+    opt No duplicates or user confirms addition
+        AddItem->>Items: create(selected draft)
+        Items->>API: POST /api/items
+        API-->>Items: item
+        Items-->>AddItem: item
+        AddItem-->>User: Return to library
+    end
 ```
 
 ### CSV import status
 
 ```mermaid
 flowchart LR
-    User -->|select csv| AddItem[AddItemPage CSV tab]
-    AddItem --> Preview[ItemSvc.previewCsvImport] --> PreviewAPI[/api/items/import/preview/]
+    User -->|select csv| Import[CsvImportComponent]
+    Import --> Preview[ItemService.previewCsvImport] --> PreviewAPI["/api/items/import/preview"]
     PreviewAPI -->|rows, nothing saved| Review["Review: select rows, choose editions"]
-    Review --> Commit[ItemSvc.commitCsvImport] --> CommitAPI[/api/items/import/commit/]
-    CommitAPI -->|per-row outcomes| Result["Added/Skipped/Failed/Not imported"]
+    Review --> Commit[ItemService.commitCsvImport] --> CommitAPI["/api/items/import/commit"]
+    CommitAPI -->|per-row outcomes| Result["Added/Skipped/Failed/Save not confirmed/Not imported"]
     Commit -->|no answer| Unknown["Outcome unknown: preview again"]
 ```
 
@@ -176,4 +184,4 @@ npm install
 npm start   # dev server on http://localhost:4200
 ```
 
-Ensure the API is running (default at `http://localhost:8080/api`). Configure the Google OAuth env vars so the login flow works. In `APP_ENV=development`, cookies are non-secure for localhost. To point at a different backend, set `NG_APP_API_URL` in `web/src/assets/runtime-config.js` at build/start time or update the meta tag in `web/src/index.html`.
+Ensure the API is running (default at `http://localhost:8080/api`). Configure the Google OAuth env vars so the login flow works. In `APP_ENV=development`, cookies are non-secure for localhost. To use a different backend locally, set `globalThis.NG_APP_API_URL` in `web/src/assets/runtime-config.js` or update the meta tag in `web/src/index.html`. For the UI container, set `NG_APP_API_URL` at startup.
