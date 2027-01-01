@@ -72,8 +72,8 @@ Base URL: `http://<host>:<port>`. Application endpoints under `/api/*` require t
 | GET | `/api/items/histogram` | Letter counts for alphabet rail. | `ItemHandler.Histogram` |
 | GET | `/api/items/duplicates` | Check potential duplicates by title/ISBN. | `ItemHandler.Duplicates` |
 | POST | `/api/items` | Create item. | `ItemHandler.Create` |
-| POST | `/api/items/import` | CSV upload (5 MiB limit) for single-request bulk import (kept for compatibility). | `ItemHandler.ImportCSV` |
 | POST | `/api/items/import/preview` | CSV upload (5 MiB limit); read-only review of every row. Saves nothing. | `ItemHandler.PreviewCSVImport` |
+| POST | `/api/items/import/drafts` | Normalize drafts and check for library matches without saving (JSON, 16 MiB limit). | `ItemHandler.PreviewDrafts` |
 | POST | `/api/items/import/commit` | Save reviewed rows exactly as previewed (JSON, 16 MiB limit); no catalog lookups. | `ItemHandler.CommitCSVImport` |
 | GET | `/api/items/{id}` | Get item by UUID. | `ItemHandler.Get` |
 | PUT | `/api/items/{id}` | Update mutable fields (partial). | `ItemHandler.Update` |
@@ -89,8 +89,8 @@ Base URL: `http://<host>:<port>`. Application endpoints under `/api/*` require t
 ### Error contract
 
 * JSON responses with `{"error": "<message>"}` for errors.
-* Unknown fields rejected on create/update and import commits (strict JSON decode); payload limited to 8 MiB (16 MiB for import commits).
-* CSV upload and preview return 400 on invalid/missing file, 413 on size overflow, 500 on importer errors.
+* Item creation, updates, import drafts, and commits reject unknown JSON fields. The body limit is 8 MiB for item requests and 16 MiB for drafts and commits.
+* CSV preview returns 400 on invalid/missing file, 413 on size overflow, 500 on importer errors.
 * Import commit returns 400 (`invalid import request: ...`) or 413 before saving anything; per-row problems are reported in the result instead.
 * Catalog lookup maps validation to 400, unsupported category to 400, not-found to 404, upstream failure to 502.
 
@@ -138,12 +138,6 @@ Shelf layout (`ShelfWithLayout`):
 }
 ```
 
-CSV import summary (`internal/importer.Summary`):
-
-```json
-{ "totalRows": 5, "imported": 3, "skippedDuplicates": [{ "row": 3, "title": "Dune", "identifier": "9780441172719", "reason": "duplicate isbn13" }], "failed": [{ "row": 4, "title": "", "identifier": "999", "error": "ISBN/UPC 999 is not valid" }] }
-```
-
 CSV import preview (`internal/importer.Preview`), abbreviated:
 
 ```json
@@ -175,15 +169,13 @@ Items:
 
 CSV importer:
 * Requires header columns: `title,creator,itemType,releaseYear,pageCount,isbn13,isbn10,description,coverImage,notes` (case-insensitive).
-* Empty rows skipped; per-row errors reported in `failed`.
-* Duplicate detection across title/ISBN13/ISBN10 using existing catalog + rows processed in-session.
-* Book rows with missing title but ISBN/UPC will call catalog lookup to backfill metadata; otherwise title is required.
-* Lookups are capped at 100 per import and share a 30s time budget; rows beyond either limit are reported in `failed` and can be re-imported with a title or in a smaller file.
+* Preview skips empty rows and marks rows with parse or validation problems as `needs_match`.
+* For titleless books, preview allows up to 100 ISBN lookups within 30 seconds. Rows beyond either limit are marked `needs_match`. Add a title or preview a smaller file to retry.
 * Upload capped at 5 MiB (HTTP handler).
 * Row numbers are the row in the file (header is row 1), counting blank lines and multi-line quoted values the way a spreadsheet does.
 
-CSV import preview and commit (the flow the UI uses):
-* Preview parses the whole file first, then validates and normalizes each row with `items.NormalizeCreateInput` (the same rules `items.Service.Create` applies) without writing. Rows are `ready`, `duplicate` (exact title/ISBN-13/ISBN-10 match with the owner's library or an earlier ready row of the file), or `needs_match` (a parse or validation problem, a failed lookup, or a titleless book whose catalog editions must be chosen). Titleless book rows offer every catalog result (up to 5) instead of the first; CSV values always win over catalog values, and `csvOverrides` lists where they differ. Lookups keep the 100-lookup / 30 s limits.
+CSV import preview and commit:
+* Preview parses the whole file first, then validates and normalizes each row with `items.NormalizeCreateInput` (the same rules `items.Service.Create` applies) without writing. Rows are `ready`, `duplicate` (exact title/ISBN-13/ISBN-10 match with the owner's library or an earlier ready row of the file), or `needs_match` (a parse or validation problem, a failed lookup, or a titleless book whose catalog editions must be chosen). Titleless book rows offer up to five catalog matches. CSV values always win over catalog values, and `csvOverrides` lists where they differ.
 * Commit is stateless, so any API replica can serve it: the request carries the reviewed items themselves, not a preview ID. It grants nothing beyond `POST /api/items` plus the CSV timestamp columns the import already accepts: the owner is always the signed-in user, every item is re-validated, row numbers must be unique data rows, at most 1000 rows. It never calls the catalog.
 * Commit runs inside an import batch (`items.Service.BeginImportBatch`). The batch pins a database connection and takes a session-level PostgreSQL advisory lock for the owner (`pg_try_advisory_lock(0x616e7468, <owner key>)`). Every other item insert for that owner, including ordinary `Create` (which takes the same lock with `pg_try_advisory_xact_lock` in its own transaction), waits until the batch finishes, on every API replica, because the lock lives in the shared database. Waiting is done by retrying: each attempt borrows a pooled connection, proceeds only if the lock was actually granted, and otherwise returns the connection (rolling back first for `Create`) and backs off with jitter (10–250 ms) until the request's context ends. A waiting request therefore doesn't hold a pooled connection. If a lock attempt fails without a clear answer, its connection is closed, ending the database session, so a lock granted at that moment can't leak into the pool. Retrying isn't first-come-first-served: waiters for the same owner may acquire the lock in any order. Under the lock the commit reads the owner's library once and checks each row against it and against rows saved earlier in the request, using the same exact title/ISBN-13/ISBN-10 rule as before. An overlapping commit for the same owner therefore waits, then skips rows the first one saved. Owners don't wait for each other (unless their lock keys collide, which only adds waiting). If the lock is released, the connection is returned to the pool; if not, the connection is closed, which ends the database session and drops the lock.
 * Rows are saved one at a time in row order, each as an autocommitted `INSERT … RETURNING` with no separate read-back, and reported as `added`, `skipped`, `failed` (validation error, or PostgreSQL rejected the insert, so nothing was stored), `interrupted` (the save couldn't be confirmed: the connection failed, the request ended mid-save, or the server reported a fatal or connection-level error, so the row may or may not be stored), or `unprocessed` (never attempted: the request ran out of time, a commit waited too long for another import or save for the owner, or an earlier row's save couldn't be confirmed). The commit stops at the first unconfirmed row. Counts always add up to the submitted rows. There is no rollback: rows saved before a failure stay saved.
@@ -253,27 +245,6 @@ sequenceDiagram
     API-->>UI: 201 Created + item JSON
 ```
 
-### CSV import + metadata enrichment
-
-```mermaid
-sequenceDiagram
-    participant UI
-    participant API
-    participant Importer as CSVImporter
-    participant Items as items.Service
-    participant Catalog as catalog.Service
-    UI->>API: POST /api/items/import (multipart file)
-    API->>Importer: Import(ctx, file)
-    Importer->>Items: List existing (for duplicates)
-    loop rows
-        Importer->>Catalog: Lookup ISBN (if needed)
-        Catalog-->>Importer: Metadata or error
-        Importer->>Items: Create item
-    end
-    Importer-->>API: Summary {imported/skipped/failed}
-    API-->>UI: 200 OK + summary
-```
-
 ### CSV import preview and commit
 
 ```mermaid
@@ -286,18 +257,25 @@ sequenceDiagram
     UI->>API: POST /api/items/import/preview (multipart file)
     API->>Importer: Preview(ctx, file, owner)
     Importer->>Items: List existing (read only)
-    loop rows
-        Importer->>Catalog: Lookup ISBN (titleless books only)
+    loop titleless books within lookup budget
+        Importer->>Catalog: Look up ISBN
+        Catalog-->>Importer: Editions or error
     end
     Importer-->>API: Preview {rows, statuses, candidates}
     API-->>UI: 200 OK (nothing saved)
     Note over UI: User reviews rows and chooses editions
     UI->>API: POST /api/items/import/commit {rows: [{row, item}]}
     API->>Importer: Commit(ctx, rows, owner)
-    Importer->>Items: List existing (recheck duplicates)
-    loop selected rows
-        Importer->>Items: Create item (no catalog lookup)
+    Importer->>Items: BeginImportBatch(ctx, owner)
+    Items-->>Importer: Batch holding the owner's insert lock
+    Importer->>Items: Read library under lock
+    loop selected rows in row order
+        Importer->>Importer: Validate and recheck duplicates
+        opt valid and unique
+            Importer->>Items: Save through batch (no catalog lookup)
+        end
     end
+    Importer->>Items: Close batch and release lock
     Importer-->>API: CommitResult {per-row outcomes}
     API-->>UI: 200 OK + result
 ```
@@ -322,9 +300,9 @@ sequenceDiagram
 ## Operational notes
 
 * CORS defaults: `http://localhost:4200,http://localhost:8080`; override via `ALLOWED_ORIGINS`.
-* Timeouts: Request timeout middleware 60s (75s for `POST /api/items/import`, `/import/preview`, and `/import/commit`); HTTP server read/write 15s, idle 60s. The CSV routes extend their write deadline to 90s so the response outlives the request timeout; if the import context expires, remaining rows are reported in `failed` and the summary sets `interrupted` (commits report them as `interrupted`/`unprocessed`).
+* The request timeout is 60s, or 75s for `POST /api/items/import/preview` and `POST /api/items/import/commit`. The HTTP server uses 15s read and write deadlines and a 60s idle timeout. Preview and commit extend the write deadline to 90s to allow time for the response. If a commit times out, it reports an unconfirmed save as `interrupted` and any rows it never attempted as `unprocessed`.
 * Logging: `slog` text handler; HTTP middleware logs method/path/status/duration.
-* CSV upload size guard at handler level (5 MiB); JSON max 8 MiB, 16 MiB for import commits.
+* CSV uploads have a 5 MiB limit. JSON requests have an 8 MiB limit, extended to 16 MiB for import drafts and commits.
 * Postgres is required; local dev should point at a local database.
 
 ## How to run locally

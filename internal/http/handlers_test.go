@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/csv"
-	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -19,7 +18,6 @@ import (
 
 	"anthology/internal/auth"
 	"anthology/internal/catalog"
-	"anthology/internal/importer"
 	"anthology/internal/items"
 	"anthology/internal/platform/testdb"
 	"anthology/internal/shelves"
@@ -67,68 +65,6 @@ func TestDecodeJSONBody_RejectsPayloadExceedingLimit(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "payload too large") {
 		t.Fatalf("unexpected error: %v", err)
-	}
-}
-
-func TestItemHandlerImportCSVSuccess(t *testing.T) {
-	store := &csvStoreStub{}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	importerSvc := importer.NewCSVImporter(store, nil)
-	handler := NewItemHandler(nil, nil, importerSvc, logger)
-	req := newMultipartCSVRequest(t, strings.Join([]string{
-		"title,creator,itemType,releaseYear,pageCount,isbn13,isbn10,description,coverImage,notes",
-		"Title A,Creator,book,2020,300,9780000000001,0000000001,Desc,,Notes",
-		"Title B,Director,movie,,,,,,,",
-	}, "\n"))
-	req = reqWithUser(req)
-	rec := httptest.NewRecorder()
-
-	handler.ImportCSV(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected status 200, got %d", rec.Code)
-	}
-
-	var summary importer.Summary
-	if err := json.Unmarshal(rec.Body.Bytes(), &summary); err != nil {
-		t.Fatalf("response should decode: %v", err)
-	}
-
-	if summary.Imported != 2 || summary.TotalRows != 2 {
-		t.Fatalf("expected summary to be returned, got %+v", summary)
-	}
-
-	if len(store.items) != 2 {
-		t.Fatalf("expected importer to persist rows, got %d", len(store.items))
-	}
-}
-
-func TestItemHandlerImportCSVValidationError(t *testing.T) {
-	store := &csvStoreStub{}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	importerSvc := importer.NewCSVImporter(store, nil)
-	handler := NewItemHandler(nil, nil, importerSvc, logger)
-	req := newMultipartCSVRequest(t, "title,itemType\nbad,csv\n")
-	req = reqWithUser(req)
-	rec := httptest.NewRecorder()
-
-	handler.ImportCSV(rec, req)
-
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("expected status 400, got %d", rec.Code)
-	}
-}
-
-func TestItemHandlerImportCSVUnavailable(t *testing.T) {
-	handler := NewItemHandler(nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	req := newMultipartCSVRequest(t, "title\nA\n")
-	req = reqWithUser(req)
-	rec := httptest.NewRecorder()
-
-	handler.ImportCSV(rec, req)
-
-	if rec.Code != http.StatusNotImplemented {
-		t.Fatalf("expected status 501, got %d", rec.Code)
 	}
 }
 
@@ -223,7 +159,7 @@ func newMultipartCSVRequest(t *testing.T, csv string) *http.Request {
 		t.Fatalf("failed to write csv: %v", err)
 	}
 	_ = writer.Close()
-	req := httptest.NewRequest(http.MethodPost, "/api/items/import", body)
+	req := httptest.NewRequest(http.MethodPost, csvImportPreviewPath, body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	return req
 }
@@ -250,23 +186,13 @@ func reqWithOwner(req *http.Request, owner uuid.UUID) *http.Request {
 }
 
 type csvStoreStub struct {
-	items   []items.Item
+	ownerID uuid.UUID
 	listErr error
 }
 
-func (s *csvStoreStub) Create(ctx context.Context, input items.CreateItemInput) (items.Item, error) {
-	item := items.Item{ID: uuid.New(), Title: input.Title, Creator: input.Creator, ItemType: input.ItemType}
-	s.items = append(s.items, item)
-	return item, nil
-}
-
-func (s *csvStoreStub) List(ctx context.Context, opts items.ListOptions) ([]items.Item, error) {
-	if s.listErr != nil {
-		return nil, s.listErr
-	}
-	itemsCopy := make([]items.Item, len(s.items))
-	copy(itemsCopy, s.items)
-	return itemsCopy, nil
+func (s *csvStoreStub) List(_ context.Context, opts items.ListOptions) ([]items.Item, error) {
+	s.ownerID = opts.OwnerID
+	return nil, s.listErr
 }
 
 type exportRepoStub struct {

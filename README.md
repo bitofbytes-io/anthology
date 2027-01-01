@@ -121,7 +121,7 @@ The API serves Prometheus metrics at `GET /metrics` on a separate internal liste
 - `http_requests_total` and `http_request_duration_seconds`, labelled by `method`, chi route pattern (`route`, for example `/api/items/{id}`; requests matching no route are `unmatched`), and `status`. `/health`, `/ready`, and `/metrics` are not counted.
 - `go_sql_*` connection pool stats for the Postgres pool (`db_name="anthology"`).
 - `anthology_oauth_failures_total{provider,reason}`: Google sign-ins that did not end in a session (the only way to log in). Reasons are bounded to `state` (invalid state or missing code), `provider_denied` (provider error or cancellation), `exchange` (token exchange failure), `not_allowed` (unverified or disallowed account), and `internal` (state generation, user persistence, or session failure). Alert only on server-side `reason=~"exchange|internal"`; unknown reasons normalize to `internal` and unknown providers to `unknown`. No email addresses or raw error text become labels.
-- `anthology_uploads_total{result}`: CSV import and preview uploads, by `success`, `invalid`, `too_large`, or `error`.
+- `anthology_uploads_total{result}`: CSV preview uploads, by `success`, `invalid`, `too_large`, or `error`.
 - `anthology_jobs_total{job,result}`: background job runs (`session_cleanup`), by `success` or `error`.
 - Go runtime (`go_*`) and process (`process_*`) metrics.
 

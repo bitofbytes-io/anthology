@@ -122,15 +122,6 @@ func TestCSVExportImportRoundTrip(t *testing.T) {
 		{"current", csvBytes, false},
 		{"legacy blank timestamps", legacy, true},
 	} {
-		t.Run(file.name+"/import", func(t *testing.T) {
-			targetOwner := testdb.CreateOwner(t, db)
-			summary, err := NewCSVImporter(service, nil).Import(ctx, bytes.NewReader(file.data), targetOwner)
-			if err != nil || summary.Imported != len(inputs) || len(summary.Failed) != 0 || len(summary.SkippedDuplicates) != 0 {
-				t.Fatalf("import summary: %+v, %v", summary, err)
-			}
-			assertRoundTrip(t, service, targetOwner, exported, file.blankTimes)
-		})
-
 		t.Run(file.name+"/preview and commit", func(t *testing.T) {
 			targetOwner := testdb.CreateOwner(t, db)
 			importer := NewCSVImporter(service, nil)

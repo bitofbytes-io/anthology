@@ -117,9 +117,8 @@ const chooseMatchProblem = "Choose the catalog edition to import for this ISBN."
 // Preview parses the whole upload and reports what importing each row would
 // do, without creating anything. Rows are validated and normalized exactly as
 // items.Service.Create would, and checked against the owner's library and the
-// earlier rows of the file. Titleless book rows are looked up in the catalog,
-// within the same lookup limits as Import, and every match is offered instead
-// of picking the first one.
+// earlier rows of the file. For titleless books, the preview offers up to
+// MaxCandidatesPerRow catalog matches within the lookup budget.
 func (i *CSVImporter) Preview(ctx context.Context, reader io.Reader, ownerID uuid.UUID) (Preview, error) {
 	if i.items == nil {
 		return Preview{}, fmt.Errorf("%w: item store is not configured", ErrInvalidCSV)

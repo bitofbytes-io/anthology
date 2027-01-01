@@ -14,11 +14,11 @@ func TestRequestTimeoutMiddlewareGivesCSVImportLongerBudget(t *testing.T) {
 		method, path string
 		want         time.Duration
 	}{
-		{http.MethodPost, csvImportPath, csvImportTimeout},
+		{http.MethodPost, "/api/items/import", requestTimeout},
 		{http.MethodPost, csvImportPreviewPath, csvImportTimeout},
 		{http.MethodPost, csvImportCommitPath, csvImportTimeout},
 		{http.MethodGet, csvImportPreviewPath, requestTimeout},
-		{http.MethodGet, csvImportPath, requestTimeout},
+		{http.MethodPost, "/api/items/import/drafts", requestTimeout},
 		{http.MethodPost, "/api/items", requestTimeout},
 		{http.MethodGet, "/api/shelves", requestTimeout},
 	}

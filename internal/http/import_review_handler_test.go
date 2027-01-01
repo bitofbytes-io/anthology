@@ -74,8 +74,8 @@ func TestItemHandlerPreviewCSVImportReportsNonFinitePricesPerRow(t *testing.T) {
 			t.Fatalf("row %d: got %s %q", row.Row, row.Status, row.Problem)
 		}
 	}
-	if got := len(store.items); got != 0 {
-		t.Fatalf("preview saved %d items", got)
+	if store.ownerID != testOwnerID {
+		t.Fatalf("preview checked the wrong library: %s", store.ownerID)
 	}
 }
 
@@ -277,12 +277,15 @@ func TestImportReviewRoundTripThroughRouter(t *testing.T) {
 		",,book,,,9780000000100,,,,CSV note",
 		"ready book,,movie,,,,,,,",
 	}, "\n")
+	legacy := newMultipartCSVRequest(t, validPreviewCSV)
+	legacy.URL.Path = "/api/items/import"
+	if rec := send(legacy); rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("unexpected response to direct CSV import: %d %s", rec.Code, rec.Body)
+	}
+
 	preview := func() importer.Preview {
 		t.Helper()
-		upload := newMultipartCSVRequest(t, csv)
-		req := httptest.NewRequest(http.MethodPost, csvImportPreviewPath, upload.Body)
-		req.Header.Set("Content-Type", upload.Header.Get("Content-Type"))
-		rec := send(req)
+		rec := send(newMultipartCSVRequest(t, csv))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("preview: status %d: %s", rec.Code, rec.Body.String())
 		}
@@ -377,7 +380,7 @@ func TestPreviewCatalogDrafts(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &results); err != nil || rec.Code != http.StatusOK || len(results) != 1 || results[0].Item.Title != "Foundation" || results[0].Item.CreatedAt != nil || len(results[0].Keys) == 0 {
 		t.Fatalf("draft preview: %d %s", rec.Code, rec.Body.String())
 	}
-	if len(store.items) != 0 {
-		t.Fatal("draft preview wrote items")
+	if store.ownerID != testOwnerID {
+		t.Fatalf("draft preview checked the wrong library: %s", store.ownerID)
 	}
 }

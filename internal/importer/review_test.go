@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -341,14 +340,14 @@ func TestPreviewRejectsInvalidFilesBeforeLookups(t *testing.T) {
 			if !errors.Is(err, ErrInvalidCSV) {
 				t.Fatalf("expected invalid CSV error, got %v", err)
 			}
-			if lookups.calls != 0 || len(store.createdInputs) != 0 {
-				t.Fatalf("expected no lookups or writes, got %d lookups, %d creates", lookups.calls, len(store.createdInputs))
+			if lookups.calls != 0 || store.listed {
+				t.Fatalf("expected no lookups or library reads, got %d lookups, listed=%t", lookups.calls, store.listed)
 			}
 		})
 	}
 }
 
-func TestPreviewWithCanceledContextWritesNothing(t *testing.T) {
+func TestPreviewWithCanceledContextSkipsLookups(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	store := &stubStore{}
@@ -357,8 +356,8 @@ func TestPreviewWithCanceledContextWritesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("preview: %v", err)
 	}
-	if len(store.createdInputs) != 0 || lookups.calls != 0 {
-		t.Fatalf("expected no writes or lookups, got %d creates, %d lookups", len(store.createdInputs), lookups.calls)
+	if lookups.calls != 0 {
+		t.Fatalf("expected no lookups, got %d", lookups.calls)
 	}
 	if preview.Rows[1].Problem != errLookupBudgetExhausted.Error() {
 		t.Fatalf("expected lookup budget problem, got %q", preview.Rows[1].Problem)
@@ -655,52 +654,6 @@ func TestCommitProcessesRowsInRowOrder(t *testing.T) {
 	}
 	if result.Rows[0].Row != 3 || result.Rows[0].Status != OutcomeAdded || result.Rows[1].FileMatch == nil || result.Rows[1].FileMatch.Row != 3 {
 		t.Fatalf("expected the earlier row to win, got %+v", result.Rows)
-	}
-}
-
-// TestReviewedImportMatchesLegacyImport checks that previewing and committing
-// a file saves the same items the single-request import saves.
-func TestReviewedImportMatchesLegacyImport(t *testing.T) {
-	csv := reviewHeader +
-		"Book,Author,book,2020,300,978-0-00-000000-1,,Desc,https://example.com/c.jpg,Note,FICTION,want_to_read\n" +
-		"Game,Studio,game,2019,,,,,,,,\n" +
-		"Movie,,movie,,,9780306406157,,,,,,\n" +
-		"New book,,book,,,9780306406157,,,,,,\n" +
-		"book,,book,,,,,,,,,\n"
-
-	store := newLibraryStore(t)
-	legacyOwner := testdb.CreateOwner(t, store.db)
-	if _, err := NewCSVImporter(store, nil).Import(context.Background(), strings.NewReader(csv), legacyOwner); err != nil {
-		t.Fatalf("import: %v", err)
-	}
-	importer := NewCSVImporter(store, nil)
-	preview, err := importer.Preview(context.Background(), strings.NewReader(csv), store.owner)
-	if err != nil {
-		t.Fatalf("preview: %v", err)
-	}
-	if _, err := importer.Commit(context.Background(), reviewedRows(t, preview, nil), store.owner); err != nil {
-		t.Fatalf("commit: %v", err)
-	}
-
-	strip := func(list []items.Item) map[string]items.Item {
-		out := map[string]items.Item{}
-		for _, item := range list {
-			item.ID, item.OwnerID = uuid.Nil, uuid.Nil
-			out[item.Title] = item
-		}
-		return out
-	}
-	want, got := strip(store.owned(t, legacyOwner)), strip(store.owned(t, store.owner))
-	if len(want) != 4 || len(got) != 4 {
-		t.Fatalf("expected 4 items each (the lowercase repeat is a duplicate), got %d and %d", len(want), len(got))
-	}
-	for title, wantItem := range want {
-		// Without CSV timestamps both imports stamp the current time.
-		gotItem := got[title]
-		wantItem.CreatedAt, wantItem.UpdatedAt = gotItem.CreatedAt, gotItem.UpdatedAt
-		if !reflect.DeepEqual(wantItem, gotItem) {
-			t.Fatalf("%q differs:\nlegacy   %+v\nreviewed %+v", title, wantItem, gotItem)
-		}
 	}
 }
 
