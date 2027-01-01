@@ -27,14 +27,15 @@ Priority: `globalThis.NG_APP_API_URL` (from `assets/runtime-config.js` replaceme
 * `app.routes.ts`:
   * Guarded shell (`AppShellComponent`) at `/` with children:
     * `/` → `ItemsPageComponent`
-    * `/items/add` → `AddItemPageComponent`
+    * `/items/add` → `CsvImportComponent` (Scan opens `/items/add?scan=1`)
+    * `/items/add/single` → `AddItemPageComponent`
     * `/items/:id/edit` → `EditItemPageComponent`
     * `/shelves` → `ShelvesPageComponent`
     * `/shelves/add` → `AddShelfPageComponent`
     * `/shelves/:id` → `ShelfDetailPageComponent`
   * `/login` → `LoginPageComponent`
   * Fallback redirects to `/`.
-* `AppShellComponent`: header + sidebar nav, logout action, toggles drawer. Uses `AuthService.logout()` then redirects to `/login`.
+* `AppShellComponent` renders the Library, Shelves, and Scan links in the header. At widths of 700px or less, the links move to a fixed bottom bar.
 
 ## Auth flow
 
@@ -117,7 +118,7 @@ Tabs:
 
 ### Shared components
 
-* `AppHeaderComponent` / `SidebarComponent`: navigation chrome with action buttons (add item/shelf, logout).
+* `AppShellComponent` opens the account dialog from the header. Readers can change appearance and spacing, import books, export the library, or log out. Logout calls `AuthService.logout()` and redirects to `/login`.
 * `ItemFormComponent`: reusable form for create/edit; emits `save` and `cancel`; handles reading-status-dependent inputs and cover image fields.
 
 ## Data models (UI)
